@@ -86,9 +86,9 @@ class BookPlayerTest {
 
     @Test
     fun `play requested at the end before the last file opens starts the book over`() {
-        listOf(4_000L, 4_100L).forEach { imported ->
+        listOf(4_000L to 300_000L, 4_100L to 300_000L, 4_100L to 0L).forEach { (imported, pause) ->
             val player = restoreWithoutWaiting(
-                state(track = 2, offsetMs = 4_000, lastDurationMs = imported, pausedAgoMs = 300_000),
+                state(track = 2, offsetMs = 4_000, lastDurationMs = imported, pausedAgoMs = pause),
             )
             Util.handlePlayButtonAction(player)
             assertEquals(C.TIME_UNSET, player.duration)
