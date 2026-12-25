@@ -1,10 +1,10 @@
 # PG Audiobook Player
 
-**Specyfikacja produktu · 24 grudnia 2026 · etap 0, analiza.** Osobisty odtwarzacz audiobooków na Androida i macOS. Użytkownik może zacząć słuchać na telefonie, jednym przyciskiem przenieść odtwarzanie na Maca i później wrócić na telefon. Obie aplikacje korzystają z lokalnych plików bez DRM.
+**Specyfikacja produktu · 25 grudnia 2026 · etap 1, PoC.** Osobisty odtwarzacz audiobooków na Androida i macOS. Użytkownik może zacząć słuchać na telefonie, jednym przyciskiem przenieść odtwarzanie na Maca i później wrócić na telefon. Obie aplikacje korzystają z lokalnych plików bez DRM.
 
-Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-ME.md). [Słownik](GLOSSARY.md) wyjaśnia pojęcia. Nie ma jeszcze aplikacji, wdrożenia ani wyników eksperymentów. Wszystkie pozycje backlogu są planowane, wszystkie bramki czekają na weryfikację.
+Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-ME.md). [Słownik](GLOSSARY.md) wyjaśnia pojęcia. Użytkownik potwierdził G0 i zgodził się na PoC 25 grudnia 2026. Pozostałe bramki czekają na weryfikację. Wyniki prób zawiera [raport PoC](poc/RAPORT.md).
 
-**Najbliższy krok** to zamknięcie G0 i akceptacja przejścia do eksperymentów. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
+**Najbliższy krok** to POC-01 na rzeczywistych próbkach i docelowych urządzeniach. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
 
 ## Spis treści
 
@@ -17,6 +17,8 @@ Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-M
 ## Zakres MVP
 
 **Jeden użytkownik, jeden Android i jeden Mac.** Każde urządzenie działa samodzielnie od pierwszego uruchomienia. Pierwsze parowanie, wymiana urządzenia, synchronizacja i przenoszenie odtwarzania działają bez Synology przez bezpośrednie połączenie w tej samej sieci lokalnej. Poza zasięgiem drugiego urządzenia użytkownik nadal słucha lokalnie. Dane uzgadniają się po ponownym połączeniu.
+
+**Urządzenia docelowe.** Google Pixel 9 z Androidem 17, MacBook Pro M2 Pro z macOS 27 Golden Gate i Mac Pro z Intelem i macOS 14 Sonoma. Aplikacja na macOS jest uniwersalna i testowana na obu architekturach. Jednocześnie sparowany jest jeden Mac.
 
 | Pierwsze wydanie | Warunek użytkowy |
 | --- | --- |
@@ -186,7 +188,7 @@ Q126–Q134, Q139, Q145–Q154 · POC-01–POC-06 · G0–G3
 | Obszar | Kandydaci i kryterium wyboru |
 | --- | --- |
 | Android i macOS | Kotlin, Jetpack Compose i Media3 oraz Swift, SwiftUI, AVFoundation i AppKit. Ocenić integracje systemowe i koszty względem Fluttera z natywnymi adapterami. |
-| Reguły wspólne | Sprawdzić Kotlin Multiplatform lub inny wspólny moduł dla pozycji, cofania, rozpoznania kopii, konfliktów, synchronizacji i awarii transferu. Alternatywa to dwie implementacje ze wspólnymi testami zgodności. |
+| Reguły wspólne | Dwie implementacje, w Kotlinie i Swifcie, sprawdzane wspólnymi przypadkami JSON. Obejmują pozycje, cofanie, rozpoznanie kopii, konflikty, synchronizację i awarie transferu. Kotlin Multiplatform odpada, bo od wersji 2.5 [zgłasza błędy dla Maców z Intelem](https://kotlinlang.org/docs/whatsnew25.html). |
 | Dane i komunikacja | Sprawdzić SQLite, migracje, REST i WebSocket. Kontrakt ma zachować reguły trwałości, ważności i ACK niezależnie od wybranej technologii. |
 | Dystrybucja | Przed instalacją sprawdzić wymagania i koszty podpisywania na docelowych urządzeniach. |
 | Późniejszy serwer | Pierwszy kandydat Go z SQLite. Alternatywy to Node.js z TypeScript, Rust i Kotlin/JVM. Wybór dopiero po pomiarach DS218+. |
@@ -319,7 +321,7 @@ Agent działa samodzielnie w ramach zatwierdzonego etapu. **Przejście do nastę
 
 | Etap | Rezultat |
 | --- | --- |
-| 0 | Specyfikacja i G0. Do potwierdzenia urządzenia, wersje systemów, próbki i przejście do PoC. |
+| 0 | Specyfikacja i G0. Zakończony 25 grudnia 2026. |
 | 1 | PoC na obu platformach, w tym komunikacja bezpośrednia i ryzyka systemowe. Wyniki stanowią podstawę wyboru architektury. |
 | 2 | Dokumentacja funkcjonalna i techniczna przed implementacją. Uzasadniony wybór stosu, model i migracje danych, kontrakty, awarie, kryteria odbioru, testy i zależności. |
 | 3 | Interaktywne prototypy przed docelowym UI. Odtwarzacz, biblioteka, szczegóły, rozdziały, ustawienia, parowanie i obie akcje między urządzeniami, miniodtwarzacz i notch. |
