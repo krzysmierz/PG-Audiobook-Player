@@ -3,6 +3,7 @@ package pg.audiobook.poc
 import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -60,6 +61,58 @@ class BookPlayerTest {
 
         player.play()
         assertEquals(0, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun `play near the end follows the opened file instead of the imported duration`() {
+        val player = restore(state(track = 2, offsetMs = 3_910, lastDurationMs = 3_900))
+        assertEquals(4_000, player.duration)
+        Util.handlePlayButtonAction(player)
+        player.pause()
+        assertEquals(2, saved().track)
+        assertTrue(saved().offsetMs >= 3_910)
+    }
+
+    @Test
+    fun `play requested before the last file opens keeps the saved position`() {
+        val player = restoreWithoutWaiting(state(track = 2, offsetMs = 3_910, lastDurationMs = 3_900))
+        Util.handlePlayButtonAction(player)
+        assertEquals(C.TIME_UNSET, player.duration)
+        runUntil { player.isPlaying }
+        player.pause()
+        assertEquals(2, saved().track)
+        assertTrue(saved().offsetMs >= 3_910)
+    }
+
+    @Test
+    fun `play requested at the end before the last file opens starts the book over`() {
+        val player = restoreWithoutWaiting(state(track = 2, offsetMs = 4_000, pausedAgoMs = 300_000))
+        Util.handlePlayButtonAction(player)
+        assertEquals(C.TIME_UNSET, player.duration)
+        runUntil { player.isPlaying }
+        assertEquals(0, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun `pause before the last file opens cancels the postponed resume`() {
+        val player = restoreWithoutWaiting(state(track = 2, offsetMs = 4_000, pausedAgoMs = 300_000))
+        Util.handlePlayButtonAction(player)
+        player.pause()
+        runUntil { player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED }
+        assertFalse(player.playWhenReady)
+        assertEquals(2, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun `skip reaches the real end and play starts over for any imported duration`() {
+        listOf(3_900L, 4_100L, null).forEach { lastDurationMs ->
+            val player = restore(state(track = 2, offsetMs = 1_000, lastDurationMs = lastDurationMs))
+            player.seekForward()
+            assertTrue(player.currentPosition in 3_999L..4_000L, "$lastDurationMs: ${player.currentPosition}")
+
+            Util.handlePlayButtonAction(player)
+            assertEquals(0, player.currentMediaItemIndex, "$lastDurationMs")
+        }
     }
 
     @Test
@@ -123,8 +176,9 @@ class BookPlayerTest {
 
     @Test
     fun `playback error stops playback and stays visible`() {
-        val player = restore(state())
+        // Deleted before the player opens the book, because it buffers the next file ahead.
         File(Uri.parse(tracks[1].uri).path!!).delete()
+        val player = restore(state())
         player.play()
         runUntil { player.playerError != null }
         assertFalse(player.playWhenReady)
@@ -149,12 +203,20 @@ class BookPlayerTest {
         }
     }
 
-    private fun state(track: Int = 0, offsetMs: Long = 0, interruptionMs: Long? = null, pausedAgoMs: Long = 0) =
-        SavedState(tracks, track, offsetMs, 1f, interruptionMs, System.currentTimeMillis() - pausedAgoMs)
+    private fun state(
+        track: Int = 0, offsetMs: Long = 0, interruptionMs: Long? = null, pausedAgoMs: Long = 0,
+        lastDurationMs: Long? = 4_000,
+    ) = SavedState(
+        tracks.dropLast(1) + tracks.last().copy(durationMs = lastDurationMs),
+        track, offsetMs, 1f, interruptionMs, System.currentTimeMillis() - pausedAgoMs,
+    )
 
-    private fun restore(state: SavedState): BookPlayer {
+    private fun restore(state: SavedState): BookPlayer =
+        restoreWithoutWaiting(state).also { player -> runUntil { player.playbackState == Player.STATE_READY } }
+
+    private fun restoreWithoutWaiting(state: SavedState): BookPlayer {
         stateFile.writeText(Json.encodeToString(state))
-        return player().also { player -> runUntil { player.playbackState == Player.STATE_READY } }
+        return player()
     }
 
     private fun playToEnd(): BookPlayer {
