@@ -27,19 +27,19 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class FormatProbe {
     private val context = RuntimeEnvironment.getApplication()
+    private val shares = listOf(0.1, 0.37, 0.5, 0.83, 0.97)
 
     @Test
     fun probe() {
         val folder = System.getenv("POC_SAMPLES")
         assumeTrue(folder != null)
         val tracks = runBlocking { readFolder(context, File(folder!!)) }
-        println("| Plik | Długość w aplikacji | Długość z ramek | Błąd treści po przewinięciu | Rozdziały |")
+        println("| Plik | Długość w aplikacji | Długość z ramek | Żądane>znacznik>treść, nowy ekstraktor | Po odczytaniu pliku | Rozdziały |")
         tracks.forEach { track ->
             val whole = open(track)
             val format = whole.getTrackFormat(0)
             val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             val sizes = remaining(whole)
-            whole.release()
             // PCM samples are blocks of bytes, compressed ones are frames of a fixed length.
             val pcm = format.getString(MediaFormat.KEY_MIME) == "audio/raw"
             val perFrame = if (format.getString(MediaFormat.KEY_MIME) == "audio/mpeg") 1_152 else 1_024
@@ -48,16 +48,25 @@ class FormatProbe {
                 else samples.size.toDouble() * perFrame) * 1_000 / rate
 
             val total = length(sizes)
-            val errors = listOf(0.1, 0.37, 0.5, 0.83, 0.97).joinToString(" ") { share ->
+            // A fresh extractor is a seek to a part never read before. The other one has read the whole file.
+            val fresh = shares.map { share ->
                 val extractor = open(track)
-                extractor.seekTo((total * share * 1_000).toLong(), MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
-                val claimed = extractor.sampleTime / 1_000.0
-                val actual = total - length(remaining(extractor))
-                extractor.release()
-                "%.0f".format(actual - claimed)
+                seek(extractor, total, share, ::length).also { extractor.release() }
             }
-            println("| ${track.title} | ${track.durationMs} | ${"%.0f".format(total)} | $errors | ${chapters(track)} |")
+            val read = shares.map { seek(whole, total, it, ::length) }
+            whole.release()
+            println(
+                "| ${track.title} | ${track.durationMs} | ${"%.0f".format(total)} | ${fresh.joinToString()} " +
+                    "| ${read.joinToString()} | ${chapters(track)} |",
+            )
         }
+    }
+
+    private fun seek(extractor: MediaExtractorCompat, total: Double, share: Double, length: (List<Int>) -> Double): String {
+        val requested = total * share
+        extractor.seekTo((requested * 1_000).toLong(), MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
+        val stamp = extractor.sampleTime / 1_000.0
+        return "%.0f>%.0f>%.0f".format(requested, stamp, total - length(remaining(extractor)))
     }
 
     private fun open(track: SavedTrack) =

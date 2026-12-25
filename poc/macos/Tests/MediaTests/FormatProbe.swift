@@ -39,8 +39,8 @@ private func decode(_ url: URL, from start: Double = 0, seconds: Double? = nil) 
     return (try #require(at), pcm)
 }
 
-/// How many ms later than claimed the decoded content sits in the reference. Nil when nothing matches.
-private func contentErrorMs(_ found: (at: Double, pcm: [Float]), reference: [Float]) -> Double? {
+/// Where in the reference the decoded content sits. Nil when nothing matches.
+private func contentMs(_ found: (at: Double, pcm: [Float]), reference: [Float]) -> Double? {
     let window = Array(found.pcm.prefix(8_192))
     let expected = Int(found.at * 44_100)
     let reach = 44_100 * 12
@@ -59,24 +59,25 @@ private func contentErrorMs(_ found: (at: Double, pcm: [Float]), reference: [Flo
         let score = dot / max(1e-9, (power * energy / 8).squareRoot())
         if score > best.score { best = (score, start - expected) }
     }
-    return best.score > 0.5 ? Double(best.lag) / 44.1 : nil
+    return best.score > 0.5 ? Double(expected + best.lag) / 44.1 : nil
 }
 
 @Test(.enabled(if: samples != nil)) func probeFiles() async throws {
     let files = try book()
     let reference = try await files.first { $0.lastPathComponent == "5 pcm.wav" }.asyncMap { try await decode($0).pcm }
-    print("| Plik | Długość w aplikacji | Długość ścieżki audio | Zdekodowano | Błąd treści po przewinięciu | Rozdziały |")
+    print("| Plik | Długość w aplikacji | Długość ścieżki audio | Zdekodowano | Żądane>znacznik>treść | Rozdziały |")
     for file in files {
         let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let duration = try await asset.load(.duration).seconds
         let audio = try #require(try await asset.loadTracks(withMediaType: .audio).first)
         let trackLength = try await audio.load(.timeRange).duration.seconds
         let decoded = Double(try await decode(file).pcm.count) / 44_100
-        var errors: [String] = []
+        var seeks: [String] = []
         if let reference {
             for share in [0.1, 0.37, 0.5, 0.83, 0.97] {
-                let found = try await decode(file, from: (duration * share), seconds: 0.5)
-                errors.append(contentErrorMs(found, reference: reference).map { String(format: "%.1f", $0) } ?? "brak")
+                let found = try await decode(file, from: duration * share, seconds: 0.5)
+                let content = contentMs(found, reference: reference).map { String(format: "%.0f", $0) } ?? "brak"
+                seeks.append(String(format: "%.0f>%.0f>", duration * share * 1000, found.at * 1000) + content)
             }
         }
         // Asking for "pl" returns nothing when the file tags its chapters with another language or none.
@@ -89,7 +90,7 @@ private func contentErrorMs(_ found: (at: Double, pcm: [Float]), reference: [Flo
         }
         print("| \(file.lastPathComponent) | \(Int((duration * 1000).rounded())) | \(Int((trackLength * 1000).rounded())) "
             + "| \(Int((decoded * 1000).rounded())) "
-            + "| \(errors.joined(separator: " ")) | \(chapters.joined(separator: ", ")) |")
+            + "| \(seeks.joined(separator: ", ")) | \(chapters.joined(separator: ", ")) |")
     }
 }
 

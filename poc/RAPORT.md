@@ -90,16 +90,22 @@ Oba odtwarzacze przeszły do WAV. Różnica 2063 ms przekracza cel ±100 ms. R13
 
 ### Czas i przewijanie
 
-Błąd to różnica między miejscem odczytanym a zgłoszonym, największa z pięciu przewinięć (10, 37, 50, 83 i 97% pliku). Dla macOS porównano zdekodowany dźwięk z oryginałem przez `AVAssetReader`, a nie na wyjściu odtwarzacza. Dla Media3 użyto ekstraktorów aplikacji uruchomionych na komputerze, bez dekodera, i policzono ramki.
+Dla pięciu miejsc (10, 37, 50, 83 i 97% pliku) zapisano osobno żądany czas, znacznik czasu zwrócony przez API i rzeczywiste położenie odczytanej treści. Błąd w tabeli to największa różnica między treścią a znacznikiem. Znacznik różnił się od żądanego miejsca najwyżej o 31 ms, z wyjątkiem MP3 bez Xing opisanego niżej.
+
+To pomiar API, z których korzystają odtwarzacze, a nie dźwięku na ich wyjściu. Dla macOS porównano dźwięk zdekodowany przez `AVAssetReader` z oryginałem. Dla Media3 użyto na komputerze ekstraktorów z konfiguracją aplikacji, bez dekodera, i policzono ramki.
 
 | Plik, 300 000 ms | Długość macOS | Błąd macOS | Długość Media3 | Błąd Media3 |
 | --- | ---: | ---: | ---: | ---: |
 | M4B z trzema rozdziałami | 300 000 | 0 ms | 300 000 | 0 ms |
 | MP3 VBR z Xing | 300 042 | 13 ms | 300 000 | **1,2 s** |
-| MP3 VBR bez Xing | 300 042 | 13 ms | **87 294** | **212,7 s** |
+| MP3 VBR bez Xing | 300 042 | 13 ms | **87 294** | **73,8 s** przy 30 s, **212,7 s** na końcu |
 | M4A | 299 975 | 0 ms | 300 000 | 0 ms |
 | WAV | 300 000 | 0 ms | 300 000 | 0 ms |
 | MP3 VBR z Xing, 2 h, osobna próba | Nie mierzono | Nie mierzono | 7 200 000 | **16,1 s** |
+
+- **MP3 bez Xing.** Żądanie 30 004 ms zwróciło znacznik 30 001 ms i treść z 103 837 ms. Każde miejsce za podanym końcem dało znacznik 87 273 ms i treść z końca pliku.
+- **MP3 z Xing, 2 h.** Różnice treści względem znacznika w kolejnych miejscach to −16,1, +7,0, 0,0, +13,7 i −9,0 s. Próbkę tworzy `ffmpeg -stream_loop 23 -i "samples/pomiar/5 pcm.wav" -c:a libmp3lame -q:a 5 "2h.mp3"`.
+- Media3 dało te same wyniki na nowym ekstraktorze i na takim, który wcześniej odczytał cały plik.
 
 Oba systemy odczytały z M4B trzy rozdziały z polskimi nazwami i początkami 0, 100 000 i 200 000 ms.
 
@@ -140,7 +146,7 @@ Po próbie usunięto instalację testową. Stan aplikacji użytkownika jest iden
 | Pomiar | Media3 | macOS |
 | --- | ---: | ---: |
 | 21 kompletnych plików, długość wobec liczby ramek | O 26–27 ms krótsza | O 26–27 ms krótsza |
-| Największy błąd przewijania | 29 ms | Nie mierzono, brak wzorca |
+| Największa różnica treści względem znacznika | 29 ms | Nie mierzono, brak wzorca |
 | Uszkodzony plik nr 17, zadeklarowano / jest | 2 214 975 / 1 546 867 ms | 2 214 975 / 1 546 854 ms |
 | Uszkodzony plik nr 21, zadeklarowano / jest | 2 060 147 / 1 001 169 ms | 2 060 173 / 1 001 156 ms |
 
@@ -148,12 +154,12 @@ Oba systemy wierzą nagłówkowi i nie zgłaszają, że pliki urywają się wcze
 
 ### Wnioski
 
-1. Oba urządzenia odtwarzają wszystkie formaty offline, przewijają i wznawiają po restarcie. Na Androidzie przewijanie MP3 VBR nie jest dokładne.
-2. Bez nagłówka Xing Media3 zakłada stałą przepływność. Z nagłówkiem korzysta z tablicy 100 punktów, więc błąd rośnie z długością pliku. Flaga `FLAG_ENABLE_INDEX_SEEKING`, ustawiona w PoC, nie zapobiegła błędom w żadnej z prób. Spełniony jest warunek zmiany planu: własna mapa przewijania z indeksu ramek.
+1. Oba urządzenia odtwarzają wszystkie formaty offline, przewijają i wznawiają po restarcie. Dla MP3 VBR ekstraktory Media3 zwracają treść z innego miejsca niż podany znacznik czasu, więc przewijanie na Androidzie nie będzie dokładne.
+2. Bez nagłówka Xing Media3 zakłada stałą przepływność. Z nagłówkiem błąd wyniósł do 1,2 s w próbce 5-minutowej i do 16,1 s w 2-godzinnej. To dwie próbki o tej samej treści, więc nie wyznaczają ogólnej zależności. Flaga `FLAG_ENABLE_INDEX_SEEKING`, ustawiona w PoC, nie usunęła błędów w tych próbach. Spełniony jest warunek zmiany planu: własna mapa przewijania z indeksu ramek.
 3. **D-13, zatwierdzone przez użytkownika.** Wspólny indeks ramek jest potrzebny także przy poprawnym nagłówku. Dla tego samego MP3 macOS podaje 300 042 ms, a Media3 300 000 ms. Różnica 42 ms na plik sumuje się i po trzech plikach przekracza cel ±100 ms.
 4. Dla M4A macOS podaje długość o 25 ms za krótką, bo `asset.duration` różni się od długości ścieżki audio (300 000 ms). Przed zamknięciem POC-02 używać długości ścieżki.
 5. macOS zwraca rozdziały tylko dla języka zapisanego w pliku. Zapytanie o `pl` przy oznaczeniu `und` daje pustą listę. Najpierw odczytać `availableChapterLocales`.
-6. Rozbieżność między nagłówkiem a indeksem ramek ujawnia niekompletny plik. Import powinien oznaczyć go jako uszkodzoną ścieżkę zgodnie z README.
+6. W tej książce porównanie nagłówka z liczbą ramek odróżniło pliki ucięte (różnica ponad 11 min) od kompletnych (26–27 ms). Przed użyciem tego przy imporcie trzeba ustalić tolerancję i sposób liczenia ramek, bo mała różnica jest normalna.
 
 **Ograniczenia.** Rzeczywista książka ma stałą przepływność, więc nie sprawdza przewijania VBR. Nie sprawdzono rzeczywistych M4B i M4A, słyszalnego dźwięku ani Maca Pro z Intelem i macOS 14. Na Pixelu nie porównano treści dźwięku po przewinięciu, błąd pochodzi z ekstraktorów. Aplikacje nie pokazują jeszcze rozdziałów.
 
