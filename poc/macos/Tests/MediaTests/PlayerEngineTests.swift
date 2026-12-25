@@ -1,4 +1,5 @@
 import AVFoundation
+import Domain
 import Foundation
 import Testing
 @testable import Media
@@ -141,6 +142,138 @@ private func read(_ file: URL) throws -> SavedState {
     #expect(engine.isPlaying)
     #expect(engine.position.track == 1)
     #expect(engine.error?.contains("3.wav") != true)
+    engine.pause()
+}
+
+/// False when the operation takes longer than 10 s. A hung AVFoundation call cannot be cancelled, so it is left behind.
+@MainActor private func finishes(_ operation: @escaping @MainActor () async -> Void) async -> Bool {
+    let (results, continuation) = AsyncStream.makeStream(of: Bool.self)
+    Task { @MainActor in
+        await operation()
+        continuation.yield(true)
+    }
+    let limit = Task {
+        try await Task.sleep(for: .seconds(10))
+        continuation.yield(false)
+    }
+    defer { limit.cancel() }
+    for await result in results { return result }
+    return false
+}
+
+/// The condition is checked again whenever an engine property it has read changes.
+@MainActor private func happens(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
+    await finishes {
+        while !condition() {
+            await withCheckedContinuation { change in
+                withObservationTracking { _ = condition() } onChange: { change.resume() }
+            }
+        }
+    }
+}
+
+@MainActor @Test(arguments: 0...2)
+func missingFileCanBeRetriedAndResumedFromKeptPosition(missing: Int) async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let stateFile = dir.appending(path: "state.json")
+    let files = try makeBook(in: dir, seconds: [1, 2, 3])
+    let contents = try Data(contentsOf: files[missing])
+    try FileManager.default.removeItem(at: files[missing])
+    try write(
+        SavedState(files: files, track: missing, offsetMs: 400, rate: 1, interruptionMs: nil, pausedAt: .now),
+        to: stateFile)
+    let kept = TrackPosition(track: missing, offsetMs: 400)
+
+    let engine = PlayerEngine(stateFile: stateFile, muted: true)
+    try #require(await finishes { await engine.restore() })
+    for _ in 0..<3 {
+        try #require(await finishes { await engine.play() })
+        try #require(await happens { !engine.isPlaying })
+        #expect(engine.position == kept)
+        #expect(engine.error?.contains(files[missing].lastPathComponent) == true)
+    }
+    #expect(try read(stateFile).offsetMs == 400)
+
+    try contents.write(to: files[missing])
+    try #require(await finishes { await engine.play() })
+    try #require(await happens { engine.position.track == missing && engine.position.offsetMs > 400 })
+    #expect(engine.isPlaying)
+    #expect(engine.durationsMs == [1_000, 2_000, 3_000])
+    #expect(engine.error == nil)
+    engine.pause()
+}
+
+@MainActor @Test func recoveredFileRestoresBookTimeAndReplay() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let files = try makeBook(in: dir, seconds: [1, 2, 3])
+    let contents = try Data(contentsOf: files[1])
+    try FileManager.default.removeItem(at: files[1])
+
+    let engine = PlayerEngine(stateFile: dir.appending(path: "state.json"), muted: true)
+    await engine.open(files)
+    engine.setRate(3)
+    await engine.play()
+    try #require(await happens { !engine.isPlaying })
+    #expect(engine.position == TrackPosition(track: 1, offsetMs: 0))
+    try #require(await finishes { await engine.play() })
+    try #require(await happens { !engine.isPlaying })
+    #expect(engine.position == TrackPosition(track: 1, offsetMs: 0))
+
+    try contents.write(to: files[1])
+    try #require(await finishes { await engine.play() })
+    try #require(await happens { !engine.isPlaying })
+    #expect(engine.durationsMs == [1_000, 2_000, 3_000])
+    #expect(engine.globalMs == 6_000)
+    #expect(engine.error == nil)
+
+    try #require(await finishes { await engine.play() })
+    #expect(engine.isPlaying)
+    #expect(engine.position.track == 0)
+    engine.pause()
+}
+
+@MainActor @Test func playAfterEndStartsOverWithoutAllDurations() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let stateFile = dir.appending(path: "state.json")
+    let files = try makeBook(in: dir, seconds: [1, 2, 3])
+    try FileManager.default.removeItem(at: files[1])
+    try write(
+        SavedState(files: files, track: 2, offsetMs: 2_800, rate: 1, interruptionMs: nil, pausedAt: .now), to: stateFile)
+
+    let engine = PlayerEngine(stateFile: stateFile, muted: true)
+    await engine.restore()
+    await engine.play()
+    try #require(await happens { !engine.isPlaying })
+    #expect(engine.durationsMs == [1_000, nil, 3_000])
+    #expect(engine.position == TrackPosition(track: 2, offsetMs: 3_000))
+
+    try #require(await finishes { await engine.play() })
+    #expect(engine.isPlaying)
+    #expect(engine.position.track == 0)
+    engine.pause()
+}
+
+@MainActor @Test func fileRecoveredBeforeItIsReachedPlaysWithoutStopping() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let files = try makeBook(in: dir, seconds: [1, 2, 3])
+    let contents = try Data(contentsOf: files[1])
+    try FileManager.default.removeItem(at: files[1])
+
+    let engine = PlayerEngine(stateFile: dir.appending(path: "state.json"), muted: true)
+    await engine.open(files)
+    await engine.play()
+    // Reaching the middle of the first file leaves time to preload the missing one.
+    try #require(await happens { engine.position.offsetMs > 400 })
+    engine.pause()
+    try contents.write(to: files[1])
+    try #require(await finishes { await engine.play() })
+    try #require(await happens { !engine.isPlaying || engine.position.track == 1 && engine.position.offsetMs > 0 })
+    #expect(engine.isPlaying)
+    #expect(engine.durationsMs == [1_000, 2_000, 3_000])
     engine.pause()
 }
 

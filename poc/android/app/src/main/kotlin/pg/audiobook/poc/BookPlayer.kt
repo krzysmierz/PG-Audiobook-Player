@@ -3,6 +3,7 @@ package pg.audiobook.poc
 import android.os.Handler
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -13,7 +14,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import java.io.IOException
 import pg.audiobook.domain.TrackPosition
-import pg.audiobook.domain.bookEnd
 import pg.audiobook.domain.globalPosition
 import pg.audiobook.domain.resumeInBook
 import pg.audiobook.domain.skipTarget
@@ -32,6 +32,9 @@ val Player.trackDurationsMs: List<Long?>
 val Player.trackPosition: TrackPosition
     get() = TrackPosition(currentMediaItemIndex, currentPosition)
 
+private val Player.isInLastTrack: Boolean
+    get() = currentMediaItemIndex == mediaItemCount - 1
+
 enum class StorageProblem { UNREADABLE, NOT_SAVED }
 
 /** Applies the shared book rules for every caller: app UI, lock screen and media keys. */
@@ -41,6 +44,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
     private var interruptionMs: Long? = null
     private var pausedAt = System.currentTimeMillis()
     private var rewinding = false
+    private var resumeOnceOpened = false
 
     var onStorageProblemChanged: () -> Unit = {}
     var storageProblem: StorageProblem? = null
@@ -72,6 +76,10 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (resumeOnceOpened && playbackState != Player.STATE_BUFFERING) {
+                    resumeOnceOpened = false
+                    if (exo.playWhenReady && playbackState != Player.STATE_IDLE) return resume()
+                }
                 // Otherwise a seek or a retry after the end or an error would start playing on its own.
                 if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) exo.pause()
             }
@@ -82,7 +90,9 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
             }
 
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK && !rewinding) onPositionChosen()
+                if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+                // A seek from a listener can deliver this event after seekTo returns.
+                if (rewinding) rewinding = false else onPositionChosen()
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -161,13 +171,27 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
         exo.prepare()
     }
 
+    /** The end of the book comes from the opened file, because the imported duration may be missing or inexact. */
+    private val durationsMs: List<Long?>
+        get() {
+            val imported = exo.trackDurationsMs
+            return if (exo.isInLastTrack && exo.duration != C.TIME_UNSET) imported.dropLast(1) + exo.duration else imported
+        }
+
     private fun rewindBeforeResume() {
         if (exo.playWhenReady || exo.mediaItemCount == 0) return
-        val durations = exo.trackDurationsMs
+        // The imported duration can be too short or too long. Wait for the last file to open.
+        resumeOnceOpened = exo.isInLastTrack && exo.playbackState == Player.STATE_BUFFERING &&
+            exo.duration == C.TIME_UNSET
+        if (!resumeOnceOpened) resume()
+    }
+
+    private fun resume() {
+        val durations = durationsMs
         val position = exo.trackPosition
-        val end = bookEnd(durations)
         // ExoPlayer moves a seek to the very end back by a fraction of a millisecond.
-        if (end != null && (globalPosition(durations, position) ?: 0) >= end - 1) {
+        val atEnd = exo.isInLastTrack && exo.duration != C.TIME_UNSET && position.offsetMs >= exo.duration - 1
+        if (atEnd || exo.playbackState == Player.STATE_ENDED) {
             exo.seekTo(0, 0)
             return
         }
@@ -175,14 +199,14 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
         val resumed = resumeInBook(durations, position, interruptionMs, pauseMs) ?: return
         interruptionMs = resumed.interruptionMs
         if (resumed.positionMs != globalPosition(durations, position)) {
+            val target = trackPosition(durations, resumed.positionMs) ?: return
             rewinding = true
-            seekToGlobal(durations, resumed.positionMs)
-            rewinding = false
+            exo.seekTo(target.track, target.offsetMs)
         }
     }
 
     private fun skip(deltaMs: Long) {
-        val durations = exo.trackDurationsMs
+        val durations = durationsMs
         skipTarget(durations, exo.trackPosition, deltaMs)?.let { seekToGlobal(durations, it) }
     }
 

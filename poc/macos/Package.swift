@@ -9,6 +9,6 @@ let package = Package(
         .target(name: "Media", dependencies: ["Domain"]),
         .executableTarget(name: "PocPlayer", dependencies: ["Domain", "Media"]),
         .testTarget(name: "DomainTests", dependencies: ["Domain"]),
-        .testTarget(name: "MediaTests", dependencies: ["Media"]),
+        .testTarget(name: "MediaTests", dependencies: ["Domain", "Media"]),
     ]
 )

@@ -95,7 +95,8 @@ public final class PlayerEngine {
         guard !files.isEmpty, !isPlaying else { return }
         let book = loadedBook
         playbackError = nil
-        if let global = globalMs, let end = bookEnd(durationsMs: durationsMs), global >= end {
+        // Only the last file decides, so an unknown duration elsewhere does not block starting over.
+        if position.track == files.count - 1, let end = durationsMs[position.track], position.offsetMs >= end {
             await seek(toGlobal: 0)
         } else {
             let pauseMs = Int64(max(0, Date.now.timeIntervalSince(pausedAt)) * 1000)
@@ -111,7 +112,7 @@ public final class PlayerEngine {
             }
         }
         // The queue drops files it cannot read, so a retry has to put them back.
-        if book == loadedBook, currentTrack != position.track { await move(to: position) }
+        if book == loadedBook, needsNewQueue(for: position.track) { await move(to: position) }
         guard book == loadedBook else { return }
         player.rate = rate
         isPlaying = true
@@ -187,7 +188,7 @@ public final class PlayerEngine {
         for url in urls {
             let duration = try? await asset(url).load(.duration)
             guard request == loadRequest else { return nil }
-            durations.append(duration.flatMap { $0.isNumeric ? Int64(($0.seconds * 1000).rounded()) : nil })
+            durations.append(duration.flatMap(milliseconds))
         }
         isLoading = false
         return durations
@@ -212,9 +213,25 @@ public final class PlayerEngine {
         position = destination
         pendingSeeks += 1
         defer { pendingSeeks -= 1 }
-        if currentTrack != destination.track { queue(from: destination.track) }
-        await player.currentItem?.seek(
-            to: CMTime(value: destination.offsetMs, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+        if needsNewQueue(for: destination.track) { queue(from: destination.track) }
+        guard let item = items.first(where: { $0.track == destination.track })?.item else { return }
+        await seek(item, to: CMTime(value: destination.offsetMs, timescale: 1000))
+    }
+
+    /// An item that failed to open never recovers, even when its file is back.
+    private func needsNewQueue(for track: Int) -> Bool {
+        currentTrack != track || items.contains { $0.item.status == .failed }
+    }
+
+    /// AVFoundation never completes a seek in a failed item, so the failure has to end the wait too.
+    private func seek(_ item: AVPlayerItem, to time: CMTime) async {
+        let (ended, continuation) = AsyncStream.makeStream(of: Never.self)
+        let failure = item.observe(\.status, options: .initial) { item, _ in
+            if item.status == .failed { continuation.finish() }
+        }
+        item.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in continuation.finish() }
+        for await _ in ended {}
+        failure.invalidate()
     }
 
     private func queue(from track: Int) {
@@ -241,6 +258,7 @@ public final class PlayerEngine {
     /// Follows the queue: reads the position, stops at an unreadable file or at the end of the book.
     private func update() {
         guard isPlaying, pendingSeeks == 0 else { return }
+        fillUnknownDurations()
         let reached = currentTrack ?? files.count
         // The queue silently jumps over files it cannot read.
         if let failed = items.first(where: { $0.track >= position.track && $0.item.status == .failed }),
@@ -261,11 +279,22 @@ public final class PlayerEngine {
         }
     }
 
+    /// A file that could not be read when the book was opened may be back by now.
+    private func fillUnknownDurations() {
+        for (track, item) in items where durationsMs[track] == nil && item.status == .readyToPlay {
+            durationsMs[track] = milliseconds(item.duration)
+        }
+    }
+
     private func stop() {
         player.pause()
         isPlaying = false
         pausedAt = .now
         save()
+    }
+
+    private func milliseconds(_ time: CMTime) -> Int64? {
+        time.isNumeric ? Int64((time.seconds * 1000).rounded()) : nil
     }
 
     private func asset(_ url: URL) -> AVURLAsset {
