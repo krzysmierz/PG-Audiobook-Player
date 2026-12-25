@@ -1,0 +1,14 @@
+[
+  {"name":"30 s wlacznie bez cofania","position":1000000,"interruption":null,"pause":30000,"boundary":0,"expected":1000000,"expectedInterruption":null},
+  {"name":"tuz ponad 30 s","position":1000000,"interruption":null,"pause":30001,"boundary":0,"expected":997000,"expectedInterruption":1000000},
+  {"name":"tuz ponizej 5 min","position":1000000,"interruption":null,"pause":299999,"boundary":0,"expected":997000,"expectedInterruption":1000000},
+  {"name":"dokladnie 5 min","position":1000000,"interruption":null,"pause":300000,"boundary":0,"expected":990000,"expectedInterruption":1000000},
+  {"name":"dokladnie 1 h","position":1000000,"interruption":null,"pause":3600000,"boundary":0,"expected":990000,"expectedInterruption":1000000},
+  {"name":"tuz ponad 1 h","position":1000000,"interruption":null,"pause":3600001,"boundary":0,"expected":820000,"expectedInterruption":1000000},
+  {"name":"granica rozdzialu zatrzymuje cofanie","position":1000000,"interruption":null,"pause":3600001,"boundary":950000,"expected":950000,"expectedInterruption":1000000},
+  {"name":"na granicy rozdzialu nie ma cofania","position":950000,"interruption":null,"pause":3600001,"boundary":950000,"expected":950000,"expectedInterruption":null},
+  {"name":"ponowna dluga przerwa nie kumuluje cofania","position":825000,"interruption":1000000,"pause":3600001,"boundary":0,"expected":820000,"expectedInterruption":1000000},
+  {"name":"krotsza przerwa nie przeskakuje do przodu","position":825000,"interruption":1000000,"pause":60000,"boundary":0,"expected":825000,"expectedInterruption":1000000},
+  {"name":"punkt przerwania osiagniety","position":1000500,"interruption":1000000,"pause":10000,"boundary":0,"expected":1000500,"expectedInterruption":null},
+  {"name":"nowe przerwanie po osiagnieciu punktu","position":1000500,"interruption":1000000,"pause":60000,"boundary":0,"expected":997500,"expectedInterruption":1000500}
+]

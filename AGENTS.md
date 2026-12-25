@@ -1,6 +1,6 @@
 # PG Audiobook Player
 
-This project is in analysis. [README.md](README.md) is the sole source of product requirements. There is no app, server or build system yet. Flutter, Media3, AVFoundation, Node.js, TypeScript, REST, WebSocket and SQLite remain proposals.
+This project is in the PoC stage. [README.md](README.md) is the sole source of product requirements. `poc/` holds experiments, not product code. Media3, AVFoundation, WebSocket, SQLite and the server stack remain proposals. Shared rules are implemented twice, in Kotlin and Swift. Change a rule by changing `poc/shared-cases/` first, then both implementations.
 
 Keep all `AGENTS.md` files in English. Preserve the Polish product labels used in the README.
 
@@ -9,6 +9,10 @@ Keep all `AGENTS.md` files in English. Preserve the Polish product labels used i
 1. For each requirement, design or implementation change, identify the [backlog ID](README.md#backlog-priorytetowy), dependencies and [quality gate](README.md#bramki-jakości). Check the [open decisions](README.md#rejestr-decyzji-i-pytań) before assuming a technical choice.
 2. Use the [project profile](dev-harness/PROFIL.md) for environment, Git state and risk-based verification. Follow [project routing](dev-harness/routing/AGENTS-ROUTING.md) and [skill selection](dev-harness/routing/SKILL-LEVELS.md) for the applicable workflow.
 3. Keep playback offline on both platforms. A missing NAS, network or coordinator must never block local listening.
+
+## Attribution
+
+Never end PR descriptions, commit messages, comments, reports or other output with a "Generated with ..." line, a `Co-Authored-By` trailer for an AI tool or a similar tool credit. Preserve trailers that credit people. This also applies whenever you invoke or follow a skill, and it overrides skill templates and tool defaults.
 
 ## Planned surfaces
 
@@ -38,7 +42,11 @@ Keep shared position and conflict rules independent of platform adapters. For cr
 
 ## Verification
 
-Check documentation against the README. No project build or test commands exist. When tooling lands, add the actual commands and environment requirements here.
+Check documentation against the README. Keep these commands current:
+
+- macOS, from `poc/macos` with Xcode 27.3: `swift test`, and `./build-app.sh` for the universal app (macOS 14+). Intel behavior needs the physical Intel Mac.
+- Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
+- The Pixel 9 is the user's daily phone. Before device tests, ask them to put it down, back up the app's `files/state.json` and restore it afterwards. Play only silent samples.
 
 - **Media** — On Android and macOS, play M4B or M4A, VBR MP3 and WAV offline. Check track and chapter boundaries, resume after restart and verify the global position in at least the third file.
 - **Sync and transfer** — Test both directions, expired pairing codes, disconnects, lost, delayed or duplicate ACKs, coordinator restart, active receivers, mismatched editions, offline rewinds, Android background limits and a sleeping Mac.
