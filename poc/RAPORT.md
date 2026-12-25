@@ -154,7 +154,7 @@ Oba systemy wierzą nagłówkowi i nie zgłaszają, że pliki urywają się wcze
 
 ### Wnioski
 
-1. Oba urządzenia odtwarzają wszystkie formaty offline, przewijają i wznawiają po restarcie. Dla MP3 VBR ekstraktory Media3 zwracają treść z innego miejsca niż podany znacznik czasu, więc przewijanie na Androidzie nie będzie dokładne.
+1. Oba urządzenia odtwarzają wszystkie formaty offline, przewijają i wznawiają po restarcie. W próbkach MP3 VBR ekstraktory Media3 zwróciły treść z innego miejsca niż podany znacznik czasu. Dokładności przewijania słyszalnego dźwięku na Pixelu nie zmierzono.
 2. Bez nagłówka Xing Media3 zakłada stałą przepływność. Z nagłówkiem błąd wyniósł do 1,2 s w próbce 5-minutowej i do 16,1 s w 2-godzinnej. To dwie próbki o tej samej treści, więc nie wyznaczają ogólnej zależności. Flaga `FLAG_ENABLE_INDEX_SEEKING`, ustawiona w PoC, nie usunęła błędów w tych próbach. Spełniony jest warunek zmiany planu: własna mapa przewijania z indeksu ramek.
 3. **D-13, zatwierdzone przez użytkownika.** Wspólny indeks ramek jest potrzebny także przy poprawnym nagłówku. Dla tego samego MP3 macOS podaje 300 042 ms, a Media3 300 000 ms. Różnica 42 ms na plik sumuje się i po trzech plikach przekracza cel ±100 ms.
 4. Dla M4A macOS podaje długość o 25 ms za krótką, bo `asset.duration` różni się od długości ścieżki audio (300 000 ms). Przed zamknięciem POC-02 używać długości ścieżki.
