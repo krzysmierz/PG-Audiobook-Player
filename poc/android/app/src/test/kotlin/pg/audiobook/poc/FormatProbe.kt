@@ -37,12 +37,14 @@ class FormatProbe {
         println("| Plik | Długość w aplikacji | Długość z ramek | Żądane>znacznik>treść, nowy ekstraktor | Po odczytaniu pliku | Rozdziały |")
         tracks.forEach { track ->
             val whole = open(track)
-            val format = whole.getTrackFormat(0)
+            val format = audioFormat(whole).second
             val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             val sizes = remaining(whole)
             // PCM samples are blocks of bytes, compressed ones are frames of a fixed length.
-            val pcm = format.getString(MediaFormat.KEY_MIME) == "audio/raw"
-            val perFrame = if (format.getString(MediaFormat.KEY_MIME) == "audio/mpeg") 1_152 else 1_024
+            val mime = format.getString(MediaFormat.KEY_MIME)
+            val pcm = mime == "audio/raw"
+            // MPEG-2 and 2.5, used below 32 kHz, have half the samples per frame.
+            val perFrame = if (mime != "audio/mpeg") 1_024 else if (rate < 32_000) 576 else 1_152
             fun length(samples: List<Int>) =
                 (if (pcm) samples.sum() / 2.0 / format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 else samples.size.toDouble() * perFrame) * 1_000 / rate
@@ -72,12 +74,12 @@ class FormatProbe {
     private fun open(track: SavedTrack) =
         MediaExtractorCompat(extractorsFactory(), DefaultDataSource.Factory(context)).apply {
             setDataSource(context, android.net.Uri.parse(track.uri), null)
-            val audio = (0 until trackCount).first {
-                getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/")
-            }
-            check(audio == 0)
-            selectTrack(audio)
+            selectTrack(audioFormat(this).first)
         }
+
+    private fun audioFormat(extractor: MediaExtractorCompat): Pair<Int, MediaFormat> =
+        (0 until extractor.trackCount).map { it to extractor.getTrackFormat(it) }
+            .first { (_, format) -> format.getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
 
     private fun remaining(extractor: MediaExtractorCompat): List<Int> = buildList {
         val buffer = ByteBuffer.allocate(1 shl 20)

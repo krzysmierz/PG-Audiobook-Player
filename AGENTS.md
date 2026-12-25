@@ -46,7 +46,7 @@ Check documentation against the README. Keep these commands current:
 
 - macOS, from `poc/macos` with Xcode 27.3: `swift test`, and `./build-app.sh` for the universal app (macOS 14+). Intel behavior needs the physical Intel Mac.
 - Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :app:testDebugUnitTest :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
-- Format measurements: `poc/make-samples.sh` (needs `ffmpeg` with libmp3lame) fills the ignored `samples/`. Set `POC_SAMPLES` to an absolute folder path, then run `swift test --filter probe`, or `:app:testDebugUnitTest --rerun --tests '*FormatProbe*' -i`. Gradle does not track the variable, so `--rerun` is required.
+- Format measurements: `poc/make-samples.sh` (needs `ffmpeg` with libmp3lame) fills the ignored `samples/`. Set `POC_SAMPLES` to an absolute folder path, then run `swift test -c release -Xswiftc -enable-testing --filter probeFiles` (debug builds take minutes per file), `--filter probePlayback` for playback in real time (about 1 min per file), or `:app:testDebugUnitTest --rerun --tests '*FormatProbe*' -i`. Gradle does not track the variable, so `--rerun` is required.
 - The Pixel 9 is the user's daily phone. Before device tests, ask them to put it down, back up the app's `files/state.json` and restore it afterwards. Play only silent samples.
 
 - **Media** — On Android and macOS, play M4B or M4A, VBR MP3 and WAV offline. Check track and chapter boundaries, resume after restart and verify the global position in at least the third file.

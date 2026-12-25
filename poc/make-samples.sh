@@ -47,9 +47,10 @@ ffmpeg -hide_banner -loglevel error -f lavfi -i "anoisesrc=seed=7:a=0.3:r=44100:
 ffmpeg -hide_banner -loglevel error -f lavfi -i "anullsrc=r=44100:cl=mono:d=$seconds" -c:a pcm_s16le -bitexact "$work/silence.wav"
 encode "$work/noise.wav" samples/pomiar
 encode "$work/silence.wav" samples/cisza
-# Silence alone encodes at a constant bitrate, which would hide the missing header.
+# Silence alone encodes at a constant bitrate, so join two bitrates. Remuxing the result adds a Xing header.
 for part in 64k:100 128k:200; do
   ffmpeg -hide_banner -loglevel error -t "${part#*:}" -i "$work/silence.wav" -c:a libmp3lame -b:a "${part%:*}" \
     -write_xing 0 -id3v2_version 0 -f mp3 -
 done > "samples/cisza/3 vbr bez Xing.mp3"
+ffmpeg -hide_banner -loglevel error -y -i "samples/cisza/3 vbr bez Xing.mp3" -c copy "samples/cisza/2 vbr z Xing.mp3"
 ls -l samples/pomiar samples/cisza

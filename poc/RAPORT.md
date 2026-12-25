@@ -128,11 +128,12 @@ Komplet `cisza` w osobnej instalacji testowej, obsługiwanej przez ekran aplikac
 | Plik | Prędkość przy 1 / 3× | Granica pliku przy 1,5× | Po zatrzymaniu procesu |
 | --- | --- | --- | --- |
 | M4B | 1,01 / 3,00 | Gra plik 2 | Ta sama pozycja i prędkość, bez autostartu |
-| MP3 VBR z Xing | 0,99 / 2,99 | Gra plik 3 | Tak samo |
+| MP3 z nagłówkiem Info, stałe 32 kb/s | 0,99 / 2,99 | Gra plik 3 | Tak samo |
 | MP3 bez Xing, 64 i 128 kb/s | 1,02 / 3,01 | Gra plik 4 | Tak samo |
 | M4A | 0,99 / 3,00 | Gra plik 5 | Tak samo |
 | WAV | 1,00 / 2,99 | Koniec książki, zatrzymanie | Tak samo |
 
+- Drugi plik miał być VBR z Xing, ale cisza zakodowała się ze stałą przepływnością. Generator już to poprawia, próby na telefonie nie powtórzono.
 - Proces zatrzymano w pauzie i podczas słuchania. W obu przypadkach aplikacja wróciła do ostatniego zapisu.
 - **Odtwarzaj** po końcu książki zaczęło pierwszy plik. Skoki +15 s i −15 s przez granicę plików dały dokładnie ±15 000 ms.
 - **Wynik negatywny.** Dla MP3 bez Xing telefon podał 500 140 ms zamiast około 300 100 ms. Pozycja globalna w dwóch następnych plikach była przez to przesunięta o 200 s.
@@ -154,13 +155,13 @@ Oba systemy wierzą nagłówkowi i nie zgłaszają, że pliki urywają się wcze
 
 ### Wnioski
 
-1. Oba urządzenia odtwarzają wszystkie formaty offline, przewijają i wznawiają po restarcie. W próbkach MP3 VBR ekstraktory Media3 zwróciły treść z innego miejsca niż podany znacznik czasu. Dokładności przewijania słyszalnego dźwięku na Pixelu nie zmierzono.
+1. Mac odtwarza offline wszystkie próbki, przewija i wznawia. Pixel także, z wyjątkiem niesprawdzonego MP3 VBR z Xing. W próbkach MP3 VBR ekstraktory Media3 zwróciły treść z innego miejsca niż podany znacznik czasu. Dokładności przewijania słyszalnego dźwięku na Pixelu nie zmierzono.
 2. Bez nagłówka Xing Media3 zakłada stałą przepływność. Z nagłówkiem błąd wyniósł do 1,2 s w próbce 5-minutowej i do 16,1 s w 2-godzinnej. To dwie próbki o tej samej treści, więc nie wyznaczają ogólnej zależności. Flaga `FLAG_ENABLE_INDEX_SEEKING`, ustawiona w PoC, nie usunęła błędów w tych próbach. Spełniony jest warunek zmiany planu: własna mapa przewijania z indeksu ramek.
 3. **D-13, zatwierdzone przez użytkownika.** Wspólny indeks ramek jest potrzebny także przy poprawnym nagłówku. Dla tego samego MP3 macOS podaje 300 042 ms, a Media3 300 000 ms. Różnica 42 ms na plik sumuje się i po trzech plikach przekracza cel ±100 ms.
 4. Dla M4A macOS podaje długość o 25 ms za krótką, bo `asset.duration` różni się od długości ścieżki audio (300 000 ms). Przed zamknięciem POC-02 używać długości ścieżki.
 5. macOS zwraca rozdziały tylko dla języka zapisanego w pliku. Zapytanie o `pl` przy oznaczeniu `und` daje pustą listę. Najpierw odczytać `availableChapterLocales`.
 6. W tej książce porównanie nagłówka z liczbą ramek odróżniło pliki ucięte (różnica ponad 11 min) od kompletnych (26–27 ms). Przed użyciem tego przy imporcie trzeba ustalić tolerancję i sposób liczenia ramek, bo mała różnica jest normalna.
 
-**Ograniczenia.** Rzeczywista książka ma stałą przepływność, więc nie sprawdza przewijania VBR. Nie sprawdzono rzeczywistych M4B i M4A, słyszalnego dźwięku ani Maca Pro z Intelem i macOS 14. Na Pixelu nie porównano treści dźwięku po przewinięciu, błąd pochodzi z ekstraktorów. Aplikacje nie pokazują jeszcze rozdziałów.
+**Ograniczenia.** Na Pixelu nie odtworzono MP3 VBR z nagłówkiem Xing. Rzeczywista książka ma stałą przepływność, więc nie sprawdza przewijania VBR. Nie sprawdzono rzeczywistych M4B i M4A, słyszalnego dźwięku ani Maca Pro z Intelem i macOS 14. Na Pixelu nie porównano treści dźwięku po przewinięciu, błąd pochodzi z ekstraktorów. Aplikacje nie pokazują jeszcze rozdziałów.
 
-**Następny krok.** Powtórzyć pomiar na rzeczywistych M4B lub M4A z rozdziałami i MP3 VBR oraz na Macu Pro, następnie krok 1.3 (POC-06, część A). POC-01 czeka na te próby, a etap 1 na akceptację. Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
+**Następny krok.** Odtworzyć na Pixelu poprawioną próbkę MP3 VBR z Xing. Powtórzyć pomiar na rzeczywistych M4B lub M4A z rozdziałami i MP3 VBR oraz na Macu Pro, następnie krok 1.3 (POC-06, część A). POC-01 czeka na te próby, a etap 1 na akceptację. Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
