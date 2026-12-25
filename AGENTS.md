@@ -1,0 +1,45 @@
+# PG Audiobook Player
+
+This project is in analysis. [README.md](README.md) is the sole source of product requirements. There is no app, server or build system yet. Flutter, Media3, AVFoundation, Node.js, TypeScript, REST, WebSocket and SQLite remain proposals.
+
+Keep all `AGENTS.md` files in English. Preserve the Polish product labels used in the README.
+
+## Before changing the project
+
+1. For each requirement, design or implementation change, identify the [backlog ID](README.md#backlog-priorytetowy), dependencies and [quality gate](README.md#bramki-jakości). Check the [open decisions](README.md#rejestr-decyzji-i-pytań) before assuming a technical choice.
+2. Use the [project profile](dev-harness/PROFIL.md) for environment, Git state and risk-based verification. Follow [project routing](dev-harness/routing/AGENTS-ROUTING.md) and [skill selection](dev-harness/routing/SKILL-LEVELS.md) for the applicable workflow.
+3. Keep playback offline on both platforms. A missing NAS, network or coordinator must never block local listening.
+
+## Planned surfaces
+
+| Area | Check together | Backlog |
+| --- | --- | --- |
+| Android | Local library, playback, media session, lock-screen remote for the Mac and proposed Media3 adapter | POC-01 through POC-05, MVP-01, MVP-05 |
+| macOS | Local library, playback, remote control, sleep and proposed AVFoundation adapter | POC-01 through POC-05, MVP-01, MVP-05 |
+| Shared domain | Book, edition, track, chapter, global position, history and revisions | MVP-01 through MVP-04 |
+| DS218+ LAN coordinator | Pairing, devices, queued commands, acknowledgements and durable state | POC-03 through POC-05, MVP-06 |
+
+Keep shared position and conflict rules independent of platform adapters. For cross-device changes, check both directions, the command contract, visible failure states and recovery.
+
+## Media and progress
+
+- A chapter can span files. Respect natural track order and manual corrections. Compute global time in milliseconds by adding the current offset to the durations of all preceding tracks.
+- Use decoder timing or a container index and retain the timing source. Never infer VBR MP3 duration from a constant bitrate.
+- Require manual pairing for uncertain edition matches, including different hashes, durations, file splits or transcoding. Never transfer progress on title alone.
+- Persist progress and speed separately from expiring commands. Detect offline conflicts from the base revision. Preserve history so a deliberate rewind remains recoverable.
+
+## LAN and playback safety
+
+- Before adding the coordinator, verify DSM, Container Manager availability and actual DS218+ resources. Plan for one container with a persistent volume and a verified backup procedure.
+- Keep the MVP on the LAN with authenticated communication and short-lived, single-use pairing tokens. Never expose public ports or transmit audio files or raw local paths.
+- **Sync** (`Synchronizuj`) sets and saves the receiver's position without starting playback. If the receiver is listening, show a conflict or request confirmation first.
+- **Transfer playback** (`Przenieś odtwarzanie`) checks readiness, pauses the source and saves its final position. Start the receiver there at the same speed when the OS permits. Report platform restrictions accurately.
+- Give each transfer command a unique ID, expiry, idempotent handling and an acknowledgement (ACK). Reject expired commands even after wake. If the ACK is lost, keep the source paused until the receiver is confirmed not to have started.
+
+## Verification
+
+Check documentation against the README. No project build or test commands exist. When tooling lands, add the actual commands and environment requirements here.
+
+- **Media** — On Android and macOS, play M4B or M4A, VBR MP3 and WAV offline. Check track and chapter boundaries, resume after restart and verify the global position in at least the third file.
+- **Sync and transfer** — Test both directions, expired pairing codes, disconnects, lost, delayed or duplicate ACKs, coordinator restart, active receivers, mismatched editions, offline rewinds, Android background limits and a sleeping Mac.
+- **Evidence** — Follow the [risk scenarios](README.md#plan-poc-i-testów-ryzyka) and [report template](README.md#nadzór-prac-i-raportowanie). Record device models, OS and app versions, evidence, success and failure cases, limitations and backlog impact. Include a negative test result for sync or data changes. Treat format support, performance and OS capabilities as unverified until demonstrated on target devices.

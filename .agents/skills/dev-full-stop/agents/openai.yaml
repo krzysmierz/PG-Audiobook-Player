@@ -1,0 +1,5 @@
+interface:
+  display_name: "Dev Full Stop"
+  short_description: "Prepare a pull request for manual merge on explicit request"
+policy:
+  allow_implicit_invocation: false
