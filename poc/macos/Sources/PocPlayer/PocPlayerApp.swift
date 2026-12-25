@@ -27,6 +27,7 @@ struct PlayerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Button("Wybierz pliki lub folder…", action: choose)
+            if engine.isLoading { Text("Wczytywanie…").foregroundStyle(.secondary) }
             if engine.files.indices.contains(engine.position.track) {
                 Text(engine.files[engine.position.track].lastPathComponent).font(.headline)
                 Text("Plik \(engine.position.track + 1) z \(engine.files.count)")

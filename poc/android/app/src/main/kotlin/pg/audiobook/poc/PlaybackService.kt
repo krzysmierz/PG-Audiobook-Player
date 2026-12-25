@@ -3,6 +3,7 @@ package pg.audiobook.poc
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -12,6 +13,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -22,6 +24,13 @@ fun mediaSourceFactory(context: Context) = DefaultMediaSourceFactory(
     context,
     DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING),
 )
+
+private const val STORAGE_PROBLEM = "storageProblem"
+
+private fun StorageProblem?.toExtras() = Bundle().apply { putString(STORAGE_PROBLEM, this@toExtras?.name) }
+
+val MediaController.storageProblem: StorageProblem?
+    get() = sessionExtras.getString(STORAGE_PROBLEM)?.let(StorageProblem::valueOf)
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -47,7 +56,9 @@ class PlaybackService : MediaSessionService() {
                 PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
             )
             .setCallback(ResolveUris)
+            .setSessionExtras(player.storageProblem.toExtras())
             .build()
+        player.onStorageProblemChanged = { session.setSessionExtras(player.storageProblem.toExtras()) }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session

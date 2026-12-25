@@ -8,8 +8,9 @@ public struct TrackPosition: Equatable, Sendable {
     }
 }
 
-/// Nil when a preceding duration is unknown.
+/// Nil when a preceding duration is unknown or the position lies outside the track list.
 public func globalPosition(durationsMs: [Int64?], at position: TrackPosition) -> Int64? {
+    guard durationsMs.indices.contains(position.track), position.offsetMs >= 0 else { return nil }
     var sum = position.offsetMs
     for duration in durationsMs.prefix(position.track) {
         guard let duration else { return nil }
@@ -31,4 +32,18 @@ public func trackPosition(durationsMs: [Int64?], globalMs: Int64) -> TrackPositi
         remaining -= duration
     }
     return nil
+}
+
+/// Nil when any duration is unknown.
+public func bookEnd(durationsMs: [Int64?]) -> Int64? {
+    guard let last = durationsMs.last, let last else { return nil }
+    return globalPosition(durationsMs: durationsMs, at: TrackPosition(track: durationsMs.count - 1, offsetMs: last))
+}
+
+/// Global target limited to the known book. Nil when the skip would not move the position.
+public func skipTarget(durationsMs: [Int64?], from position: TrackPosition, byMs delta: Int64) -> Int64? {
+    guard let global = globalPosition(durationsMs: durationsMs, at: position) else { return nil }
+    let limit = bookEnd(durationsMs: durationsMs).map { max($0, global) } ?? .max
+    let target = min(max(0, global + delta), limit)
+    return target == global ? nil : target
 }

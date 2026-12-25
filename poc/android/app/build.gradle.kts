@@ -19,6 +19,7 @@ android {
     }
 
     buildFeatures.compose = true
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 kotlin {
@@ -35,4 +36,8 @@ dependencies {
     implementation("androidx.media3:media3-inspector:1.11.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2")
+
+    testImplementation(kotlin("test-junit"))
+    testImplementation("androidx.media3:media3-test-utils-robolectric:1.11.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }

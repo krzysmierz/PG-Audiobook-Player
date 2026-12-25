@@ -1,0 +1,10 @@
+[
+  {"name":"do przodu przez granice pliku","durations":[60000,600000],"track":0,"offset":50000,"delta":15000,"expected":65000},
+  {"name":"do przodu zatrzymuje sie na koncu ksiazki","durations":[2000,3000,4000],"track":2,"offset":1000,"delta":15000,"expected":9000},
+  {"name":"na koncu ksiazki nic sie nie zmienia","durations":[2000,3000,4000],"track":2,"offset":4000,"delta":15000,"expected":null},
+  {"name":"miejsce tuz za zmierzonym koncem nie cofa","durations":[2000,3000,4000],"track":2,"offset":4010,"delta":15000,"expected":null},
+  {"name":"do tylu zatrzymuje sie na poczatku","durations":[60000,600000],"track":0,"offset":5000,"delta":-15000,"expected":0},
+  {"name":"na poczatku nic sie nie zmienia","durations":[60000,600000],"track":0,"offset":0,"delta":-15000,"expected":null},
+  {"name":"nieznany koniec nie ogranicza skoku","durations":[60000,null],"track":1,"offset":5000,"delta":15000,"expected":80000},
+  {"name":"nieznana dlugosc przed biezaca sciezka","durations":[null,600000],"track":1,"offset":5000,"delta":15000,"expected":null}
+]

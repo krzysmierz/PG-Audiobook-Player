@@ -45,7 +45,7 @@ Keep shared position and conflict rules independent of platform adapters. For cr
 Check documentation against the README. Keep these commands current:
 
 - macOS, from `poc/macos` with Xcode 27.3: `swift test`, and `./build-app.sh` for the universal app (macOS 14+). Intel behavior needs the physical Intel Mac.
-- Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
+- Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :app:testDebugUnitTest :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
 - The Pixel 9 is the user's daily phone. Before device tests, ask them to put it down, back up the app's `files/state.json` and restore it afterwards. Play only silent samples.
 
 - **Media** — On Android and macOS, play M4B or M4A, VBR MP3 and WAV offline. Check track and chapter boundaries, resume after restart and verify the global position in at least the third file.

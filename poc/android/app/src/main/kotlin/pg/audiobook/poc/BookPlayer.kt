@@ -6,14 +6,17 @@ import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import java.io.IOException
 import pg.audiobook.domain.TrackPosition
+import pg.audiobook.domain.bookEnd
 import pg.audiobook.domain.globalPosition
-import pg.audiobook.domain.resumeAfterPause
+import pg.audiobook.domain.resumeInBook
+import pg.audiobook.domain.skipTarget
 import pg.audiobook.domain.trackPosition
 
 fun SavedTrack.toMediaItem(): MediaItem = MediaItem.Builder()
@@ -29,6 +32,8 @@ val Player.trackDurationsMs: List<Long?>
 val Player.trackPosition: TrackPosition
     get() = TrackPosition(currentMediaItemIndex, currentPosition)
 
+enum class StorageProblem { UNREADABLE, NOT_SAVED }
+
 /** Applies the shared book rules for every caller: app UI, lock screen and media keys. */
 @OptIn(UnstableApi::class)
 class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : ForwardingPlayer(exo) {
@@ -36,6 +41,14 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
     private var interruptionMs: Long? = null
     private var pausedAt = System.currentTimeMillis()
     private var rewinding = false
+
+    var onStorageProblemChanged: () -> Unit = {}
+    var storageProblem: StorageProblem? = null
+        private set(value) {
+            if (field == value) return
+            field = value
+            onStorageProblemChanged()
+        }
 
     private val periodicSave = object : Runnable {
         override fun run() {
@@ -58,12 +71,24 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
                 }
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                // Otherwise a seek or a retry after the end or an error would start playing on its own.
+                if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) exo.pause()
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                handler.removeCallbacks(periodicSave)
+                if (exo.isPlaying) periodicSave.run() else save()
+            }
+
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && !rewinding) onPositionChosen()
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) onPositionChosen()
+                if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+                exo.pause()
+                onPositionChosen()
             }
         })
     }
@@ -89,6 +114,17 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
 
     override fun seekForward() = skip(seekForwardIncrement)
 
+    /** Media3 calls this when play is requested after the end. Its default would restart only the last file. */
+    override fun seekToDefaultPosition() {
+        if (exo.playbackState == Player.STATE_ENDED) seekToDefaultPosition(0) else super.seekToDefaultPosition()
+    }
+
+    /** A leftover periodic save would overwrite the position kept by the next service instance. */
+    override fun release() {
+        handler.removeCallbacks(periodicSave)
+        super.release()
+    }
+
     fun save() {
         if (exo.mediaItemCount == 0) return
         val tracks = List(exo.mediaItemCount) {
@@ -103,13 +139,21 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
                     tracks, position.track, position.offsetMs, exo.playbackParameters.speed, interruptionMs, now,
                 ),
             )
+            storageProblem = null
         } catch (e: IOException) {
             Log.e("BookPlayer", "Position not saved", e)
+            storageProblem = StorageProblem.NOT_SAVED
         }
     }
 
     private fun restore() {
-        val state = store.load() ?: return
+        val state = try {
+            store.load() ?: return
+        } catch (e: IOException) {
+            Log.e("BookPlayer", "Position not restored", e)
+            storageProblem = StorageProblem.UNREADABLE
+            return
+        }
         interruptionMs = state.interruptionMs
         pausedAt = state.pausedAt
         exo.setMediaItems(state.tracks.map { it.toMediaItem() }, state.track, state.offsetMs)
@@ -120,14 +164,17 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
     private fun rewindBeforeResume() {
         if (exo.playWhenReady || exo.mediaItemCount == 0) return
         val durations = exo.trackDurationsMs
-        val global = globalPosition(durations, exo.trackPosition) ?: return
-        // PoC files have no chapters yet, so the file start is the rewind boundary.
-        val anchor = interruptionMs?.let { trackPosition(durations, it)?.track } ?: exo.currentMediaItemIndex
-        val boundary = globalPosition(durations, TrackPosition(anchor, 0)) ?: 0
+        val position = exo.trackPosition
+        val end = bookEnd(durations)
+        // ExoPlayer moves a seek to the very end back by a fraction of a millisecond.
+        if (end != null && (globalPosition(durations, position) ?: 0) >= end - 1) {
+            exo.seekTo(0, 0)
+            return
+        }
         val pauseMs = maxOf(0, System.currentTimeMillis() - pausedAt)
-        val resumed = resumeAfterPause(global, interruptionMs, pauseMs, boundary)
+        val resumed = resumeInBook(durations, position, interruptionMs, pauseMs) ?: return
         interruptionMs = resumed.interruptionMs
-        if (resumed.positionMs != global) {
+        if (resumed.positionMs != globalPosition(durations, position)) {
             rewinding = true
             seekToGlobal(durations, resumed.positionMs)
             rewinding = false
@@ -136,8 +183,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
 
     private fun skip(deltaMs: Long) {
         val durations = exo.trackDurationsMs
-        val global = globalPosition(durations, exo.trackPosition) ?: return
-        seekToGlobal(durations, maxOf(0, global + deltaMs))
+        skipTarget(durations, exo.trackPosition, deltaMs)?.let { seekToGlobal(durations, it) }
     }
 
     private fun seekToGlobal(durations: List<Long?>, globalMs: Long) {
