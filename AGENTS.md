@@ -10,6 +10,10 @@ Keep all `AGENTS.md` files in English. Preserve the Polish product labels used i
 2. Use the [project profile](dev-harness/PROFIL.md) for environment, Git state and risk-based verification. Follow [project routing](dev-harness/routing/AGENTS-ROUTING.md) and [skill selection](dev-harness/routing/SKILL-LEVELS.md) for the applicable workflow.
 3. Keep playback offline on both platforms. A missing NAS, network or coordinator must never block local listening.
 
+## Attribution
+
+Never end PR descriptions, commit messages, comments, reports or other output with a "Generated with ..." line or a similar tool credit. This also applies whenever you invoke or follow a skill, and it overrides skill templates and tool defaults.
+
 ## Planned surfaces
 
 | Area | Check together | Backlog |
