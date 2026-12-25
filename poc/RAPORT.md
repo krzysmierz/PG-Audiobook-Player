@@ -39,8 +39,36 @@ Odtwarzacz na Macu zbudowano też dla Intela, ale nie uruchomiono go na Macu Pro
 | Zmiana prędkości na Androidzie | Zapis dopiero przy następnej okazji, do 15 s książki przy 3,0× | Zapis od razu, krótszy odstęp od razu |
 | Wczytanie innej książki podczas słuchania lub wczytywania | Android: autostart. macOS: pliki jednej książki z długościami drugiej | Bez autostartu, wygrywa ostatni wybór |
 
-Reguły sprawdza teraz 36 wspólnych przypadków. Poprawek nie uruchomiono na Pixelu 9 ani na Macu z Intelem. PoC nie ma akcji **Pomiń plik**, więc nieczytelny plik zatrzymuje dalsze słuchanie do czasu jego przywrócenia. Akcję opisuje README, a realizacja należy do MVP-08.
+Reguły sprawdza teraz 36 wspólnych przypadków. W tej rundzie nie uruchamiano poprawek na Pixelu 9 ani na Macu z Intelem. PoC nie ma akcji **Pomiń plik**, więc nieczytelny plik zatrzymuje dalsze słuchanie do czasu jego przywrócenia. Akcję opisuje README, a realizacja należy do MVP-08.
 
 **Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
 
-**Następny krok.** Powtórzenie prób poprawionych wersji na urządzeniach, potem POC-01 na rzeczywistych próbkach. Etap 1 trwa, a użytkownik nie zatwierdził jeszcze jego wyników.
+## Ponowienie po błędzie i wznowienie · 25 grudnia 2026
+
+**POC-01 i POC-02, po G0. G1 pozostaje otwarta.** Wersję z PR #2 (`a0e8288`) porównano z poprawkami w aplikacjach 0.1. Próby lokalne na Pixelu 9 z Androidem 17 (poprawki z 5 grudnia 2026) i MacBooku Pro M2 Pro z macOS 27.2.1, Xcode 27.3. Użyto wyłącznie wygenerowanych cichych nagrań, bez udziału usług sieciowych. Android miał osobny identyfikator instalacji. Po testach usunięto tę instalację i porównano stan oryginalnej aplikacji z kopią sprzed prób. Pliki były identyczne. Na Macu użyto osobnego katalogu domowego i tymczasowych danych silnika.
+
+### R13 · Pixel 9
+
+1. Wczytać M4A AAC (2 s), MP3 (3 s) i WAV PCM (60 s). W kopii stanu ustawić długość WAV na 30 s, pozycję w nim na 33 s i bieżący czas pauzy.
+2. Uruchomić aplikację i nacisnąć **Odtwarzaj**. Przed poprawką odtwarzacz zapisał 0 ms pierwszego pliku. Po poprawce wznowił trzeci plik od 33 000 ms. Po pauzie i ponownym uruchomieniu procesu pokazał te same 35 818 ms w pliku i 40 818 ms globalnie, bez autostartu.
+3. Dwa skoki o 15 s doprowadziły do 59 999 ms. Kolejne **Odtwarzaj** zaczęło pierwszy plik. Przejście M4A → MP3 → WAV zachowało 1,25×. Przy prawidłowej długości i starcie od 59 900 ms odtwarzacz sam zatrzymał się na końcu, a kolejne odtworzenie zaczęło książkę od początku.
+
+### R11 i R12 · MacBook Pro
+
+- W oknie aplikacji z kolejką M4A → brakujący MP3 → WAV ponownie nacisnąć **Odtwarzaj** przed przywróceniem MP3. Po poprawce aplikacja pozostaje w pauzie na początku drugiego pliku i pokazuje jego nazwę w komunikacie błędu. Po przywróceniu pliku i naciśnięciu **Odtwarzaj** błąd zniknął. Pauza w trzecim pliku pokazała 1048 ms lokalnie i 6053 ms globalnie (1975 + 3030 + 1048).
+- Próba silnika AVFoundation z WAV o długościach 1, 2 i 3 s, bez drugiego pliku. Przed poprawką ponowienie przekroczyło limit 12 s. W osobnej próbie bez przedwczesnego ponowienia po przywróceniu pliku długość środkowej ścieżki pozostała nieznana, a ponowne odtwarzanie nie ruszyło od początku. Po poprawce oba warianty dały 6000 ms na końcu i start od 0 ms po naciśnięciu **Odtwarzaj**.
+- Na komplecie M4A → MP3 → WAV silnik po odtworzeniu stanu zachował pozycję globalną 38 000 ms w trzecim pliku i prędkość 1,25×, bez autostartu.
+
+### POC-02 · Rozbieżność czasu MP3 VBR
+
+Osobna próba z plikiem bez Xing. Połączono dwa strumienie cichych ramek MPEG-1 Layer III bez tagów i nagłówka Xing, mono 44,1 kHz, po 78 ramek przy 64 i 128 kb/s. Czas 156 × 1152 próbek przy 44,1 kHz wynosi 4075 ms po zaokrągleniu. Nie używano stałej przepływności do obliczenia czasu.
+
+| Pomiar dla M4A → MP3 VBR → WAV | Pixel 9 | MacBook Pro |
+| --- | ---: | ---: |
+| Długość M4A | 2000 ms | 1975 ms |
+| Długość MP3 podana przez aplikację | 6113 ms | 4075 ms |
+| Początek WAV na osi książki | 8113 ms | 6050 ms |
+
+Oba odtwarzacze przeszły do WAV. Różnica 2063 ms przekracza cel ±100 ms. R13 dotyczy decyzji o ponownym starcie ostatniego pliku. Nie koryguje długości poprzednich plików. Przed zamknięciem G1 trzeba zweryfikować źródło czasu na Androidzie dla MP3 bez Xing i porównać wynik z indeksem ramek na rzeczywistych nagraniach.
+
+**Ograniczenia i następny krok.** Ciche próbki sprawdzają pozycję i stan odtwarzacza. Nie oceniano jakości dźwięku, rozdziałów, M4B ani pracy na Macu z Intelem i macOS 14. Do wykonania pozostają POC-01 na rzeczywistych nagraniach i porównanie czasów w POC-02. Etap 1 czeka na akceptację.
