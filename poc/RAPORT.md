@@ -53,6 +53,8 @@ Reguły sprawdza teraz 36 wspólnych przypadków. W tej rundzie nie uruchamiano 
 2. Uruchomić aplikację i nacisnąć **Odtwarzaj**. Przed poprawką odtwarzacz zapisał 0 ms pierwszego pliku. Po poprawce wznowił trzeci plik od 33 000 ms. Po pauzie i ponownym uruchomieniu procesu pokazał te same 35 818 ms w pliku i 40 818 ms globalnie, bez autostartu.
 3. Dwa skoki o 15 s doprowadziły do 59 999 ms. Kolejne **Odtwarzaj** zaczęło pierwszy plik. Przejście M4A → MP3 → WAV zachowało 1,25×. Przy prawidłowej długości i starcie od 59 900 ms odtwarzacz sam zatrzymał się na końcu, a kolejne odtworzenie zaczęło książkę od początku.
 
+**Dodatkowa próba w Robolectric.** Polecenie z sesji przed otwarciem ostatniego WAV (4000 ms) po 5 min pauzy. Przy metadanych 4100 ms i pozycji 4000 ms odtwarzacz zaczynał ostatni plik od początku. Przy metadanych 3900 ms i pozycji 3910 ms automatyczne cofnięcie kasowało punkt przerwania. Po korekcie pierwszy przypadek uruchamia książkę od początku, a drugi zachowuje punkt 8910 ms do ręcznego przewinięcia. Testy sterują kolejnością zdarzeń w Media3. W próbie na Pixelu plik był już otwarty.
+
 ### R11 i R12 · MacBook Pro
 
 - W oknie aplikacji z kolejką M4A → brakujący MP3 → WAV ponownie nacisnąć **Odtwarzaj** przed przywróceniem MP3. Po poprawce aplikacja pozostaje w pauzie na początku drugiego pliku i pokazuje jego nazwę w komunikacie błędu. Po przywróceniu pliku i naciśnięciu **Odtwarzaj** błąd zniknął. Pauza w trzecim pliku pokazała 1048 ms lokalnie i 6053 ms globalnie (1975 + 3030 + 1048).

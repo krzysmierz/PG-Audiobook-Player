@@ -86,11 +86,31 @@ class BookPlayerTest {
 
     @Test
     fun `play requested at the end before the last file opens starts the book over`() {
-        val player = restoreWithoutWaiting(state(track = 2, offsetMs = 4_000, pausedAgoMs = 300_000))
+        listOf(4_000L, 4_100L).forEach { imported ->
+            val player = restoreWithoutWaiting(
+                state(track = 2, offsetMs = 4_000, lastDurationMs = imported, pausedAgoMs = 300_000),
+            )
+            Util.handlePlayButtonAction(player)
+            assertEquals(C.TIME_UNSET, player.duration)
+            runUntil { player.isPlaying }
+            assertEquals(0, player.currentMediaItemIndex)
+            player.pause()
+        }
+    }
+
+    @Test
+    fun `rewind while opening keeps the interruption until a manual seek`() {
+        val player = restoreWithoutWaiting(
+            state(track = 2, offsetMs = 3_910, lastDurationMs = 3_900, pausedAgoMs = 300_000),
+        )
         Util.handlePlayButtonAction(player)
-        assertEquals(C.TIME_UNSET, player.duration)
         runUntil { player.isPlaying }
-        assertEquals(0, player.currentMediaItemIndex)
+        player.pause()
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue(player.currentPosition < 500)
+        assertEquals(8_910L, saved().interruptionMs)
+        player.seekTo(2, 1_000)
+        assertNull(saved().interruptionMs)
     }
 
     @Test
