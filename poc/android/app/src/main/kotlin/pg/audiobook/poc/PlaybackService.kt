@@ -20,10 +20,10 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 @OptIn(UnstableApi::class)
-fun mediaSourceFactory(context: Context) = DefaultMediaSourceFactory(
-    context,
-    DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING),
-)
+fun extractorsFactory() = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+
+@OptIn(UnstableApi::class)
+fun mediaSourceFactory(context: Context) = DefaultMediaSourceFactory(context, extractorsFactory())
 
 private const val STORAGE_PROBLEM = "storageProblem"
 

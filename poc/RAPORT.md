@@ -81,3 +81,80 @@ Osobna próba z plikiem bez Xing. Połączono dwa strumienie cichych ramek MPEG-
 Oba odtwarzacze przeszły do WAV. Różnica 2063 ms przekracza cel ±100 ms. R13 dotyczy decyzji o ponownym starcie ostatniego pliku. Nie koryguje długości poprzednich plików. Przed zamknięciem G1 trzeba zweryfikować źródło czasu na Androidzie dla MP3 bez Xing i porównać wynik z indeksem ramek na rzeczywistych nagraniach.
 
 **Ograniczenia i następny krok.** Ciche próbki sprawdzają pozycję i stan odtwarzacza. Nie oceniano jakości dźwięku, rozdziałów, M4B ani pracy na Macu z Intelem i macOS 14. Do wykonania pozostają POC-01 na rzeczywistych nagraniach i porównanie czasów w POC-02. Etap 1 czeka na akceptację.
+
+## Krok 1.2 · formaty · 25 grudnia 2026
+
+**POC-01, po G0. G1 pozostaje otwarta.** Aplikacje 0.1 z gałęzi głównej po PR #3, bez zmian w odtwarzaniu. Pixel 9 z Androidem 17 (poprawki z 5 grudnia 2026), MacBook Pro M2 Pro z macOS 27.2.1, Xcode 27.3, Media3 1.11.2.
+
+**Próbki.** `poc/make-samples.sh` tworzy dwa komplety po pięć plików, każdy plik trwa 300 s. Komplet `pomiar` zawiera szum, którego treść wyznacza czas, więc po przewinięciu wiadomo, które miejsce nagrania rzeczywiście odczytano. Komplet `cisza` służy do odtwarzania na urządzeniach. Obu nie zapisano w repozytorium. To nagrania syntetyczne, nie rzeczywiste audiobooki.
+
+### Czas i przewijanie
+
+Błąd to różnica między miejscem odczytanym a zgłoszonym, największa z pięciu przewinięć (10, 37, 50, 83 i 97% pliku). Dla macOS porównano zdekodowany dźwięk z oryginałem przez `AVAssetReader`, a nie na wyjściu odtwarzacza. Dla Media3 użyto ekstraktorów aplikacji uruchomionych na komputerze, bez dekodera, i policzono ramki.
+
+| Plik, 300 000 ms | Długość macOS | Błąd macOS | Długość Media3 | Błąd Media3 |
+| --- | ---: | ---: | ---: | ---: |
+| M4B z trzema rozdziałami | 300 000 | 0 ms | 300 000 | 0 ms |
+| MP3 VBR z Xing | 300 042 | 13 ms | 300 000 | **1,2 s** |
+| MP3 VBR bez Xing | 300 042 | 13 ms | **87 294** | **212,7 s** |
+| M4A | 299 975 | 0 ms | 300 000 | 0 ms |
+| WAV | 300 000 | 0 ms | 300 000 | 0 ms |
+| MP3 VBR z Xing, 2 h, osobna próba | Nie mierzono | Nie mierzono | 7 200 000 | **16,1 s** |
+
+Oba systemy odczytały z M4B trzy rozdziały z polskimi nazwami i początkami 0, 100 000 i 200 000 ms.
+
+### Odtwarzanie na MacBooku Pro
+
+Wyciszony `PlayerEngine` z kompletem `pomiar`. Każdy pomiar prędkości trwał 10 s, a pozycja zmienia się co 250 ms. Restart oznacza tu nowy silnik z tym samym plikiem stanu. Zabicie procesu sprawdzono w kroku 1.1.
+
+| Plik | Prędkość przy 0,5 / 1 / 1,5 / 3× | Granica pliku przy 1,5× | Po restarcie |
+| --- | --- | --- | --- |
+| M4B | 0,52 / 1,00 / 1,48 / 3,00 | Gra plik 2 | Ta sama pozycja i prędkość, bez autostartu |
+| MP3 VBR z Xing | 0,52 / 0,98 / 1,50 / 3,02 | Gra plik 3 | Tak samo |
+| MP3 VBR bez Xing | 0,48 / 1,00 / 1,50 / 3,00 | Gra plik 4 | Tak samo |
+| M4A | 0,52 / 1,02 / 1,50 / 3,00 | Gra plik 5 | Tak samo |
+| WAV | 0,52 / 0,99 / 1,52 / 3,00 | Koniec książki, 300 000 ms | Tak samo |
+
+### Odtwarzanie na Pixelu 9
+
+Komplet `cisza` w osobnej instalacji testowej, obsługiwanej przez ekran aplikacji. Aplikacja nie ma uprawnienia do Internetu. Prędkość policzono z dwóch zapisów stanu, około 11 s odtwarzania na pomiar.
+
+| Plik | Prędkość przy 1 / 3× | Granica pliku przy 1,5× | Po zatrzymaniu procesu |
+| --- | --- | --- | --- |
+| M4B | 1,01 / 3,00 | Gra plik 2 | Ta sama pozycja i prędkość, bez autostartu |
+| MP3 VBR z Xing | 0,99 / 2,99 | Gra plik 3 | Tak samo |
+| MP3 bez Xing, 64 i 128 kb/s | 1,02 / 3,01 | Gra plik 4 | Tak samo |
+| M4A | 0,99 / 3,00 | Gra plik 5 | Tak samo |
+| WAV | 1,00 / 2,99 | Koniec książki, zatrzymanie | Tak samo |
+
+- Proces zatrzymano w pauzie i podczas słuchania. W obu przypadkach aplikacja wróciła do ostatniego zapisu.
+- **Odtwarzaj** po końcu książki zaczęło pierwszy plik. Skoki +15 s i −15 s przez granicę plików dały dokładnie ±15 000 ms.
+- **Wynik negatywny.** Dla MP3 bez Xing telefon podał 500 140 ms zamiast około 300 100 ms. Pozycja globalna w dwóch następnych plikach była przez to przesunięta o 200 s.
+
+Po próbie usunięto instalację testową. Stan aplikacji użytkownika jest identyczny z kopią sprzed próby.
+
+### Rzeczywista książka MP3
+
+23 pliki z telefonu użytkownika, razem 1,1 GB, MP3 o stałej przepływności 256 kb/s z nagłówkiem Info. Kopię porównano z telefonem dla dwóch uszkodzonych plików, skróty są zgodne. Mierzono tylko czas i przewijanie, bez odtwarzania na głos.
+
+| Pomiar | Media3 | macOS |
+| --- | ---: | ---: |
+| 21 kompletnych plików, długość wobec liczby ramek | O 26–27 ms krótsza | O 26–27 ms krótsza |
+| Największy błąd przewijania | 29 ms | Nie mierzono, brak wzorca |
+| Uszkodzony plik nr 17, zadeklarowano / jest | 2 214 975 / 1 546 867 ms | 2 214 975 / 1 546 854 ms |
+| Uszkodzony plik nr 21, zadeklarowano / jest | 2 060 147 / 1 001 169 ms | 2 060 173 / 1 001 156 ms |
+
+Oba systemy wierzą nagłówkowi i nie zgłaszają, że pliki urywają się wcześniej. Oś książki po nich byłaby przesunięta łącznie o 28,8 min.
+
+### Wnioski
+
+1. Oba urządzenia odtwarzają wszystkie formaty offline, przewijają i wznawiają po restarcie. Na Androidzie przewijanie MP3 VBR nie jest dokładne.
+2. Bez nagłówka Xing Media3 zakłada stałą przepływność. Z nagłówkiem korzysta z tablicy 100 punktów, więc błąd rośnie z długością pliku. Flaga `FLAG_ENABLE_INDEX_SEEKING`, ustawiona w PoC, nie zapobiegła błędom w żadnej z prób. Spełniony jest warunek zmiany planu: własna mapa przewijania z indeksu ramek.
+3. **D-13, zatwierdzone przez użytkownika.** Wspólny indeks ramek jest potrzebny także przy poprawnym nagłówku. Dla tego samego MP3 macOS podaje 300 042 ms, a Media3 300 000 ms. Różnica 42 ms na plik sumuje się i po trzech plikach przekracza cel ±100 ms.
+4. Dla M4A macOS podaje długość o 25 ms za krótką, bo `asset.duration` różni się od długości ścieżki audio (300 000 ms). Przed zamknięciem POC-02 używać długości ścieżki.
+5. macOS zwraca rozdziały tylko dla języka zapisanego w pliku. Zapytanie o `pl` przy oznaczeniu `und` daje pustą listę. Najpierw odczytać `availableChapterLocales`.
+6. Rozbieżność między nagłówkiem a indeksem ramek ujawnia niekompletny plik. Import powinien oznaczyć go jako uszkodzoną ścieżkę zgodnie z README.
+
+**Ograniczenia.** Rzeczywista książka ma stałą przepływność, więc nie sprawdza przewijania VBR. Nie sprawdzono rzeczywistych M4B i M4A, słyszalnego dźwięku ani Maca Pro z Intelem i macOS 14. Na Pixelu nie porównano treści dźwięku po przewinięciu, błąd pochodzi z ekstraktorów. Aplikacje nie pokazują jeszcze rozdziałów.
+
+**Następny krok.** Powtórzyć pomiar na rzeczywistych M4B lub M4A z rozdziałami i MP3 VBR oraz na Macu Pro, następnie krok 1.3 (POC-06, część A). POC-01 czeka na te próby, a etap 1 na akceptację. Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
