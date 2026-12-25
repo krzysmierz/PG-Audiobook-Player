@@ -4,7 +4,7 @@
 
 Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-ME.md). [Słownik](GLOSSARY.md) wyjaśnia pojęcia. Użytkownik potwierdził G0 i zgodził się na PoC 25 grudnia 2026. Pozostałe bramki czekają na weryfikację. Wyniki prób zawiera [raport PoC](poc/RAPORT.md).
 
-**Najbliższy krok** to POC-01 na rzeczywistych próbkach i docelowych urządzeniach. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
+**Najbliższy krok** to dokończenie POC-01 na Macu Pro z Intelem i na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR. Próbki syntetyczne sprawdzono na Pixelu 9 i MacBooku Pro. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
 
 ## Spis treści
 
@@ -51,7 +51,7 @@ Q4–Q5, Q12–Q29, Q38–Q48, Q110, Q123, Q158–Q159, Q170, Q196–Q197 · MVP
 
 **Dopasowanie kopii.** Gwarancja precyzji dotyczy identycznych plików w zgodnej kolejności. Porównywać zawartość (np. SHA-256), układ i czasy ścieżek. Sam tytuł nigdy nie wystarcza. Inny skrót, czas, podział, transkodowanie lub podmiana pliku wstrzymują automatyczne przenoszenie postępu. Przy niepewności wymagane jest ręczne powiązanie z wydaniem. Granice mapowania opisuje D-03.
 
-**Pozycja globalna w ms** = suma długości poprzedzających ścieżek + czas w bieżącym pliku. Dla trzeciej ścieżki przykładowy wynik to 600 000 + 1 200 000 + 345 000 = **2 145 000 ms**. Czas pochodzi z dekodera albo indeksu kontenera. Nie wyliczać długości MP3 VBR ze stałej przepływności. Nie sumować zaokrąglonych wskazań interfejsu. Przy nieznanej długości obowiązują [reguły awaryjne](#awarie-i-odzyskiwanie-danych).
+**Pozycja globalna w ms** = suma długości poprzedzających ścieżek + czas w bieżącym pliku. Dla trzeciej ścieżki przykładowy wynik to 600 000 + 1 200 000 + 345 000 = **2 145 000 ms**. Czas pochodzi z dekodera albo indeksu kontenera. Nie wyliczać długości MP3 VBR ze stałej przepływności. Dla MP3 wzorcem jest własny indeks ramek (D-13). Nie sumować zaokrąglonych wskazań interfejsu. Przy nieznanej długości obowiązują [reguły awaryjne](#awarie-i-odzyskiwanie-danych).
 
 ### Postęp i wznowienie
 
@@ -288,6 +288,7 @@ Najpierw poprawne działanie, potem optymalizacja. Q155 nie ustanawia limitu cza
 | --- | --- | --- |
 | D-02 · NAS | Q135–Q137 i Q145–Q146 zastępują wcześniejszy wymóg koordynatora i wątpliwości po Q114 i Q125. Q148 uwzględnia wyjątek Q146 B. | POC-03–POC-05 i MVP-04 bez NAS. MVP-06 po wydaniu. |
 | D-04 · Pauza źródła | Q87–Q94 i Q100–Q101 wymagają gotowości odbiorcy przed pauzą, bez rutynowego drugiego kliknięcia. | POC-05, G4 |
+| D-13 · Czas MP3 | Własny indeks ramek, budowany przy imporcie i powiązany ze skrótem pliku, wyznacza długość i przewijanie na obu urządzeniach. Zatwierdzone 25 grudnia 2026 po [pomiarach](poc/RAPORT.md#krok-12--formaty--25-grudnia-2026). | POC-02, MVP-01, G1 |
 | Pilot a lokalne sterowanie | Q6, Q72–Q74, Q98–Q99 rozdzielają lokalne przyciski i funkcję pilota. | MVP-09 w P0, MVP-05 po wydaniu |
 | Częściowe wersje a pełne wydanie | Q147 wyjaśnia Q138 i Q141. Etapy dostarczają wersje testowe. Q142 daje pierwszeństwo transferowi przed rozbudową biblioteki. | MVP-11, G5 |
 | Historia i kopie | Q38–Q40 i Q123 określają usunięcie danych. Q178–Q181 dotyczą kopii lokalnych, Q124 przyszłego NAS. | MVP-03, MVP-10, później MVP-06 |
