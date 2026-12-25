@@ -14,6 +14,19 @@ public func resumeAfterPause(
     return RewindResult(positionMs: target, interruptionMs: target < anchor ? anchor : nil)
 }
 
+/// Applies `resumeAfterPause` to a book without chapters, where the boundary is a file start.
+/// An interruption point that has been reached no longer selects that file. Nil when the global position is unknown.
+public func resumeInBook(
+    durationsMs: [Int64?], position: TrackPosition, interruptionMs: Int64?, pauseMs: Int64
+) -> RewindResult? {
+    guard let global = globalPosition(durationsMs: durationsMs, at: position) else { return nil }
+    let pending = interruptionMs.flatMap { global < $0 ? $0 : nil }
+    let anchorTrack = pending.flatMap { trackPosition(durationsMs: durationsMs, globalMs: $0)?.track }
+    let start = TrackPosition(track: anchorTrack ?? position.track, offsetMs: 0)
+    guard let boundary = globalPosition(durationsMs: durationsMs, at: start) else { return nil }
+    return resumeAfterPause(positionMs: global, interruptionMs: pending, pauseMs: pauseMs, boundaryMs: boundary)
+}
+
 func rewindMs(pauseMs: Int64) -> Int64 {
     switch pauseMs {
     case ...30_000: 0

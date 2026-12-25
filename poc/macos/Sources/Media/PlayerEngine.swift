@@ -11,94 +11,138 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var pausedAt: Date
 }
 
+private struct InvalidState: Error {}
+
 @MainActor @Observable
 public final class PlayerEngine {
     public private(set) var files: [URL] = []
     public private(set) var durationsMs: [Int64?] = []
     public private(set) var position = TrackPosition(track: 0, offsetMs: 0)
     public private(set) var isPlaying = false
-    public private(set) var error: String?
+    public private(set) var isLoading = false
     public private(set) var rate: Float = 1
+    private var stateError: String?
+    private var playbackError: String?
 
     @ObservationIgnored private let player = AVQueuePlayer()
     @ObservationIgnored private let stateFile: URL
-    @ObservationIgnored private var itemTracks: [ObjectIdentifier: Int] = [:]
+    @ObservationIgnored private var items: [(track: Int, item: AVPlayerItem)] = []
     @ObservationIgnored private var interruptionMs: Int64?
     @ObservationIgnored private var pausedAt = Date.now
     @ObservationIgnored private var lastSave = Date.distantPast
-    @ObservationIgnored private var observer: Any?
+    @ObservationIgnored private var stateUnreadable = false
+    @ObservationIgnored private var loadRequest = 0
+    @ObservationIgnored private var loadedBook = 0
+    @ObservationIgnored private var pendingSeeks = 0
+    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var itemObserver: NSKeyValueObservation?
 
     public init(stateFile: URL, muted: Bool = false) {
         self.stateFile = stateFile
         player.isMuted = muted
-        observer = player.addPeriodicTimeObserver(
+        timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 4), queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        // The time observer goes silent once the queue runs out, so the end is only visible here.
+        itemObserver = player.observe(\.currentItem) { [weak self] _, _ in
+            Task { @MainActor in self?.update() }
+        }
+    }
+
+    isolated deinit {
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
     }
 
     public var globalMs: Int64? { Domain.globalPosition(durationsMs: durationsMs, at: position) }
 
-    public func open(_ urls: [URL]) async {
-        await load(urls, at: TrackPosition(track: 0, offsetMs: 0))
-        onPositionChosen()
+    public var error: String? {
+        let unknownDuration = durationsMs.contains(nil) ? "Nieznana długość co najmniej jednego pliku" : nil
+        let errors = [stateError, playbackError, unknownDuration].compactMap { $0 }
+        return errors.isEmpty ? nil : errors.joined(separator: "\n")
     }
 
+    public func open(_ urls: [URL]) async {
+        guard let durations = await measure(urls) else { return }
+        show(
+            SavedState(files: urls, track: 0, offsetMs: 0, rate: rate, interruptionMs: nil, pausedAt: .now),
+            durationsMs: durations)
+        save()
+        await move(to: position)
+    }
+
+    /// Does nothing once any book has been requested, so a slow restore never replaces the user's choice.
     public func restore() async {
-        guard let data = try? Data(contentsOf: stateFile) else { return }
+        guard loadRequest == 0, FileManager.default.fileExists(atPath: stateFile.path) else { return }
+        let state: SavedState
         do {
-            let state = try JSONDecoder().decode(SavedState.self, from: data)
-            rate = state.rate
-            interruptionMs = state.interruptionMs
-            pausedAt = state.pausedAt
-            await load(state.files, at: TrackPosition(track: state.track, offsetMs: state.offsetMs))
+            state = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: stateFile))
+            guard state.files.indices.contains(state.track), state.offsetMs >= 0, state.rate > 0 else {
+                throw InvalidState()
+            }
         } catch {
-            self.error = "Nie można odczytać zapisanego stanu: \(error.localizedDescription)"
+            stateUnreadable = true
+            stateError = "Nie udało się odczytać zapisanej pozycji. Oryginalny plik zostanie zachowany."
+            return
         }
+        guard let durations = await measure(state.files) else { return }
+        show(state, durationsMs: durations)
+        await move(to: position)
     }
 
     public func play() async {
         guard !files.isEmpty, !isPlaying else { return }
-        if let global = globalMs {
-            // PoC files have no chapters yet, so the file start is the rewind boundary.
-            let anchorTrack = interruptionMs.flatMap { trackPosition(durationsMs: durationsMs, globalMs: $0)?.track }
-            let boundary = Domain.globalPosition(
-                durationsMs: durationsMs, at: TrackPosition(track: anchorTrack ?? position.track, offsetMs: 0))
+        let book = loadedBook
+        playbackError = nil
+        if let global = globalMs, let end = bookEnd(durationsMs: durationsMs), global >= end {
+            await seek(toGlobal: 0)
+        } else {
             let pauseMs = Int64(max(0, Date.now.timeIntervalSince(pausedAt)) * 1000)
-            let resumed = resumeAfterPause(
-                positionMs: global, interruptionMs: interruptionMs, pauseMs: pauseMs, boundaryMs: boundary ?? 0)
-            interruptionMs = resumed.interruptionMs
-            if resumed.positionMs != global { await move(toGlobal: resumed.positionMs) }
+            let resumed = resumeInBook(
+                durationsMs: durationsMs, position: position, interruptionMs: interruptionMs, pauseMs: pauseMs)
+            if let resumed {
+                interruptionMs = resumed.interruptionMs
+                if resumed.positionMs != globalMs,
+                    let target = trackPosition(durationsMs: durationsMs, globalMs: resumed.positionMs)
+                {
+                    await move(to: target)
+                }
+            }
         }
+        // The queue drops files it cannot read, so a retry has to put them back.
+        if book == loadedBook, currentTrack != position.track { await move(to: position) }
+        guard book == loadedBook else { return }
         player.rate = rate
         isPlaying = true
+        update()
     }
 
     public func pause() {
         player.pause()
-        readPosition()
-        isPlaying = false
-        pausedAt = .now
-        save()
+        update()
+        if isPlaying { stop() }
     }
 
     public func skip(byMs delta: Int64) async {
-        guard let global = globalMs else { return }
-        await seek(toGlobal: max(0, global + delta))
+        guard let target = skipTarget(durationsMs: durationsMs, from: position, byMs: delta) else { return }
+        await seek(toGlobal: target)
     }
 
     public func seek(toGlobal target: Int64) async {
-        await move(toGlobal: target)
-        if isPlaying { player.rate = rate }
-        onPositionChosen()
-    }
-
-    /// The pause counts from the last chosen place, so resuming never rewinds away from it.
-    private func onPositionChosen() {
+        guard let destination = trackPosition(durationsMs: durationsMs, globalMs: target) else { return }
+        let book = loadedBook
+        // The pause counts from the last chosen place, so resuming never rewinds away from it.
         interruptionMs = nil
         pausedAt = .now
+        playbackError = nil
+        await move(to: destination)
+        guard book == loadedBook else { return }
         save()
+        if isPlaying {
+            player.rate = rate
+            update()
+        }
     }
 
     public func setRate(_ value: Float) {
@@ -116,81 +160,115 @@ public final class PlayerEngine {
         do {
             try FileManager.default.createDirectory(
                 at: stateFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try setAsideUnreadableState()
             try JSONEncoder().encode(state).write(to: stateFile, options: .atomic)
-            error = nil
+            stateError = nil
         } catch {
-            self.error = "Pozycja nie została zapisana: \(error.localizedDescription)"
+            stateError = "Pozycja nie została zapisana: \(error.localizedDescription)"
         }
     }
 
-    private func load(_ urls: [URL], at start: TrackPosition) async {
-        player.pause()
-        isPlaying = false
-        files = urls
-        durationsMs = []
+    private func setAsideUnreadableState() throws {
+        guard stateUnreadable else { return }
+        if FileManager.default.fileExists(atPath: stateFile.path) {
+            let name = "\(stateFile.lastPathComponent).uszkodzony-\(Int64(Date.now.timeIntervalSince1970 * 1000))"
+            try FileManager.default.moveItem(
+                at: stateFile, to: stateFile.deletingLastPathComponent().appending(path: name))
+        }
+        stateUnreadable = false
+    }
+
+    /// Nil when a newer request has replaced this one. The current book stays usable in the meantime.
+    private func measure(_ urls: [URL]) async -> [Int64?]? {
+        loadRequest += 1
+        let request = loadRequest
+        isLoading = true
+        var durations: [Int64?] = []
         for url in urls {
             let duration = try? await asset(url).load(.duration)
-            durationsMs.append(duration.flatMap { $0.isNumeric ? Int64(($0.seconds * 1000).rounded()) : nil })
+            guard request == loadRequest else { return nil }
+            durations.append(duration.flatMap { $0.isNumeric ? Int64(($0.seconds * 1000).rounded()) : nil })
         }
-        if durationsMs.contains(where: { $0 == nil }) {
-            error = "Nieznana długość co najmniej jednego pliku"
-        }
-        await cue(start)
+        isLoading = false
+        return durations
     }
 
-    private func move(toGlobal target: Int64) async {
-        guard let destination = trackPosition(durationsMs: durationsMs, globalMs: target) else { return }
-        if destination.track == position.track, let item = player.currentItem {
-            await item.seek(to: time(destination.offsetMs), toleranceBefore: .zero, toleranceAfter: .zero)
-            position = destination
-        } else {
-            await cue(destination)
-        }
-    }
-
-    private func cue(_ start: TrackPosition) async {
+    private func show(_ state: SavedState, durationsMs: [Int64?]) {
+        loadedBook += 1
+        player.pause()
         player.removeAllItems()
-        itemTracks = [:]
-        for index in files.indices.dropFirst(start.track) {
+        items = []
+        isPlaying = false
+        playbackError = nil
+        files = state.files
+        self.durationsMs = durationsMs
+        position = TrackPosition(track: state.track, offsetMs: state.offsetMs)
+        rate = state.rate
+        interruptionMs = state.interruptionMs
+        pausedAt = state.pausedAt
+    }
+
+    private func move(to destination: TrackPosition) async {
+        position = destination
+        pendingSeeks += 1
+        defer { pendingSeeks -= 1 }
+        if currentTrack != destination.track { queue(from: destination.track) }
+        await player.currentItem?.seek(
+            to: CMTime(value: destination.offsetMs, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    private func queue(from track: Int) {
+        player.removeAllItems()
+        items = files.indices.dropFirst(track).map { index in
             let item = AVPlayerItem(asset: asset(files[index]))
             item.audioTimePitchAlgorithm = .timeDomain
-            itemTracks[ObjectIdentifier(item)] = index
-            player.insert(item, after: nil)
+            return (index, item)
         }
-        position = start
-        await player.currentItem?.seek(to: time(start.offsetMs), toleranceBefore: .zero, toleranceAfter: .zero)
+        for (_, item) in items { player.insert(item, after: nil) }
+    }
+
+    private var currentTrack: Int? {
+        guard let current = player.currentItem else { return nil }
+        return items.first { $0.item === current }?.track
     }
 
     private func tick() {
-        guard isPlaying else { return }
-        if player.currentItem == nil {
-            let last = files.count - 1
-            position = TrackPosition(track: last, offsetMs: (durationsMs[last] ?? nil) ?? position.offsetMs)
-            isPlaying = false
-            pausedAt = .now
-            save()
-            return
-        }
-        if player.currentItem?.status == .failed {
-            error = player.currentItem?.error?.localizedDescription ?? "Błąd odczytu pliku"
-            pause()
-            return
-        }
-        readPosition()
+        update()
         // At most 5 s of the book may be lost in a crash, so faster playback saves more often.
-        if Date.now.timeIntervalSince(lastSave) >= 5 / Double(max(rate, 1)) { save() }
+        if isPlaying, Date.now.timeIntervalSince(lastSave) >= 5 / Double(max(rate, 1)) { save() }
     }
 
-    private func readPosition() {
-        guard let item = player.currentItem, let track = itemTracks[ObjectIdentifier(item)] else { return }
-        let seconds = item.currentTime().seconds
-        guard seconds.isFinite else { return }
-        position = TrackPosition(track: track, offsetMs: Int64((seconds * 1000).rounded()))
+    /// Follows the queue: reads the position, stops at an unreadable file or at the end of the book.
+    private func update() {
+        guard isPlaying, pendingSeeks == 0 else { return }
+        let reached = currentTrack ?? files.count
+        // The queue silently jumps over files it cannot read.
+        if let failed = items.first(where: { $0.track >= position.track && $0.item.status == .failed }),
+            failed.track <= reached
+        {
+            if failed.track != position.track { position = TrackPosition(track: failed.track, offsetMs: 0) }
+            let reason = failed.item.error?.localizedDescription ?? "nieznany błąd"
+            playbackError = "Nie można odczytać pliku \(files[failed.track].lastPathComponent): \(reason)"
+            stop()
+        } else if let current = player.currentItem, reached < files.count {
+            let seconds = current.currentTime().seconds
+            guard seconds.isFinite else { return }
+            position = TrackPosition(track: reached, offsetMs: Int64((max(0, seconds) * 1000).rounded()))
+        } else {
+            let last = files.count - 1
+            position = TrackPosition(track: last, offsetMs: (durationsMs[last] ?? nil) ?? position.offsetMs)
+            stop()
+        }
+    }
+
+    private func stop() {
+        player.pause()
+        isPlaying = false
+        pausedAt = .now
+        save()
     }
 
     private func asset(_ url: URL) -> AVURLAsset {
         AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
     }
-
-    private func time(_ ms: Int64) -> CMTime { CMTime(value: ms, timescale: 1000) }
 }

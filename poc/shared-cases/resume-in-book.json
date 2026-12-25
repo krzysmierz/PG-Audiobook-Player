@@ -1,0 +1,8 @@
+[
+  {"name":"osiagniety punkt w poprzednim pliku nie wyznacza granicy","durations":[60000,600000],"track":1,"offset":2000,"interruption":55000,"pause":300000,"expected":60000,"expectedInterruption":62000},
+  {"name":"punkt osiagniety dokladnie na poczatku pliku","durations":[60000,600000],"track":1,"offset":0,"interruption":60000,"pause":300000,"expected":60000,"expectedInterruption":null},
+  {"name":"aktywny punkt w tym samym pliku","durations":[60000,600000],"track":1,"offset":10000,"interruption":75000,"pause":300000,"expected":65000,"expectedInterruption":75000},
+  {"name":"aktywny punkt w nastepnym pliku nie przesuwa do przodu","durations":[60000,600000],"track":0,"offset":58000,"interruption":62000,"pause":3600001,"expected":58000,"expectedInterruption":62000},
+  {"name":"bez punktu granica jest biezacy plik","durations":[60000,600000],"track":1,"offset":2000,"interruption":null,"pause":3600001,"expected":60000,"expectedInterruption":62000},
+  {"name":"nieznana dlugosc przed biezaca sciezka","durations":[null,600000],"track":1,"offset":2000,"interruption":null,"pause":3600001,"expected":null,"expectedInterruption":null}
+]

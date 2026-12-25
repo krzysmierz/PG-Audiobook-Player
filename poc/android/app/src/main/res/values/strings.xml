@@ -5,6 +5,8 @@
     <string name="load_samples">Wczytaj próbki</string>
     <string name="nothing_chosen">Nie wybrano nagrania</string>
     <string name="no_audio">Nie znaleziono plików audio</string>
+    <string name="storage_unreadable">Nie udało się odczytać zapisanej pozycji. Oryginalny plik zostanie zachowany.</string>
+    <string name="storage_not_saved">Pozycja nie została zapisana i może przepaść po zamknięciu aplikacji.</string>
     <string name="file_of">Plik %1$d z %2$d</string>
     <string name="in_file">W pliku: %1$s ms</string>
     <string name="in_book">Globalnie: %1$s ms</string>

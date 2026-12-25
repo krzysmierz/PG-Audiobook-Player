@@ -42,6 +42,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
@@ -79,9 +80,10 @@ private data class PlayerState(
     val playing: Boolean,
     val rate: Float,
     val error: String?,
+    val storageProblem: StorageProblem?,
 )
 
-private fun Player.snapshot(position: TrackPosition = trackPosition) = PlayerState(
+private fun MediaController.snapshot(position: TrackPosition = trackPosition) = PlayerState(
     title = mediaMetadata.title?.toString().orEmpty(),
     position = position,
     count = mediaItemCount,
@@ -89,6 +91,7 @@ private fun Player.snapshot(position: TrackPosition = trackPosition) = PlayerSta
     playing = playWhenReady && playbackState != Player.STATE_ENDED,
     rate = playbackParameters.speed,
     error = playerError?.errorCodeName,
+    storageProblem = storageProblem,
 )
 
 private val rates = listOf(0.5f, 1f, 1.1f, 1.2f, 1.25f, 1.5f, 1.75f, 2f, 3f)
@@ -100,6 +103,7 @@ private fun PlayerScreen(player: MediaController) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var state by remember { mutableStateOf(player.snapshot()) }
     var empty by remember { mutableStateOf(false) }
+    var opening by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(player) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -111,7 +115,8 @@ private fun PlayerScreen(player: MediaController) {
     }
 
     fun open(read: suspend () -> List<SavedTrack>) {
-        scope.launch {
+        opening?.cancel()
+        opening = scope.launch {
             val tracks = read()
             empty = tracks.isEmpty()
             if (tracks.isEmpty()) return@launch
@@ -133,9 +138,16 @@ private fun PlayerScreen(player: MediaController) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ pickFolder.launch(null) }) { Text(stringResource(R.string.choose_folder)) }
-            OutlinedButton({ open { readFolder(context, context.getExternalFilesDir("samples")!!) } }) {
+            OutlinedButton({ open { context.getExternalFilesDir("samples")?.let { readFolder(context, it) }.orEmpty() } }) {
                 Text(stringResource(R.string.load_samples))
             }
+        }
+        state.storageProblem?.let {
+            val message = when (it) {
+                StorageProblem.UNREADABLE -> R.string.storage_unreadable
+                StorageProblem.NOT_SAVED -> R.string.storage_not_saved
+            }
+            Text(stringResource(message), color = MaterialTheme.colorScheme.error)
         }
         if (empty) Text(stringResource(R.string.no_audio), color = MaterialTheme.colorScheme.error)
         if (state.count == 0) {
