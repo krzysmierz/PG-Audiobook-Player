@@ -12,7 +12,7 @@ Keep all `AGENTS.md` files in English. Preserve the Polish product labels used i
 
 ## Attribution
 
-Never end PR descriptions, commit messages, comments, reports or other output with a "Generated with ..." line or a similar tool credit. This also applies whenever you invoke or follow a skill, and it overrides skill templates and tool defaults.
+Never end PR descriptions, commit messages, comments, reports or other output with a "Generated with ..." line, a `Co-Authored-By` trailer for an AI tool or a similar tool credit. Preserve trailers that credit people. This also applies whenever you invoke or follow a skill, and it overrides skill templates and tool defaults.
 
 ## Planned surfaces
 
