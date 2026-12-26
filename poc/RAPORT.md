@@ -204,13 +204,14 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 
 | Konfiguracja | Pakiet wybudzający | Dźwięk |
 | --- | --- | --- |
-| Zasilacz, pokrywa otwarta, 18 s snu | Połączenie po 1,2 s | Bez prośby o pełne wybudzenie ruszył po około 4 s, w chwili użycia klawiatury lub myszy |
+| Zasilacz, pokrywa otwarta, 29 s snu | Połączenie po 1,2 s | Bez prośby o pełne wybudzenie ruszył po około 4 s, w chwili użycia klawiatury lub myszy |
 | Zasilacz, pokrywa otwarta, 313 s snu | Połączenie po 1,1 s | Ruszył od razu, ekran zapalił się sam |
 | Zasilacz, pokrywa zamknięta, 130 s snu | Połączenie po 1,1 s | Ruszył od razu, próba trwała 2 s. Po 10 s Mac znów zaczął zasypiać |
 | Bateria, pokrywa zamknięta, 134 i 135 s snu | Mac obudził się w obu próbach mimo `womp` 0 | Próby nieważne dla dźwięku, połączenie wstrzymał Little Snitch |
 | Bateria, pokrywa otwarta, 125 s snu | Połączenie po 1,9 s mimo `womp` 0 | Ruszył od razu i grał przez całe 40 s próby |
 
 - Zwykłe połączenie nie obudziło Maca w żadnej próbie.
+- W trzech próbach po wybudzeniu pakietem telefon połączył się zarówno ze zwykłym gniazdem, jak i z `NWListener`.
 - Pakiet budzi Maca tylko częściowo (DarkWake), ze zgaszonym ekranem. Pełne wybudzenie następuje po wywołaniu `IOPMAssertionDeclareUserActivity`.
 - **Pokrywa zamknięta, wynik negatywny.** Dwa razy dźwięk zatrzymał się w chwili, gdy Mac z zamkniętą pokrywą wyszedł z pełnego wybudzenia: raz przy samym zamknięciu, raz 10 s po wybudzeniu. Blokada `PreventSystemSleep` utrzymała działanie systemu, ale nie dźwięk. `AVAudioEngine` nadal zgłaszał, że działa, a pozycja stała w miejscu. Próby na zasilaczu, bez monitora zewnętrznego.
 - **Little Snitch.** Po każdej przebudowie narzędzia filtr pytał o zgodę na połączenie przychodzące. System przyjmował połączenie, a program dostawał je dopiero po kliknięciu, w dwóch próbach 8 i 13 ms później. Jedna próba na zasilaczu nie powiodła się z tego samego powodu. Inne filtry i zapora macOS mogą działać podobnie.
@@ -221,15 +222,15 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 2. Dźwięk powiadomienia odbiera odtwarzaczowi fokus na około 2 s. W pierwszej wersji narzędzia przerwał właśnie rozpoczęte odtwarzanie. Powiadomienie przejęcia i usługi musi być ciche. `STARTED` wysłane przed taką przerwą byłoby przedwczesne.
 3. Ten Pixel przechodzi w głęboki Doze po około 1–2 minutach bezruchu, a pierwsze okno trwa 1 h (`dumpsys deviceidle`). Próba trwa dlatego 72 min i obejmuje przerwę między oknami.
 4. macOS używa w Wi-Fi prywatnego adresu MAC, innego niż sprzętowy. Dla **Wybudź i przenieś** Mac musi przekazywać telefonowi bieżący adres.
-5. Wybudzanie przez sieć na MacBooku jest włączone na zasilaniu i wyłączone na baterii (`womp` 1 i 0). We wszystkich trzech próbach na baterii pakiet mimo to obudził Maca, więc nie trzeba zmieniać tego ustawienia.
+5. Wybudzanie przez sieć na MacBooku jest włączone na zasilaniu i wyłączone na baterii (`womp` 1 i 0). We wszystkich trzech próbach na baterii pakiet mimo to obudził Maca po około 2 min snu, więc po krótkim śnie nie trzeba zmieniać tego ustawienia.
 6. Pierwsza wymiana ze śpiącym telefonem zajęła do 1,4 s przy celu 2 s na cały transfer. `PREPARE` powinno obudzić telefon i przygotować odtwarzacz, zanim Mac zapauzuje. Uruchomienie odtwarzacza trwało od 178 do 494 ms, więc cel 500 ms przerwy w dźwięku jest zagrożony i wymaga pomiaru w POC-05.
 7. System pozwala uruchomić dźwięk także z powiadomienia sprzed ponad godziny. Termin z D-09 musi więc sprawdzać sama aplikacja.
-8. **Wybudź i przenieś** działa na MacBooku z otwartą pokrywą, na zasilaczu i na baterii, znacznie poniżej limitu 30 s. Telefon powinien od razu wysłać pakiet, a aplikacja na Macu poprosić o pełne wybudzenie, zanim uruchomi dźwięk.
-9. **Zatwierdzone (D-14).** Mac z zamkniętą pokrywą i bez monitora zewnętrznego zgłasza niedostępność zamiast `READY`. Inaczej telefon zapauzowałby książkę, a Mac ucichłby po około 10 s.
+8. Po krótkim śnie pakiet i prośba o pełne wybudzenie uruchamiają dźwięk na MacBooku z otwartą pokrywą, na zasilaczu i na baterii, znacznie poniżej limitu 30 s. Dłuższy sen trzeba sprawdzić przed odbiorem **Wybudź i przenieś**. Telefon powinien od razu wysłać pakiet, a aplikacja na Macu poprosić o pełne wybudzenie, zanim uruchomi dźwięk.
+9. **Zatwierdzone (D-14).** Mac z zamkniętą pokrywą i bez monitora zewnętrznego zgłasza niedostępność zamiast `READY`. Inaczej telefon zapauzowałby książkę, a Mac ucichłby po około 10 s. Dźwięk ucichł też po zamknięciu pokrywy w trakcie słuchania. README dopuszcza dalsze słuchanie przy zamkniętej pokrywie bez uśpienia, więc zachowanie bez monitora wymaga decyzji przed MVP-09.
 10. Połączenie TCP nie dowodzi, że aplikacja działa. Telefon może zapauzować dopiero po `READY`. `STARTED` i dalsze słuchanie trzeba potwierdzać rosnącą pozycją, a nie stanem odtwarzacza.
-11. Aplikacja na Macu potrzebuje stałego podpisu, żeby zgoda w filtrze sieciowym przetrwała aktualizację. Przy pierwszym parowaniu trzeba uprzedzić o takim pytaniu. Dotyczy D-12.
+11. Aplikacja na Macu potrzebuje stałego podpisu, żeby zgoda w filtrze sieciowym przetrwała aktualizację. Przy pierwszym parowaniu trzeba uprzedzić o takim pytaniu. Wpływ na MVP-11.
 
-**Ograniczenia.** Jedna próba godzinna, jeden telefon i jedna sieć Wi-Fi. Nie sprawdzono zmiany sieci, oszczędzania baterii ani zużycia energii przez usługę. W krótkich próbach Doze wymuszono poleceniem, a kabel USB nie pozwalał procesorowi zasnąć. Podczas dotknięcia powiadomienia o 17:15 telefon został w tej samej chwili odblokowany, więc nie wiadomo, czy system tego wymagał. Dziennik systemu zawiera też wpisy o wyciszeniu osobnej instalacji testowej z kroku 1.2 w chwilach bez usługi pierwszoplanowej. Ich przyczynę trzeba sprawdzić w odtwarzaczu PoC. Po próbie stan aplikacji PoC na telefonie był identyczny z kopią.
+**Ograniczenia.** Jedna próba godzinna, jeden telefon i jedna sieć Wi-Fi. Nie sprawdzono zmiany sieci, oszczędzania baterii ani zużycia energii przez usługę. Wybudzanie sprawdzono po śnie do około 5 min, a na baterii do około 2 min przy 100% naładowania. Pełny przebieg z prośbą o wybudzenie i dźwiękiem przy otwartej pokrywie udał się po jednym razie na zasilaczu i na baterii. Nie sprawdzono snu wielogodzinnego. Próbę 72-minutową i próby wybudzania do 17:44 wykonały wcześniejsze wersje `LanProbe`, które nasłuchiwały tylko przez `NWListener`. W krótkich próbach Doze wymuszono poleceniem, a kabel USB nie pozwalał procesorowi zasnąć. Podczas dotknięcia powiadomienia o 17:15 telefon został w tej samej chwili odblokowany, więc nie wiadomo, czy system tego wymagał. Dziennik systemu zawiera też wpisy o wyciszeniu osobnej instalacji testowej z kroku 1.2 w chwilach bez usługi pierwszoplanowej. Ich przyczynę trzeba sprawdzić w odtwarzaczu PoC. Po próbie stan aplikacji PoC na telefonie był identyczny z kopią.
 
 **Decyzje.** Użytkownik zatwierdził D-09, D-11 i D-14 26 grudnia 2026.
 

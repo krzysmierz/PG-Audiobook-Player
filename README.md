@@ -315,7 +315,7 @@ Poniższe przypadki wynikają z zestawienia przyjętych reguł. Nie przypisano i
 | D-01 | Koszt współdzielenia reguł, działanie w tle, integracje i pomiary na realnych urządzeniach. Uzależnić wybór stosu od wyników. | POC-01–POC-06, przed zatwierdzeniem architektury |
 | D-05 | Uwierzytelnienie i tożsamość bez koordynatora, wykrywanie urządzeń, odwołanie zaufania i ryzyko braku szyfrowania w obcym LAN. Przedstawić pozostałe ryzyko użytkownikowi. | Przed implementacją protokołu, POC-03, G3 |
 | D-06 | DSM, Container Manager, pamięć, CPU, trwałość i koszt usługi na DS218+ | Dopiero przed MVP-06 |
-| D-09 | Wybudzanie Maca Pro przez kabel i Wi-Fi. Termin powiadomienia i MacBook są rozstrzygnięte. | POC-05, POC-06, G4 |
+| D-09 | Wybudzanie Maca Pro przez kabel i Wi-Fi oraz MacBooka po wielogodzinnym śnie. Termin powiadomienia jest rozstrzygnięty. | POC-05, POC-06, G4 |
 
 ## Nadzór prac i raportowanie
 
