@@ -62,7 +62,7 @@ private class Mp3Parser(private val data: ByteBuffer) {
 
     fun parse(): Mp3Index? {
         // Sound inside WAV and MP4 can look like MP3 frames.
-        if (matches(0, "RIFF") || matches(4, "ftyp")) return null
+        if (matches(0, "RIFF") || matches(0, "RF64") || matches(4, "ftyp")) return null
         val afterTags = skipId3()
         var at = findFrame(afterTags, minOf(end.toLong(), afterTags.toLong() + START_LIMIT).toInt()) ?: return null
         val first = header(at)!!

@@ -33,6 +33,7 @@ public final class PlayerEngine {
     @ObservationIgnored private var stateUnreadable = false
     @ObservationIgnored private var loadRequest = 0
     @ObservationIgnored private var loadedBook = 0
+    @ObservationIgnored private var playRequest = 0
     @ObservationIgnored private var pendingSeeks = 0
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var itemObserver: NSKeyValueObservation?
@@ -75,7 +76,7 @@ public final class PlayerEngine {
     /// Does nothing once any book has been requested, so a slow restore never replaces the user's choice.
     public func restore() async {
         guard loadRequest == 0, FileManager.default.fileExists(atPath: stateFile.path) else { return }
-        var state: SavedState
+        let state: SavedState
         do {
             state = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: stateFile))
             guard state.files.indices.contains(state.track), state.offsetMs >= 0, state.rate > 0 else {
@@ -87,18 +88,20 @@ public final class PlayerEngine {
             return
         }
         guard let durations = await measure(state.files) else { return }
-        // An earlier version counted time past the real end of a cut MP3.
-        if let end = durations[state.track] { state.offsetMs = min(state.offsetMs, end) }
         show(state, durationsMs: durations)
+        limitPositionToFile()
         await move(to: position)
     }
 
     public func play() async {
         guard !files.isEmpty, !isPlaying else { return }
+        playRequest += 1
+        let request = playRequest
         let book = loadedBook
         playbackError = nil
-        await measureMissingFiles()
-        guard book == loadedBook, !isPlaying else { return }
+        let recovered = await measureMissingFiles()
+        guard book == loadedBook, request == playRequest else { return }
+        use(recovered)
         // Only the last file decides, so an unknown duration elsewhere does not block starting over.
         if position.track == files.count - 1, let end = durationsMs[position.track], position.offsetMs >= end {
             await seek(toGlobal: 0)
@@ -117,13 +120,15 @@ public final class PlayerEngine {
         }
         // The queue drops files it cannot read, so a retry has to put them back.
         if book == loadedBook, needsNewQueue(for: position.track) { await move(to: position) }
-        guard book == loadedBook else { return }
+        guard book == loadedBook, request == playRequest else { return }
         player.rate = rate
         isPlaying = true
         update()
     }
 
     public func pause() {
+        // Also cancels a start that still waits for its files.
+        playRequest += 1
         player.pause()
         update()
         if isPlaying { stop() }
@@ -198,18 +203,31 @@ public final class PlayerEngine {
         return durations
     }
 
-    /// A file missing when the book was opened may be back by now. The queue has to be built again with its end,
-    /// because AVFoundation can stall at an end set on an item that already plays.
-    private func measureMissingFiles() async {
-        let book = loadedBook
-        for (track, url) in files.enumerated() where durationsMs[track] == nil {
-            let duration = await durationMs(url)
-            guard book == loadedBook else { return }
-            guard let duration else { continue }
-            durationsMs[track] = duration
-            player.removeAllItems()
-            items = []
+    /// Files missing when the book was opened may be back by now.
+    private func measureMissingFiles() async -> [Int: Int64] {
+        var found: [Int: Int64] = [:]
+        // A copy, because another book can be opened in the meantime.
+        let known = durationsMs
+        for (track, url) in files.enumerated() where known[track] == nil {
+            found[track] = await durationMs(url)
         }
+        return found
+    }
+
+    /// The queue has to be built again with the new ends, because AVFoundation can stall at an end set during playback.
+    private func use(_ recovered: [Int: Int64]) {
+        let recovered = recovered.filter { durationsMs[$0.key] == nil }
+        guard !recovered.isEmpty else { return }
+        for (track, duration) in recovered { durationsMs[track] = duration }
+        limitPositionToFile()
+        player.removeAllItems()
+        items = []
+    }
+
+    /// An earlier version counted time past the real end of a cut MP3.
+    private func limitPositionToFile() {
+        guard let end = durationsMs[position.track], position.offsetMs > end else { return }
+        position = TrackPosition(track: position.track, offsetMs: end)
     }
 
     private func durationMs(_ url: URL) async -> Int64? {

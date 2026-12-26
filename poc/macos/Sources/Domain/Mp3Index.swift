@@ -58,7 +58,7 @@ private struct Mp3Parser {
 
     func parse() -> Mp3Index? {
         // Sound inside WAV and MP4 can look like MP3 frames.
-        if matches(0, "RIFF") || matches(4, "ftyp") { return nil }
+        if matches(0, "RIFF") || matches(0, "RF64") || matches(4, "ftyp") { return nil }
         let afterTags = skipId3()
         guard var at = findFrame(from: afterTags, limit: min(end, afterTags + startLimit)),
             let first = header(at)

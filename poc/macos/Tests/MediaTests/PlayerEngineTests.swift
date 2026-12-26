@@ -354,6 +354,43 @@ private func cutMp3() -> Data {
     #expect(engine.position == TrackPosition(track: 0, offsetMs: 1_612))
 }
 
+@MainActor @Test func fileRecoveredBeforePlayLimitsTheSavedPosition() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let files = ["1 cut.mp3", "2 plain.mp3"].map { dir.appending(path: $0) }
+    try repeated(lowFrame, 1_000).write(to: files[1])
+    let stateFile = dir.appending(path: "state.json")
+    try write(
+        SavedState(
+            files: files, track: 0, offsetMs: 20_000, rate: 1, interruptionMs: nil, pausedAt: .now.addingTimeInterval(-60)),
+        to: stateFile)
+
+    let engine = PlayerEngine(stateFile: stateFile, muted: true)
+    await engine.restore()
+    #expect(engine.position.offsetMs == 20_000)
+    try cutMp3().write(to: files[0])
+    // Two requests at once, as from a repeated click while the file is being measured.
+    async let first: Void = engine.play()
+    async let second: Void = engine.play()
+    _ = await (first, second)
+    engine.pause()
+    #expect(engine.position.track == 0)
+    #expect(engine.position.offsetMs < 1_000)
+}
+
+@MainActor @Test func pauseCancelsAStartThatStillWaits() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let engine = PlayerEngine(stateFile: dir.appending(path: "state.json"), muted: true)
+    await engine.open(try makeBook(in: dir) + [dir.appending(path: "missing.mp3")])
+    let start = Task { await engine.play() }
+    await Task.yield()
+    engine.pause()
+    await start.value
+    #expect(!engine.isPlaying)
+}
+
 @MainActor @Test func recoveredCutMp3EndsAtItsLastFrame() async throws {
     let dir = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
