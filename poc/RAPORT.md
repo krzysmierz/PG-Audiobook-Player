@@ -289,8 +289,8 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 
 **Wynik.** [Kontrakt komunikacji i model zagrożeń](KONTRAKT.md) opisuje parowanie, rewizje, konflikty, **Synchronizuj**, przeniesienie odtwarzania, pozostałe ryzyko i próby dla kroków 1.6–1.8.
 
-**Przegląd.** Jeden niezależny przegląd samego tekstu znalazł 11 luk, między innymi trwałą rozbieżność przy równych rewizjach i nadpisanie postępu po wymianie telefonu. Wszystkie poprawiono w kontrakcie. Poprawek nie przeglądano drugi raz.
+**Przegląd.** Jeden niezależny przegląd samego tekstu znalazł 11 luk, między innymi trwałą rozbieżność przy równych rewizjach i nadpisanie postępu po wymianie telefonu. Wszystkie poprawiono w kontrakcie. Drugi przegląd wykonały niezależnie dwa inne modele. Potwierdzone luki, między innymi podwójny dźwięk po rezygnacji z `TAKE`, ciszę po opóźnionym `CLAIM` i nadpisanie aktywnego słuchania zmianą jednostronną, poprawiono. Zachowanie po odmowie w K-3 i nowa reguła K-6 wymagają decyzji użytkownika.
 
 **Ograniczenia.** Prób negatywnych nie wykonano, bo nie ma jeszcze kodu. Niesprawdzone pozostają klucze i certyfikat na Macu bez płatnego konta oraz TLS z kluczem z Android Keystore przy zablokowanym ekranie. Od tego zaczyna się krok 1.6.
 
-**Następny krok.** Użytkownik akceptuje kontrakt z regułami K-1–K-5. Potem krok 1.6.
+**Następny krok.** Użytkownik akceptuje kontrakt z regułami K-1–K-6 i rozstrzyga pytanie przy K-3. Potem krok 1.6.
