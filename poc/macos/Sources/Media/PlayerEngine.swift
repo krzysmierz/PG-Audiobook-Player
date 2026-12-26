@@ -224,10 +224,11 @@ public final class PlayerEngine {
         items = []
     }
 
-    /// An earlier version counted time past the real end of a cut MP3.
+    /// An earlier version counted time past the real end of a cut MP3. The interruption point then lies there too.
     private func limitPositionToFile() {
         guard let end = durationsMs[position.track], position.offsetMs > end else { return }
         position = TrackPosition(track: position.track, offsetMs: end)
+        interruptionMs = nil
     }
 
     private func durationMs(_ url: URL) async -> Int64? {

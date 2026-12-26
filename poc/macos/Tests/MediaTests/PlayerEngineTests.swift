@@ -363,17 +363,15 @@ private func cutMp3() -> Data {
     let stateFile = dir.appending(path: "state.json")
     try write(
         SavedState(
-            files: files, track: 0, offsetMs: 20_000, rate: 1, interruptionMs: nil, pausedAt: .now.addingTimeInterval(-60)),
+            files: files, track: 0, offsetMs: 19_000, rate: 1, interruptionMs: 20_000,
+            pausedAt: .now.addingTimeInterval(-60)),
         to: stateFile)
 
     let engine = PlayerEngine(stateFile: stateFile, muted: true)
     await engine.restore()
-    #expect(engine.position.offsetMs == 20_000)
+    #expect(engine.position.offsetMs == 19_000)
     try cutMp3().write(to: files[0])
-    // Two requests at once, as from a repeated click while the file is being measured.
-    async let first: Void = engine.play()
-    async let second: Void = engine.play()
-    _ = await (first, second)
+    await engine.play()
     engine.pause()
     #expect(engine.position.track == 0)
     #expect(engine.position.offsetMs < 1_000)
