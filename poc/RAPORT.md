@@ -240,13 +240,13 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 
 **POC-02, D-13, po G0. G1 pozostaje otwarta.** 26 grudnia 2026, MacBook Pro M2 Pro z macOS 27.2.1, Pixel 9 z Androidem 17 (poprawki z 5 grudnia 2026), Media3 1.11.2.
 
-**Zmiana.** Kotlin i Swift liczą ramki MP3 według tych samych 14 przypadków z `poc/shared-cases/mp3-index.json`. Czas to liczba poprzedzających ramek. Ramka z tabelą Xing, Info lub VBRI nie jest dźwiękiem, a podana w niej długość służy tylko do wykrycia ucięcia. Android odtwarza MP3 własnym ekstraktorem opartym na indeksie. macOS używa długości z indeksu i zachowuje przewijanie AVFoundation.
+**Zmiana.** Kotlin i Swift liczą ramki MP3 według tych samych 19 przypadków z `poc/shared-cases/mp3-index.json`. Czas to liczba poprzedzających ramek. Ramka z tabelą Xing, Info lub VBRI nie jest dźwiękiem, a podana w niej długość służy tylko do wykrycia ucięcia. Android odtwarza MP3 własnym ekstraktorem opartym na indeksie. macOS używa długości z indeksu i zachowuje przewijanie AVFoundation.
 
 | Pomiar | Przed | Po |
 | --- | --- | --- |
 | Długość MP3 VBR 300 s na obu platformach | 300 042 i 300 000 ms, bez Xing 87 294 ms na Androidzie | 300 042 ms, z Xing i bez niego |
-| Treść wobec znacznika w Media3, pięć miejsc | Do 1,2 s z Xing, do 212,7 s bez niego | 0 ms |
-| Największa różnica treści wobec znacznika na macOS | 13 ms | 13 ms, bez zmian |
+| Numer ramki wobec znacznika w ekstraktorze Media3, pięć miejsc, bez dekodowania | Do 1,2 s z Xing, do 212,7 s bez niego | 0 ms |
+| Największa różnica treści wobec znacznika na macOS (`AVAssetReader`) | 13 ms | 13 ms, bez zmian |
 | Długość M4A na macOS | 299 975 ms | 300 000 ms |
 | Ucięte pliki 17 i 21 rzeczywistej książki | Długość z nagłówka, razem o 28,8 min za dużo | 1 546 867 i 1 001 169 ms |
 
@@ -271,6 +271,12 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 - Przez prawdziwe wyjście audio, wyciszone i tylko z kompletem `cisza`, wszystkie pięć plików grało w normalnym tempie i doszło do końca bez błędu.
 - Po próbie usunięto aplikację próbną i jej pliki. Stan aplikacji PoC był identyczny z kopią.
 
-**Ograniczenia.** Indeks powstaje przy każdym otwarciu pliku, stąd około 0,4 s opóźnienia startu dużego MP3. Zapis powiązany ze skrótem należy do MVP-01. Pliki MP3 z wolną przepływnością i większe niż 2 GB (Android) odtwarza dotychczasowa ścieżka. Zimne indeksowanie zmierzono w pamięci aplikacji. W pamięci wspólnej, z której korzysta folder użytkownika, zmierzono tylko plik obecny w pamięci podręcznej (31–37 ms). Duże pliki powstały przez powielenie próbki. Zmierzona książka ma stałą przepływność, a rzeczywistych nagrań VBR i M4B jeszcze nie sprawdzono.
+**Poprawki po review.** Zapisane wyżej pomiary na Pixelu wykonano przed tymi zmianami i ich nie powtórzono. Na 33 lokalnych próbkach, w tym 23 plikach książki, poprzedni i nowy indeks w Swifcie dają ten sam wynik.
+
+- WAV i M4B nie są już indeksowane jako MP3. Dwusekundowy WAV z tonem 1000 Hz miał wcześniej na Androidzie długość 4776 ms.
+- Ramka Info z sumą kontrolną, zapisywana przez LAME, nie jest liczona jako dźwięk.
+- macOS ogranicza przywróconą pozycję do prawdziwego końca pliku. Ucięty MP3, który wrócił na miejsce przed naciśnięciem odtwarzania, też kończy się na ostatniej ramce. Końca nie można ustawić w trakcie odtwarzania, bo AVFoundation czasem zatrzymywało wtedy kolejkę (2 z 12 przebiegów testów). Plik, który wróci w trakcie ciągłego odtwarzania, zachowuje więc koniec z nagłówka.
+
+**Ograniczenia.** Indeks powstaje przy każdym otwarciu pliku, stąd około 0,4 s opóźnienia startu dużego MP3. Zapis powiązany ze skrótem należy do MVP-01. Pliki MP3 z wolną przepływnością i większe niż 2 GB (Android) odtwarza dotychczasowa ścieżka. Zimne indeksowanie zmierzono w pamięci aplikacji. W pamięci wspólnej, z której korzysta folder użytkownika, zmierzono tylko plik obecny w pamięci podręcznej (31–37 ms). MP3 ze zmianą częstotliwości próbkowania w środku nie dostaje indeksu. Android odtwarza go dotychczasową ścieżką, a macOS kończy na pierwszej zmianie, tak jak przed krokiem 1.4. Android zachowuje długości plików zapisane przez wcześniejszą wersję aplikacji, dopóki folder nie zostanie wybrany ponownie. Duże pliki powstały przez powielenie próbki. Zmierzona książka ma stałą przepływność, a rzeczywistych nagrań VBR i M4B jeszcze nie sprawdzono.
 
 **Następny krok.** Przed krokiem 1.5 użytkownik rozstrzyga D-03, D-05 i D-08.
