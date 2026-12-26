@@ -153,7 +153,7 @@ Wymiana pozycji obejmuje urządzenie, wydanie, ścieżkę, czas w pliku i global
 Jeden przycisk zawsze w tym samym miejscu, np. **Przenieś na telefon**, **Przejmij z Maca**, **Kontynuuj tutaj**. Pokazać aktywne urządzenie, gotowość, niedostępność, brak plików, trwający transfer i wynik. Dodatkowe potwierdzenie tylko przy konflikcie, zagrożeniu postępu lub wymogu systemu.
 
 1. Źródło nadal gra. Odbiorca sprawdza gotowość, dostęp do właściwej kopii i możliwość startu. Inna książka w pauzie nie blokuje przejęcia. Zapisać jej pozycję.
-2. Gdy Android wymaga dotknięcia powiadomienia, Mac gra do potwierdzenia gotowości. Powiadomienie ma osobny ograniczony termin (D-09). **Wybudź i przenieś** daje Macowi do 30 s na wybudzenie. Telefon gra dalej przy niepowodzeniu. Obsługiwane konfiguracje potwierdzić pomiarami, pozostałe opisać.
+2. Gdy Android wymaga dotknięcia powiadomienia, Mac gra do potwierdzenia gotowości. Powiadomienie jest ciche i ważne 60 s (D-09). Późniejsze dotknięcie otwiera odtwarzacz z aktualnym stanem, bez dźwięku. **Wybudź i przenieś** daje Macowi do 30 s na wybudzenie. Telefon gra dalej przy niepowodzeniu. Mac z zamkniętą pokrywą i bez monitora zewnętrznego zgłasza niedostępność (D-14). Obsługiwane konfiguracje potwierdzić pomiarami, pozostałe opisać.
 3. Po potwierdzeniu gotowości źródło pauzuje i trwale zapisuje finalną pozycję. Błąd zapisu blokuje transfer. Odbiorca startuje od tej pozycji z tą samą prędkością, bez cofnięcia. Sukces wymaga ACK potwierdzającego rzeczywiste odtwarzanie.
 4. Polecenie startu ma unikalny identyfikator, stan, wynik i ważność **10 s** niezależnie od oczekiwania na gotowość. Ponowienie zachowuje ID i pierwotny termin. Powtórzenie nie uruchamia ponownie dźwięku. Po wygaśnięciu odrzucić start także po wybudzeniu.
 5. Przy braku ACK lub nieznanym wyniku źródło pozostaje w pauzie do weryfikacji. Sam upływ terminu nie dowodzi braku startu. Automatycznie wznowić źródło tylko po potwierdzonym braku startu i przy braku późniejszej akcji użytkownika.
@@ -289,6 +289,9 @@ Najpierw poprawne działanie, potem optymalizacja. Q155 nie ustanawia limitu cza
 | D-02 · NAS | Q135–Q137 i Q145–Q146 zastępują wcześniejszy wymóg koordynatora i wątpliwości po Q114 i Q125. Q148 uwzględnia wyjątek Q146 B. | POC-03–POC-05 i MVP-04 bez NAS. MVP-06 po wydaniu. |
 | D-04 · Pauza źródła | Q87–Q94 i Q100–Q101 wymagają gotowości odbiorcy przed pauzą, bez rutynowego drugiego kliknięcia. | POC-05, G4 |
 | D-13 · Czas MP3 | Własny indeks ramek, budowany przy imporcie i powiązany ze skrótem pliku, wyznacza długość i przewijanie na obu urządzeniach. Zatwierdzone 25 grudnia 2026 po [pomiarach](poc/RAPORT.md#krok-12--formaty--25-grudnia-2026). | POC-02, MVP-01, G1 |
+| D-09 · Powiadomienie | Powiadomienie przejęcia jest ważne 60 s. Termin sprawdza aplikacja, bo Android pozwala uruchomić dźwięk także znacznie później. Zatwierdzone 26 grudnia 2026 po [pomiarach](poc/RAPORT.md#krok-13--osiągalność-telefonu-i-wybudzanie-maca--wykonany-na-pixelu-9-i-macbooku). | POC-05, MVP-09 |
+| D-11 · Osiągalność telefonu | Po przeniesieniu słuchania na Maca telefon utrzymuje połączenie do końca tej sesji i pokazuje ciche powiadomienie „Gra na Macu · Przejmij”. Poza sesją jest niedostępny do otwarcia aplikacji, a Mac pokazuje to wprost. Zatwierdzone 26 grudnia 2026. | POC-05, MVP-04, MVP-09 |
+| D-14 · Zamknięta pokrywa | Mac z zamkniętą pokrywą i bez monitora zewnętrznego nie przyjmuje transferu, bo dźwięk cichnie po około 10 s. Telefon gra dalej i pokazuje przyczynę. Zatwierdzone 26 grudnia 2026. | POC-05, MVP-09 |
 | Pilot a lokalne sterowanie | Q6, Q72–Q74, Q98–Q99 rozdzielają lokalne przyciski i funkcję pilota. | MVP-09 w P0, MVP-05 po wydaniu |
 | Częściowe wersje a pełne wydanie | Q147 wyjaśnia Q138 i Q141. Etapy dostarczają wersje testowe. Q142 daje pierwszeństwo transferowi przed rozbudową biblioteki. | MVP-11, G5 |
 | Historia i kopie | Q38–Q40 i Q123 określają usunięcie danych. Q178–Q181 dotyczą kopii lokalnych, Q124 przyszłego NAS. | MVP-03, MVP-10, później MVP-06 |
@@ -312,7 +315,7 @@ Poniższe przypadki wynikają z zestawienia przyjętych reguł. Nie przypisano i
 | D-01 | Koszt współdzielenia reguł, działanie w tle, integracje i pomiary na realnych urządzeniach. Uzależnić wybór stosu od wyników. | POC-01–POC-06, przed zatwierdzeniem architektury |
 | D-05 | Uwierzytelnienie i tożsamość bez koordynatora, wykrywanie urządzeń, odwołanie zaufania i ryzyko braku szyfrowania w obcym LAN. Przedstawić pozostałe ryzyko użytkownikowi. | Przed implementacją protokołu, POC-03, G3 |
 | D-06 | DSM, Container Manager, pamięć, CPU, trwałość i koszt usługi na DS218+ | Dopiero przed MVP-06 |
-| D-09 | Osobny termin ważności powiadomienia Androida, obsługa spóźnionego dotknięcia i dostępne warianty wybudzania Maca | POC-05, POC-06, G4 |
+| D-09 | Wybudzanie Maca Pro przez kabel i Wi-Fi. Termin powiadomienia i MacBook są rozstrzygnięte. | POC-05, POC-06, G4 |
 
 ## Nadzór prac i raportowanie
 

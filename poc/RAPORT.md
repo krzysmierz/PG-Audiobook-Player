@@ -166,3 +166,71 @@ Oba systemy wierzą nagłówkowi i nie zgłaszają, że pliki urywają się wcze
 **Ograniczenia.** Rzeczywista książka ma stałą przepływność, więc nie sprawdza przewijania VBR. Nie sprawdzono rzeczywistych M4B i M4A, słyszalnego dźwięku ani Maca Pro z Intelem i macOS 14. Na Pixelu nie porównano treści dźwięku po przewinięciu, błąd pochodzi z ekstraktorów. Aplikacje nie pokazują jeszcze rozdziałów.
 
 **Następny krok.** Powtórzyć pomiar na rzeczywistych M4B lub M4A z rozdziałami i MP3 VBR oraz na Macu Pro, następnie krok 1.3 (POC-06, część A). POC-01 czeka na te próby, a etap 1 na akceptację. Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
+
+## Krok 1.3 · osiągalność telefonu i wybudzanie Maca · wykonany na Pixelu 9 i MacBooku
+
+**POC-06, część A, po G0. G1 i G4 pozostają otwarte.** 25 grudnia 2026, Pixel 9 z Androidem 17 (poprawki z 5 grudnia 2026), MacBook Pro M2 Pro z macOS 27.2.1 na zasilaniu, ta sama sieć Wi-Fi. Próbę 72-minutową wykonano 26 grudnia. Wybudzanie MacBooka sprawdzono tego samego dnia, Maca Pro nie sprawdzono.
+
+**Narzędzie.** Dwie osobne aplikacje próbne na telefonie i `LanProbe` na Macu, uruchamiane przez `poc/lan-probe.sh`. Wariant z usługą utrzymuje połączenie w usłudze pierwszoplanowej typu `mediaPlayback`, uruchomionej z widocznego ekranu. Wariant bez usługi tylko łączy się z otwartej aplikacji. Osobne identyfikatory są konieczne, bo Android ogranicza sieć dla całej aplikacji. Oba warianty działają jednocześnie, więc mają te same warunki. Odtwarzana jest wyłącznie cisza.
+
+### Próba 72-minutowa na odłączonym telefonie
+
+26 grudnia 2026, 16:10–17:22, telefon zablokowany. Głęboki Doze zaczął się sam po 106 s od wygaszenia ekranu i trwał 60 min. Po 54-sekundowej przerwie telefon wrócił do Doze. Procesor działał 248 s z 3706 s (7%), więc telefon rzeczywiście spał. O 17:14 użytkownik wziął telefon do ręki i podłączył go, dlatego polecenia z 70. i 71. minuty dotarły już do aktywnego telefonu.
+
+| Pomiar | Z usługą | Bez usługi |
+| --- | --- | --- |
+| Połączenie | Bez przerwy przez całą próbę, także po 35 min ciszy | Zerwane po kilku sekundach. Od 16:12 do 17:15 aplikacja w ogóle nie działała |
+| Sześć odpowiedzi w głębokim Doze | 262–1408 ms, mediana 509 ms | Brak |
+| Start dźwięku po poleceniu z Maca, 6. i 56. minuta | 882 i 850 ms od wysłania, pozycja przesuwała się przez 10 s | Polecenia nie dotarły |
+| Dotknięcie powiadomienia sprzed 65 min | Nie dotyczy | Start po 226 ms, pełne 10 s odtwarzania |
+
+System nie zapisał wyciszenia ani odmowy dźwięku dla aplikacji próbnych. Odczyt wykonano przed ostatnimi dwoma poleceniami.
+
+### Krótkie próby narzędzia
+
+| Próba, telefon podłączony przez USB | Z usługą | Bez usługi |
+| --- | --- | --- |
+| Połączenie po wyjściu z aplikacji | Utrzymane | Zerwane po kilku sekundach, w każdej z trzech prób |
+| Ponowne połączenie w tle | Nie było potrzebne | Nieudane, choć Mac nasłuchiwał. Wróciło na chwilę po włączeniu ekranu |
+| Odpowiedź przy wymuszonym głębokim Doze i zablokowanym ekranie | 862 ms | Brak |
+| Start dźwięku po poleceniu z Maca w tych warunkach | 514 ms od wysłania, pozycja przesuwała się przez 10 s | Polecenie nie dotarło |
+| Dotknięcie powiadomienia po około 9 s, telefon zablokowany | Start po 157 ms od uruchomienia usługi | Nie sprawdzono |
+
+System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadnej z aplikacji próbnych.
+
+### Wybudzanie MacBooka przez Wi-Fi
+
+26 grudnia 2026. Telefon najpierw przez 10 s próbuje zwykłego połączenia, potem wysyła pakiety wybudzające. Sen i przyczynę wybudzenia odczytano z `pmset -g log`.
+
+| Konfiguracja | Pakiet wybudzający | Dźwięk |
+| --- | --- | --- |
+| Zasilacz, pokrywa otwarta, 18 s snu | Połączenie po 1,2 s | Bez prośby o pełne wybudzenie ruszył po około 4 s, w chwili użycia klawiatury lub myszy |
+| Zasilacz, pokrywa otwarta, 313 s snu | Połączenie po 1,1 s | Ruszył od razu, ekran zapalił się sam |
+| Zasilacz, pokrywa zamknięta, 130 s snu | Połączenie po 1,1 s | Ruszył od razu, próba trwała 2 s. Po 10 s Mac znów zaczął zasypiać |
+| Bateria, pokrywa zamknięta, 134 i 135 s snu | Mac obudził się w obu próbach mimo `womp` 0 | Próby nieważne dla dźwięku, połączenie wstrzymał Little Snitch |
+| Bateria, pokrywa otwarta, 125 s snu | Połączenie po 1,9 s mimo `womp` 0 | Ruszył od razu i grał przez całe 40 s próby |
+
+- Zwykłe połączenie nie obudziło Maca w żadnej próbie.
+- Pakiet budzi Maca tylko częściowo (DarkWake), ze zgaszonym ekranem. Pełne wybudzenie następuje po wywołaniu `IOPMAssertionDeclareUserActivity`.
+- **Pokrywa zamknięta, wynik negatywny.** Dwa razy dźwięk zatrzymał się w chwili, gdy Mac z zamkniętą pokrywą wyszedł z pełnego wybudzenia: raz przy samym zamknięciu, raz 10 s po wybudzeniu. Blokada `PreventSystemSleep` utrzymała działanie systemu, ale nie dźwięk. `AVAudioEngine` nadal zgłaszał, że działa, a pozycja stała w miejscu. Próby na zasilaczu, bez monitora zewnętrznego.
+- **Little Snitch.** Po każdej przebudowie narzędzia filtr pytał o zgodę na połączenie przychodzące. System przyjmował połączenie, a program dostawał je dopiero po kliknięciu, w dwóch próbach 8 i 13 ms później. Jedna próba na zasilaczu nie powiodła się z tego samego powodu. Inne filtry i zapora macOS mogą działać podobnie.
+
+**Wnioski**
+
+1. Bez usługi pierwszoplanowej telefon jest nieosiągalny niemal od razu po opuszczeniu aplikacji, a nie dopiero w Doze. Usługa utrzymuje połączenie przez godzinę głębokiego Doze i pozwala uruchomić dźwięk poleceniem z Maca. D-11 jest wykonalna na Pixelu 9.
+2. Dźwięk powiadomienia odbiera odtwarzaczowi fokus na około 2 s. W pierwszej wersji narzędzia przerwał właśnie rozpoczęte odtwarzanie. Powiadomienie przejęcia i usługi musi być ciche. `STARTED` wysłane przed taką przerwą byłoby przedwczesne.
+3. Ten Pixel przechodzi w głęboki Doze po około 1–2 minutach bezruchu, a pierwsze okno trwa 1 h (`dumpsys deviceidle`). Próba trwa dlatego 72 min i obejmuje przerwę między oknami.
+4. macOS używa w Wi-Fi prywatnego adresu MAC, innego niż sprzętowy. Dla **Wybudź i przenieś** Mac musi przekazywać telefonowi bieżący adres.
+5. Wybudzanie przez sieć na MacBooku jest włączone na zasilaniu i wyłączone na baterii (`womp` 1 i 0). We wszystkich trzech próbach na baterii pakiet mimo to obudził Maca, więc nie trzeba zmieniać tego ustawienia.
+6. Pierwsza wymiana ze śpiącym telefonem zajęła do 1,4 s przy celu 2 s na cały transfer. `PREPARE` powinno obudzić telefon i przygotować odtwarzacz, zanim Mac zapauzuje. Uruchomienie odtwarzacza trwało od 178 do 494 ms, więc cel 500 ms przerwy w dźwięku jest zagrożony i wymaga pomiaru w POC-05.
+7. System pozwala uruchomić dźwięk także z powiadomienia sprzed ponad godziny. Termin z D-09 musi więc sprawdzać sama aplikacja.
+8. **Wybudź i przenieś** działa na MacBooku z otwartą pokrywą, na zasilaczu i na baterii, znacznie poniżej limitu 30 s. Telefon powinien od razu wysłać pakiet, a aplikacja na Macu poprosić o pełne wybudzenie, zanim uruchomi dźwięk.
+9. **Zatwierdzone (D-14).** Mac z zamkniętą pokrywą i bez monitora zewnętrznego zgłasza niedostępność zamiast `READY`. Inaczej telefon zapauzowałby książkę, a Mac ucichłby po około 10 s.
+10. Połączenie TCP nie dowodzi, że aplikacja działa. Telefon może zapauzować dopiero po `READY`. `STARTED` i dalsze słuchanie trzeba potwierdzać rosnącą pozycją, a nie stanem odtwarzacza.
+11. Aplikacja na Macu potrzebuje stałego podpisu, żeby zgoda w filtrze sieciowym przetrwała aktualizację. Przy pierwszym parowaniu trzeba uprzedzić o takim pytaniu. Dotyczy D-12.
+
+**Ograniczenia.** Jedna próba godzinna, jeden telefon i jedna sieć Wi-Fi. Nie sprawdzono zmiany sieci, oszczędzania baterii ani zużycia energii przez usługę. W krótkich próbach Doze wymuszono poleceniem, a kabel USB nie pozwalał procesorowi zasnąć. Podczas dotknięcia powiadomienia o 17:15 telefon został w tej samej chwili odblokowany, więc nie wiadomo, czy system tego wymagał. Dziennik systemu zawiera też wpisy o wyciszeniu osobnej instalacji testowej z kroku 1.2 w chwilach bez usługi pierwszoplanowej. Ich przyczynę trzeba sprawdzić w odtwarzaczu PoC. Po próbie stan aplikacji PoC na telefonie był identyczny z kopią.
+
+**Decyzje.** Użytkownik zatwierdził D-09, D-11 i D-14 26 grudnia 2026.
+
+**Następny krok.** Krok 1.4. Próby na Macu Pro odłożono, bo komputer jest na razie niedostępny.
