@@ -8,6 +8,7 @@ let package = Package(
         .target(name: "Domain"),
         .target(name: "Media", dependencies: ["Domain"]),
         .executableTarget(name: "PocPlayer", dependencies: ["Domain", "Media"]),
+        .executableTarget(name: "LanProbe"),
         .testTarget(name: "DomainTests", dependencies: ["Domain"]),
         .testTarget(name: "MediaTests", dependencies: ["Domain", "Media"]),
     ]
