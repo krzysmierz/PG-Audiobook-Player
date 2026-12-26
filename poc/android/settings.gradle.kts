@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "poc-player"
-include(":domain", ":app")
+include(":domain", ":app", ":probe")
