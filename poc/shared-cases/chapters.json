@@ -1,0 +1,8 @@
+[
+  {"name":"poczatek ksiazki","chapters":[0,50000,120000],"global":0,"expected":0},
+  {"name":"tuz przed granica","chapters":[0,50000,120000],"global":49999,"expected":0},
+  {"name":"granica nalezy do nastepnego rozdzialu","chapters":[0,50000,120000],"global":50000,"expected":1},
+  {"name":"ostatni rozdzial trwa do konca","chapters":[0,50000,120000],"global":900000,"expected":2},
+  {"name":"przed pierwszym rozdzialem","chapters":[3000,50000],"global":2999,"expected":null},
+  {"name":"bez rozdzialow","chapters":[],"global":1000,"expected":null}
+]

@@ -11,8 +11,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -20,10 +18,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 @OptIn(UnstableApi::class)
-fun extractorsFactory() = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
-
-@OptIn(UnstableApi::class)
-fun mediaSourceFactory(context: Context) = DefaultMediaSourceFactory(context, extractorsFactory())
+fun mediaSourceFactory(context: Context) = DefaultMediaSourceFactory(context, BookExtractorsFactory(context))
 
 private const val STORAGE_PROBLEM = "storageProblem"
 

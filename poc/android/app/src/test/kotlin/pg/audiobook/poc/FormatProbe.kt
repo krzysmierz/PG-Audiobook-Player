@@ -1,10 +1,12 @@
 package pg.audiobook.poc
 
 import android.media.MediaFormat
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.metadata.Chapter
 import androidx.media3.inspector.MediaExtractorCompat
 import androidx.media3.inspector.MetadataRetriever
@@ -71,11 +73,15 @@ class FormatProbe {
         return "%.0f>%.0f>%.0f".format(requested, stamp, total - length(remaining(extractor)))
     }
 
-    private fun open(track: SavedTrack) =
-        MediaExtractorCompat(extractorsFactory(), DefaultDataSource.Factory(context)).apply {
-            setDataSource(context, android.net.Uri.parse(track.uri), null)
+    private fun open(track: SavedTrack): MediaExtractorCompat {
+        val uri = Uri.parse(track.uri)
+        // MediaExtractorCompat asks for extractors without the URI, unlike playback.
+        val factory = ExtractorsFactory { BookExtractorsFactory(context).createExtractors(uri, emptyMap()) }
+        return MediaExtractorCompat(factory, DefaultDataSource.Factory(context)).apply {
+            setDataSource(context, uri, null)
             selectTrack(audioFormat(this).first)
         }
+    }
 
     private fun audioFormat(extractor: MediaExtractorCompat): Pair<Int, MediaFormat> =
         (0 until extractor.trackCount).map { it to extractor.getTrackFormat(it) }

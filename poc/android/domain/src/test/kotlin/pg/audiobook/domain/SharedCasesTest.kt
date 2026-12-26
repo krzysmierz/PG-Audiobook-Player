@@ -2,7 +2,9 @@ package pg.audiobook.domain
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -31,7 +33,31 @@ data class ResumeCase(
     val pause: Long,
     val expected: Long?,
     val expectedInterruption: Long?,
+    val chapters: List<Long> = emptyList(),
 )
+
+@Serializable
+data class ChapterCase(val name: String, val chapters: List<Long>, val global: Long, val expected: Int?)
+
+/** [hex] padded with zeros to [size] bytes and repeated. */
+@Serializable
+data class Mp3Bytes(val hex: String, val size: Int, val repeat: Int)
+
+@Serializable
+data class Mp3Seek(val timeMs: Long, val frame: Int, val offset: Int)
+
+@Serializable
+data class Mp3Expected(
+    val sampleRate: Int,
+    val frames: Int,
+    val durationMs: Long,
+    val declaredFrames: Long?,
+    val segments: List<List<Int>>,
+    val seeks: List<Mp3Seek>,
+)
+
+@Serializable
+data class Mp3Case(val name: String, val data: List<Mp3Bytes>, val expected: Mp3Expected?)
 
 @Serializable
 data class SkipCase(
@@ -72,9 +98,40 @@ class SharedCasesTest {
         cases.forEach {
             assertEquals(
                 it.expected?.let { position -> RewindResult(position, it.expectedInterruption) },
-                resumeInBook(it.durations, TrackPosition(it.track, it.offset), it.interruption, it.pause),
+                resumeInBook(it.durations, TrackPosition(it.track, it.offset), it.interruption, it.pause, it.chapters),
                 it.name,
             )
+        }
+    }
+
+    @Test
+    fun chapterMatchesSharedCases() {
+        val cases = Json.decodeFromString<List<ChapterCase>>(casesDir.resolve("chapters.json").readText())
+        assertTrue(cases.isNotEmpty())
+        cases.forEach { assertEquals(it.expected, chapterAt(it.chapters, it.global), it.name) }
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    @Test
+    fun mp3IndexMatchesSharedCases() {
+        val cases = Json.decodeFromString<List<Mp3Case>>(casesDir.resolve("mp3-index.json").readText())
+        assertTrue(cases.isNotEmpty())
+        cases.forEach { case ->
+            val bytes = ByteArrayOutputStream()
+            case.data.forEach { part -> repeat(part.repeat) { bytes.write(part.hex.hexToByteArray().copyOf(part.size)) } }
+            val index = indexMp3(ByteBuffer.wrap(bytes.toByteArray()))
+            val found = index?.let {
+                Mp3Expected(
+                    it.sampleRate, it.frames, it.durationMs, it.declaredFrames,
+                    it.runs.map { run -> listOf(run.frame, run.offset) },
+                    case.expected?.seeks.orEmpty().map { seek ->
+                        val point = it.seekPoint(seek.timeMs * 1000)
+                        assertEquals(point, it.pointAt(point.offset.toLong()), case.name)
+                        Mp3Seek(seek.timeMs, point.frame, point.offset)
+                    },
+                )
+            }
+            assertEquals(case.expected, found, case.name)
         }
     }
 

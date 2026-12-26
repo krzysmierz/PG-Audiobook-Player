@@ -20,6 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -28,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import pg.audiobook.domain.globalPosition
 
 /** Three silent WAV files of 2 s, 3 s and 4 s. The clock advances as fast as the player asks. */
 @OptIn(UnstableApi::class)
@@ -223,6 +225,46 @@ class BookPlayerTest {
         }
     }
 
+    @Test
+    fun `mp3 time follows the frames through missing, false and damaged data`() {
+        val low = mp3Frame(bitrateIndex = 5, size = 208)
+        val high = mp3Frame(bitrateIndex = 9, size = 417)
+        folder.newFile("1 without header.mp3").writeBytes(repeated(low, 78) + repeated(high, 78))
+        // The table promises 1000 frames, the file holds 100.
+        folder.newFile("2 cut.mp3").writeBytes(xingFrame(frames = 1_000) + repeated(low, 100))
+        folder.newFile("3 damaged.mp3").writeBytes(repeated(high, 50) + ByteArray(300) + repeated(low, 50))
+        val tracks = runBlocking { readFolder(RuntimeEnvironment.getApplication(), folder.root) }
+        assertEquals(listOf<Long?>(4_075, 2_612, 2_612), tracks.map { it.durationMs })
+
+        val player = player()
+        player.setMediaItems(tracks.map { it.toMediaItem() })
+        player.prepare()
+        player.play()
+        runUntil { player.currentMediaItemIndex == 1 }
+        assertEquals(2_612, awaitDuration(player))
+        player.seekTo(2, 2_000)
+        assertEquals(2_612, awaitDuration(player))
+        assertEquals(8_687, globalPosition(player.trackDurationsMs, player.trackPosition))
+        player.play()
+        runUntil { player.playbackState == Player.STATE_ENDED || player.playerError != null }
+        assertNull(player.playerError)
+    }
+
+    private fun awaitDuration(player: BookPlayer): Long {
+        runUntil { player.playbackState == Player.STATE_READY && player.duration != C.TIME_UNSET }
+        return player.duration
+    }
+
+    /** Mono MPEG-1 Layer III at 44.1 kHz. */
+    private fun mp3Frame(bitrateIndex: Int, size: Int) =
+        byteArrayOf(0xFF.toByte(), 0xFB.toByte(), (bitrateIndex shl 4).toByte(), 0xC0.toByte()).copyOf(size)
+
+    private fun xingFrame(frames: Int) = mp3Frame(bitrateIndex = 5, size = 208).also {
+        ByteBuffer.wrap(it, 21, 12).put("Xing".toByteArray()).putInt(1).putInt(frames)
+    }
+
+    private fun repeated(frame: ByteArray, count: Int) = ByteArray(frame.size * count) { frame[it % frame.size] }
+
     private fun state(
         track: Int = 0, offsetMs: Long = 0, interruptionMs: Long? = null, pausedAgoMs: Long = 0,
         lastDurationMs: Long? = 4_000,
@@ -248,6 +290,7 @@ class BookPlayerTest {
 
     private fun player(): BookPlayer {
         val exo: ExoPlayer = TestExoPlayerBuilder(RuntimeEnvironment.getApplication())
+            .setMediaSourceFactory(mediaSourceFactory(RuntimeEnvironment.getApplication()))
             .setSeekBackIncrementMs(15_000)
             .setSeekForwardIncrementMs(15_000)
             .build()
