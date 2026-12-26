@@ -186,13 +186,27 @@ public final class PlayerEngine {
         isLoading = true
         var durations: [Int64?] = []
         for url in urls {
-            let duration = try? await asset(url).load(.duration)
+            let duration = await durationMs(url)
             guard request == loadRequest else { return nil }
-            durations.append(duration.flatMap(milliseconds))
+            durations.append(duration)
         }
         isLoading = false
         return durations
     }
+
+    private func durationMs(_ url: URL) async -> Int64? {
+        if let indexed = await Self.measureMp3(url) { return indexed }
+        // The whole asset can be reported shorter than its audio, by 25 ms in an M4A.
+        guard let audio = try? await asset(url).loadTracks(withMediaType: .audio).first else { return nil }
+        return (try? await audio.load(.timeRange)).flatMap { milliseconds($0.duration) }
+    }
+
+    /// Nil when the file is not an MP3. The duration in its header can describe a longer file than the one on disk.
+    private nonisolated static func mp3DurationMs(_ url: URL) -> Int64? {
+        (try? Data(contentsOf: url, options: .alwaysMapped)).flatMap(indexMp3)?.durationMs
+    }
+
+    @concurrent private nonisolated static func measureMp3(_ url: URL) async -> Int64? { mp3DurationMs(url) }
 
     private func show(_ state: SavedState, durationsMs: [Int64?]) {
         loadedBook += 1
@@ -239,6 +253,8 @@ public final class PlayerEngine {
         items = files.indices.dropFirst(track).map { index in
             let item = AVPlayerItem(asset: asset(files[index]))
             item.audioTimePitchAlgorithm = .timeDomain
+            // AVFoundation trusts the header of a cut MP3 and would play silence up to the declared end.
+            if let end = durationsMs[index] { item.forwardPlaybackEndTime = CMTime(value: end, timescale: 1000) }
             return (index, item)
         }
         for (_, item) in items { player.insert(item, after: nil) }
@@ -282,7 +298,7 @@ public final class PlayerEngine {
     /// A file that could not be read when the book was opened may be back by now.
     private func fillUnknownDurations() {
         for (track, item) in items where durationsMs[track] == nil && item.status == .readyToPlay {
-            durationsMs[track] = milliseconds(item.duration)
+            durationsMs[track] = Self.mp3DurationMs(files[track]) ?? milliseconds(item.duration)
         }
     }
 

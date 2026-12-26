@@ -14,16 +14,24 @@ public func resumeAfterPause(
     return RewindResult(positionMs: target, interruptionMs: target < anchor ? anchor : nil)
 }
 
-/// Applies `resumeAfterPause` to a book without chapters, where the boundary is a file start.
-/// An interruption point that has been reached no longer selects that file. Nil when the global position is unknown.
+/// Applies `resumeAfterPause` to a book. The boundary is the chapter start, possibly in an earlier file, or the file
+/// start in a book without chapters. An interruption point that has been reached no longer selects the boundary.
+/// Nil when the global position is unknown.
 public func resumeInBook(
-    durationsMs: [Int64?], position: TrackPosition, interruptionMs: Int64?, pauseMs: Int64
+    durationsMs: [Int64?], position: TrackPosition, interruptionMs: Int64?, pauseMs: Int64,
+    chapterStartsMs: [Int64] = []
 ) -> RewindResult? {
     guard let global = globalPosition(durationsMs: durationsMs, at: position) else { return nil }
     let pending = interruptionMs.flatMap { global < $0 ? $0 : nil }
-    let anchorTrack = pending.flatMap { trackPosition(durationsMs: durationsMs, globalMs: $0)?.track }
-    let start = TrackPosition(track: anchorTrack ?? position.track, offsetMs: 0)
-    guard let boundary = globalPosition(durationsMs: durationsMs, at: start) else { return nil }
+    let boundary: Int64
+    if chapterStartsMs.isEmpty {
+        let anchorTrack = pending.flatMap { trackPosition(durationsMs: durationsMs, globalMs: $0)?.track }
+        let start = TrackPosition(track: anchorTrack ?? position.track, offsetMs: 0)
+        guard let fileStart = globalPosition(durationsMs: durationsMs, at: start) else { return nil }
+        boundary = fileStart
+    } else {
+        boundary = chapterAt(chapterStartsMs: chapterStartsMs, globalMs: pending ?? global).map { chapterStartsMs[$0] } ?? 0
+    }
     return resumeAfterPause(positionMs: global, interruptionMs: pending, pauseMs: pauseMs, boundaryMs: boundary)
 }
 

@@ -13,16 +13,22 @@ fun resumeAfterPause(positionMs: Long, interruptionMs: Long?, pauseMs: Long, bou
 }
 
 /**
- * Applies [resumeAfterPause] to a book without chapters, where the boundary is a file start.
- * An interruption point that has been reached no longer selects that file. Null when the global position is unknown.
+ * Applies [resumeAfterPause] to a book. The boundary is the chapter start, possibly in an earlier file, or the file
+ * start in a book without chapters. An interruption point that has been reached no longer selects the boundary.
+ * Null when the global position is unknown.
  */
 fun resumeInBook(
     durationsMs: List<Long?>, position: TrackPosition, interruptionMs: Long?, pauseMs: Long,
+    chapterStartsMs: List<Long> = emptyList(),
 ): RewindResult? {
     val global = globalPosition(durationsMs, position) ?: return null
     val pending = interruptionMs?.takeIf { global < it }
-    val anchorTrack = pending?.let { trackPosition(durationsMs, it)?.track } ?: position.track
-    val boundary = globalPosition(durationsMs, TrackPosition(anchorTrack, 0)) ?: return null
+    val boundary = if (chapterStartsMs.isEmpty()) {
+        val anchorTrack = pending?.let { trackPosition(durationsMs, it)?.track } ?: position.track
+        globalPosition(durationsMs, TrackPosition(anchorTrack, 0)) ?: return null
+    } else {
+        chapterAt(chapterStartsMs, pending ?: global)?.let { chapterStartsMs[it] } ?: 0
+    }
     return resumeAfterPause(global, pending, pauseMs, boundary)
 }
 
