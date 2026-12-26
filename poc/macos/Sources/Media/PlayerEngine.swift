@@ -75,7 +75,7 @@ public final class PlayerEngine {
     /// Does nothing once any book has been requested, so a slow restore never replaces the user's choice.
     public func restore() async {
         guard loadRequest == 0, FileManager.default.fileExists(atPath: stateFile.path) else { return }
-        let state: SavedState
+        var state: SavedState
         do {
             state = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: stateFile))
             guard state.files.indices.contains(state.track), state.offsetMs >= 0, state.rate > 0 else {
@@ -87,6 +87,8 @@ public final class PlayerEngine {
             return
         }
         guard let durations = await measure(state.files) else { return }
+        // An earlier version counted time past the real end of a cut MP3.
+        if let end = durations[state.track] { state.offsetMs = min(state.offsetMs, end) }
         show(state, durationsMs: durations)
         await move(to: position)
     }
@@ -95,6 +97,8 @@ public final class PlayerEngine {
         guard !files.isEmpty, !isPlaying else { return }
         let book = loadedBook
         playbackError = nil
+        await measureMissingFiles()
+        guard book == loadedBook, !isPlaying else { return }
         // Only the last file decides, so an unknown duration elsewhere does not block starting over.
         if position.track == files.count - 1, let end = durationsMs[position.track], position.offsetMs >= end {
             await seek(toGlobal: 0)
@@ -192,6 +196,20 @@ public final class PlayerEngine {
         }
         isLoading = false
         return durations
+    }
+
+    /// A file missing when the book was opened may be back by now. The queue has to be built again with its end,
+    /// because AVFoundation can stall at an end set on an item that already plays.
+    private func measureMissingFiles() async {
+        let book = loadedBook
+        for (track, url) in files.enumerated() where durationsMs[track] == nil {
+            let duration = await durationMs(url)
+            guard book == loadedBook else { return }
+            guard let duration else { continue }
+            durationsMs[track] = duration
+            player.removeAllItems()
+            items = []
+        }
     }
 
     private func durationMs(_ url: URL) async -> Int64? {

@@ -33,7 +33,8 @@ public struct Mp3Index: Sendable {
     }
 }
 
-/// Nil when the data is not MPEG Layer III audio. Reads every frame header, never the declared length.
+/// Nil when the data is not MPEG Layer III audio or changes its sample rate, so one frame number cannot mean one time.
+/// Reads every frame header, never the declared length.
 public func indexMp3(_ data: Data) -> Mp3Index? {
     data.withUnsafeBytes { Mp3Parser(data: $0).parse() }
 }
@@ -56,8 +57,10 @@ private struct Mp3Parser {
     init(data: UnsafeRawBufferPointer) { self.data = data }
 
     func parse() -> Mp3Index? {
+        // Sound inside WAV and MP4 can look like MP3 frames.
+        if matches(0, "RIFF") || matches(4, "ftyp") { return nil }
         let afterTags = skipId3()
-        guard var at = findFrame(from: afterTags, limit: min(end, afterTags + startLimit), stream: nil),
+        guard var at = findFrame(from: afterTags, limit: min(end, afterTags + startLimit)),
             let first = header(at)
         else { return nil }
         let info = infoFrame(at, first)
@@ -69,7 +72,8 @@ private struct Mp3Parser {
         var expected = -1
         while true {
             guard let header = header(at), header.stream == first.stream else {
-                guard let next = findFrame(from: at + 1, limit: end, stream: first.stream) else { break }
+                guard let next = findFrame(from: at, limit: end) else { break }
+                guard self.header(next)?.stream == first.stream else { return nil }
                 at = next
                 continue
             }
@@ -97,10 +101,10 @@ private struct Mp3Parser {
     }
 
     /// Two matching headers in a row, because a single one also occurs in ordinary data.
-    private func findFrame(from: Int, limit: Int, stream: Int?) -> Int? {
+    private func findFrame(from: Int, limit: Int) -> Int? {
         guard from < limit else { return nil }
         return (from..<limit).first { at in
-            guard let found = header(at), stream == nil || found.stream == stream else { return false }
+            guard let found = header(at) else { return false }
             return found.size < end - at && header(at + found.size)?.stream == found.stream
         }
     }
@@ -121,15 +125,15 @@ private struct Mp3Parser {
         let samples = mpeg1 ? 1152 : 576
         let mono = data[at + 3] >> 6 == 3
         let sideInfo = mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17)
-        let crc = second & 1 == 0 ? 2 : 0
         return FrameHeader(
             stream: version << 2 | rateIndex, sampleRate: sampleRate, samplesPerFrame: samples,
-            size: samples / 8 * bitrate / sampleRate + (third >> 1 & 1), infoOffset: 4 + crc + sideInfo)
+            size: samples / 8 * bitrate / sampleRate + (third >> 1 & 1), infoOffset: 4 + sideInfo)
     }
 
     private struct Info { let frames: Int? }
 
     /// The first frame can hold a Xing, Info or VBRI table instead of sound.
+    /// LAME writes it at the same offset with and without a checksum.
     private func infoFrame(_ at: Int, _ header: FrameHeader) -> Info? {
         let xing = at + header.infoOffset
         let vbri = at + 36

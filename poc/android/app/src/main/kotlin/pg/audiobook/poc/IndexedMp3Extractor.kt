@@ -17,6 +17,7 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.mp3.Mp3Extractor
 import java.io.FileInputStream
 import java.io.IOException
 import java.nio.channels.FileChannel
@@ -26,7 +27,7 @@ import pg.audiobook.domain.indexMp3
 /** Reads MP3 with the shared frame index and every other format with the default extractors. */
 @OptIn(UnstableApi::class)
 class BookExtractorsFactory(private val context: Context) : ExtractorsFactory {
-    private val default = DefaultExtractorsFactory()
+    private val default = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
 
     override fun createExtractors(): Array<Extractor> = default.createExtractors()
 

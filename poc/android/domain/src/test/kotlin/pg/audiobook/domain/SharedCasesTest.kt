@@ -51,7 +51,7 @@ data class Mp3Expected(
     val sampleRate: Int,
     val frames: Int,
     val durationMs: Long,
-    val declaredFrames: Int?,
+    val declaredFrames: Long?,
     val segments: List<List<Int>>,
     val seeks: List<Mp3Seek>,
 )

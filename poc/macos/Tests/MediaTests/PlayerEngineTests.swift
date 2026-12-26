@@ -298,21 +298,29 @@ func unreadableStateIsReportedAndPreserved(contents: String) async throws {
     #expect(try saved.map { try String(contentsOf: $0, encoding: .utf8) } == [contents])
 }
 
+// Silent mono MPEG-1 Layer III frames at 64 and 128 kb/s, 44.1 kHz.
+private let lowFrame = Data([0xFF, 0xFB, 0x50, 0xC0] + [UInt8](repeating: 0, count: 204))
+private let highFrame = Data([0xFF, 0xFB, 0x90, 0xC0] + [UInt8](repeating: 0, count: 413))
+
+private func repeated(_ frame: Data, _ count: Int) -> Data {
+    (0..<count).reduce(into: Data()) { data, _ in data.append(frame) }
+}
+
+/// The table promises 1000 frames, the file holds 100, so 2 612 ms.
+private func cutMp3() -> Data {
+    var xing = lowFrame
+    xing.replaceSubrange(21..<33, with: Data("Xing".utf8) + [0, 0, 0, 1, 0, 0, 3, 0xE8])
+    return xing + repeated(lowFrame, 100)
+}
+
 @MainActor @Test func mp3TimeFollowsTheFramesInsteadOfTheHeader() async throws {
     let dir = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    // Silent mono MPEG-1 Layer III frames at 64 and 128 kb/s, 44.1 kHz.
-    let low = Data([0xFF, 0xFB, 0x50, 0xC0] + [UInt8](repeating: 0, count: 204))
-    let high = Data([0xFF, 0xFB, 0x90, 0xC0] + [UInt8](repeating: 0, count: 413))
-    func repeated(_ frame: Data, _ count: Int) -> Data { (0..<count).reduce(into: Data()) { data, _ in data.append(frame) } }
-    // The table promises 1000 frames, the file holds 100.
-    var xing = low
-    xing.replaceSubrange(21..<33, with: Data("Xing".utf8) + [0, 0, 0, 1, 0, 0, 3, 0xE8])
     let files = [
-        ("1 without header.mp3", repeated(low, 78) + repeated(high, 78)),
-        ("2 cut.mp3", xing + repeated(low, 100)),
-        ("3 plain.mp3", repeated(high, 100)),
+        ("1 without header.mp3", repeated(lowFrame, 78) + repeated(highFrame, 78)),
+        ("2 cut.mp3", cutMp3()),
+        ("3 plain.mp3", repeated(highFrame, 100)),
     ].map { (dir.appending(path: $0), $1) }
     for (url, data) in files { try data.write(to: url) }
 
@@ -326,6 +334,40 @@ func unreadableStateIsReportedAndPreserved(contents: String) async throws {
     engine.pause()
     #expect(engine.error == nil)
     #expect(try #require(engine.globalMs) < 4_075 + 2_612 + 2_000)
+}
+
+@MainActor @Test func positionSavedPastTheRealEndDoesNotSkipIntoTheNextFile() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let files = ["1 cut.mp3", "2 plain.mp3"].map { dir.appending(path: $0) }
+    try cutMp3().write(to: files[0])
+    try repeated(lowFrame, 1_000).write(to: files[1])
+    let stateFile = dir.appending(path: "state.json")
+    try write(
+        SavedState(files: files, track: 0, offsetMs: 20_000, rate: 1, interruptionMs: nil, pausedAt: .now), to: stateFile)
+
+    let engine = PlayerEngine(stateFile: stateFile, muted: true)
+    await engine.restore()
+    #expect(engine.globalMs == 2_612)
+    await engine.skip(byMs: -1_000)
+    #expect(engine.position == TrackPosition(track: 0, offsetMs: 1_612))
+}
+
+@MainActor @Test func recoveredCutMp3EndsAtItsLastFrame() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let files = ["1 cut.mp3", "2 plain.mp3"].map { dir.appending(path: $0) }
+    try repeated(lowFrame, 1_000).write(to: files[1])
+
+    let engine = PlayerEngine(stateFile: dir.appending(path: "state.json"), muted: true)
+    await engine.open(files)
+    try cutMp3().write(to: files[0])
+    await engine.play()
+    #expect(await happens { engine.position.track == 1 })
+    #expect(engine.durationsMs.first == 2_612)
+    engine.pause()
 }
 
 @MainActor @Test func latestOpenWins() async throws {
