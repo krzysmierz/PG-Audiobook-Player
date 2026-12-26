@@ -10,7 +10,7 @@
 # Needs adb in PATH or sdk.dir in android/local.properties.
 set -eu
 cd "$(dirname "$0")"
-PATH="$PATH:$(sed -n 's/^sdk.dir=//p' android/local.properties)/platform-tools"
+PATH="$PATH:$(sed -n 's/^sdk.dir=//p' android/local.properties 2>/dev/null || true)/platform-tools"
 out=../samples/pomiar-lan
 probe=macos/.build/out/Products/Release/LanProbe
 mkdir -p "$out"
@@ -39,10 +39,13 @@ install)
     done
     ;;
 doze)
+    adb get-state > /dev/null
     log="$out/doze-$(date +%H%M%S).log"
     echo "Log: $log"
     caffeinate -i "$probe" 3:PING 5:PING 6:PLAY 10:PING 20:PING 55:PING 56:PLAY 57:PING 70:NOTIFY 71:PING > "$log" &
     listener=$!
+    trap 'kill "$listener" 2>/dev/null || true' EXIT
+    trap 'exit 130' INT TERM
     for variant in bez usluga; do
         adb shell am force-stop "pg.audiobook.probe.$variant"
         adb shell run-as "pg.audiobook.probe.$variant" rm -f files/probe.log
@@ -62,15 +65,16 @@ collect)
     for variant in bez usluga; do
         adb exec-out run-as "pg.audiobook.probe.$variant" cat files/probe.log > "$out/telefon-$variant.log"
     done
-    adb shell dumpsys audio | grep "AudioHardening.*pg.audiobook.probe" > "$out/hardening.log" || true
-    pmset -g log | grep -E "Entering Sleep|DarkWake|Wake from" | tail -40 > "$out/mac-sen.log" || true
+    audio=$(adb shell dumpsys audio) # A failure stops here, so an empty hardening.log means no entries.
+    printf '%s\n' "$audio" | grep "AudioHardening.*pg.audiobook.probe" > "$out/hardening.log" || true
+    pmset -g log | grep -E "Entering (Sleep|DarkWake)|DarkWake|Wake from" | tail -200 > "$out/mac-sen.log" || true
     ls -l "$out"
     ;;
 remove)
     for variant in bez usluga; do adb uninstall "pg.audiobook.probe.$variant"; done
     ;;
 *)
-    sed -n '2,11p' lan-probe.sh
+    sed -n '2,10p' lan-probe.sh
     exit 2
     ;;
 esac
