@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host">Adres Maca</string>
+    <string name="mac">Bieżący adres MAC karty Maca</string>
+    <string name="connect">Połącz</string>
+    <string name="wake">Wybudź Maca za 2 minuty</string>
+    <string name="stop">Zakończ próbę</string>
+    <string name="service_title">Próba połączenia z Makiem</string>
+    <string name="tap_title">Próba: dotknij, aby zagrać ciszę</string>
+    <string name="tap_text">Dźwięk będzie niesłyszalny</string>
+</resources>
