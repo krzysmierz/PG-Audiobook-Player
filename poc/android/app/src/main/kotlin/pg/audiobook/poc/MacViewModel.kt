@@ -9,12 +9,13 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -53,6 +54,9 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
     private var link: MacLink? = null
     @Volatile private var connection: LinkConnection? = null
     private var job: Job? = null
+
+    /** A cancelled connection may still save the pair while it ends, so everything that changes the pair waits for it. */
+    private val turn = Mutex()
 
     init {
         current.value = try {
@@ -105,13 +109,14 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
             // Leaving the app must not stop this halfway.
             withContext(NonCancellable) {
                 connection?.let { open -> runInterruptible(Dispatchers.IO) { link?.unpair(open) } }
-                // A connection attempt that is just ending could otherwise save the pair again.
-                previous?.cancelAndJoin()
-                try {
-                    forget()
-                    current.value = MacState()
-                } catch (_: IOException) {
-                    report(MacProblem.STORAGE)
+                previous?.cancel()
+                turn.withLock {
+                    try {
+                        forget()
+                        current.value = MacState()
+                    } catch (_: IOException) {
+                        report(MacProblem.STORAGE)
+                    }
                 }
             }
         }
@@ -122,42 +127,43 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun run(pairing: Boolean, open: (MacLink) -> Pair<LinkConnection, PairedMac>) {
-        val previous = job
-        previous?.cancel()
-        job = viewModelScope.launch {
-            previous?.join()
-            // The previous job may have been an unpairing. Connecting now would bring the removed Mac back.
-            if (!pairing && current.value.mac == null) return@launch
-            current.update { it.copy(busy = true, connected = false, problem = null) }
-            var problem: MacProblem? = null
-            try {
-                runInterruptible(Dispatchers.IO) {
-                    val link = link ?: MacLink(
-                        PhoneIdentity.stored("link"), Build.MODEL, SystemClock::elapsedRealtime,
-                    ).also { link = it }
-                    val (opened, mac) = open(link)
-                    connection = opened
-                    save(mac)
-                }
-                current.update { it.copy(busy = false, connected = true) }
-                val unpaired = runInterruptible(Dispatchers.IO) { link!!.awaitUnpair(connection!!) }
-                if (unpaired) {
-                    forget()
-                    current.value = MacState()
-                }
-                problem = if (unpaired) MacProblem.UNPAIRED else MacProblem.UNREACHABLE
-            } catch (error: LinkException) {
-                problem = problem(error.failure, pairing)
-                if (problem == MacProblem.FORGOTTEN) current.update { it.copy(forgotten = true) }
-            } catch (_: IOException) {
-                problem = MacProblem.STORAGE
-            } catch (_: GeneralSecurityException) {
-                problem = MacProblem.KEY
-            } finally {
-                connection?.close()
-                connection = null
-                current.update { it.copy(busy = false, connected = false, problem = problem) }
+        job?.cancel()
+        job = viewModelScope.launch { turn.withLock { hold(pairing, open) } }
+    }
+
+    /** Connects and stays until the connection ends. */
+    private suspend fun hold(pairing: Boolean, open: (MacLink) -> Pair<LinkConnection, PairedMac>) {
+        // An unpairing may have just ended. Connecting now would bring the removed Mac back.
+        if (!pairing && current.value.mac == null) return
+        current.update { it.copy(busy = true, connected = false, problem = null) }
+        var problem: MacProblem? = null
+        try {
+            runInterruptible(Dispatchers.IO) {
+                val link = link ?: MacLink(
+                    PhoneIdentity.stored("link"), Build.MODEL, SystemClock::elapsedRealtime,
+                ).also { link = it }
+                val (opened, mac) = open(link)
+                connection = opened
+                save(mac)
             }
+            current.update { it.copy(busy = false, connected = true) }
+            val unpaired = runInterruptible(Dispatchers.IO) { link!!.awaitUnpair(connection!!) }
+            if (unpaired) {
+                forget()
+                current.value = MacState()
+            }
+            problem = if (unpaired) MacProblem.UNPAIRED else MacProblem.UNREACHABLE
+        } catch (error: LinkException) {
+            problem = problem(error.failure, pairing)
+            if (problem == MacProblem.FORGOTTEN) current.update { it.copy(forgotten = true) }
+        } catch (_: IOException) {
+            problem = MacProblem.STORAGE
+        } catch (_: GeneralSecurityException) {
+            problem = MacProblem.KEY
+        } finally {
+            connection?.close()
+            connection = null
+            current.update { it.copy(busy = false, connected = false, problem = problem) }
         }
     }
 

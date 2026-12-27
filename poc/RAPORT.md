@@ -391,7 +391,7 @@ Dwa niezależne przeglądy tego samego kodu znalazły poważną lukę: **obce ur
 
 Poprawiono też:
 
-- **Powrót odłączonego Maca:** szybkie wyjście z aplikacji telefonu i powrót w trakcie odłączania mogły zapisać parę ponownie.
+- **Powrót odłączonego Maca:** szybkie wyjście z aplikacji telefonu i powrót w trakcie odłączania mogły zapisać parę ponownie. Pierwsza poprawka była niepełna, co wykazała ponowna ocena. Teraz telefon wykonuje takie operacje po kolei. Tej ostatniej poprawki nie oceniano niezależnie, sprawdzono ją testem tymczasowym w pięciu kolejnościach zdarzeń.
 - **Restart Maca po zgubionym `PAIR_ACCEPT`** odrzucał ponowienie z tego samego telefonu.
 - **Telefon** przyjmował odpowiedź po upływie 10 s i komunikaty bez `v`, `id` lub `body`, a limit 1 MB liczył w znakach zamiast w bajtach. Oba urządzenia pomijają teraz zmianę pary w komunikacie innej wersji protokołu.
 - **Ponowne parowanie:** po błędnym kodzie znikały przyciski parowania, gdy Mac nie rozpoznawał telefonu.
