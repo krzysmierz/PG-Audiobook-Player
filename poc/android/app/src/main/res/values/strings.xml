@@ -47,7 +47,7 @@
     <string name="problem_phone_outdated">Zaktualizuj aplikację na telefonie.</string>
     <string name="problem_mac_outdated">Zaktualizuj aplikację na Macu.</string>
     <string name="problem_other_code">To nie jest kod parowania z tej aplikacji.</string>
-    <string name="problem_storage">Nie udało się odczytać lub zapisać danych Maca. Sparuj ponownie.</string>
+    <string name="problem_storage">Nie udało się odczytać lub zapisać danych Maca na telefonie. Sparuj albo odłącz go ponownie.</string>
     <string name="problem_key">Telefon nie udostępnił klucza do bezpiecznego połączenia.</string>
     <string name="problem_unpaired">Telefon odłączono na Macu.</string>
     <string name="problem_mac_storage">Mac nie zapisał parowania. Sprawdź komunikat na Macu i spróbuj ponownie.</string>

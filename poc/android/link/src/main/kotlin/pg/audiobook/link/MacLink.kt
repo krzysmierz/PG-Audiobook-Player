@@ -94,7 +94,7 @@ class MacLink(private val phone: PhoneIdentity, private val phoneName: String, p
             } catch (_: LinkException) {
                 return false
             }
-            if (message.type == "UNPAIR") {
+            if (message.type == "UNPAIR" && message.v == PROTOCOL_VERSION) {
                 connection.close()
                 return true
             }
@@ -118,6 +118,8 @@ class MacLink(private val phone: PhoneIdentity, private val phoneName: String, p
         val deadline = clockMs() + timeoutMs
         while (true) {
             val message = receive((deadline - clockMs()).coerceAtLeast(1))
+            // The queue does not count sleep, so an answer can still be waiting long after the deadline.
+            if (clockMs() >= deadline) throw LinkException(LinkFailure.UNREACHABLE)
             if (message.type == "UNPAIR") throw LinkException(LinkFailure.REFUSED)
             if (message.re != to.id) continue
             throw LinkException(
@@ -132,14 +134,13 @@ class MacLink(private val phone: PhoneIdentity, private val phoneName: String, p
         }
     }
 
-    /** The most telling failure wins: a refusal says more than an address that does not answer. */
     private fun <T> firstOf(addresses: List<MacAddress>, attempt: (MacAddress) -> T): T {
         var failure = LinkException(LinkFailure.UNREACHABLE)
         for (address in addresses.distinct()) {
             try {
                 return attempt(address)
             } catch (error: LinkException) {
-                if (failure.failure == LinkFailure.UNREACHABLE || error.failure == LinkFailure.REFUSED) failure = error
+                if (error.failure > failure.failure) failure = error
             }
         }
         throw failure

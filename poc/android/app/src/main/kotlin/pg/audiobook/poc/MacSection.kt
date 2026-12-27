@@ -85,7 +85,7 @@ fun MacSection(model: MacViewModel) {
         )
         state.problem?.let { Text(stringResource(it.text), color = MaterialTheme.colorScheme.error) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (state.mac == null || state.problem == MacProblem.FORGOTTEN) {
+            if (state.mac == null || state.forgotten) {
                 Button(
                     {
                         withNetwork {
@@ -107,7 +107,7 @@ fun MacSection(model: MacViewModel) {
     }
 
     if (typing) {
-        if (state.mac == null || state.problem == MacProblem.FORGOTTEN) CodeDialog({ typing = false }) { code, address ->
+        if (state.mac == null || state.forgotten) CodeDialog({ typing = false }) { code, address ->
             typing = false
             model.pair(code, address)
         } else AddressDialog({ typing = false }) { address ->

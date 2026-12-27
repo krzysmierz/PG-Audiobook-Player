@@ -58,6 +58,8 @@ public struct PairedPhone: Codable, Equatable, Sendable {
     public let key: Data
     public var name: String?
     public var confirmed = false
+    /// Repeated to the same phone until it confirms, also after a restart.
+    var answer: Data?
 }
 
 /// The Mac side of pairing. `ContinuousClock` also counts sleep, so a code cannot outlive its two minutes.
@@ -67,7 +69,6 @@ public struct PairingHost: Sendable {
 
     public private(set) var phone: PairedPhone?
     private var offer: (code: PairingCode, deadline: Instant)?
-    private var answer: Data?
     private var provisionalDeadline: Instant
 
     public init(phone: PairedPhone? = nil, now: Instant) {
@@ -82,7 +83,6 @@ public struct PairingHost: Sendable {
     public mutating func makeOffer(now: Instant) -> PairingCode? {
         guard !isPaired else { return nil }
         phone = nil
-        answer = nil
         let code = PairingCode()
         offer = (code, now + Self.validity)
         return code
@@ -94,7 +94,6 @@ public struct PairingHost: Sendable {
         if let offer, now >= offer.deadline { self.offer = nil }
         if let phone, !phone.confirmed, now >= provisionalDeadline {
             self.phone = nil
-            answer = nil
         }
     }
 
@@ -110,12 +109,12 @@ public struct PairingHost: Sendable {
     /// Returns the proof for `PAIR_ACCEPT`. A wrong attempt leaves the code valid, so a stranger cannot block pairing.
     public mutating func request(from key: Data, proof: Data, macKey: Data, now: Instant) -> Data? {
         expire(now: now)
-        if let phone, phone.key == key, !phone.confirmed { return answer }
+        if let phone, phone.key == key, !phone.confirmed { return phone.answer }
         guard let code = offer?.code, code.accepts(proof, .phone, macKey: macKey, phoneKey: key) else { return nil }
         offer = nil
-        phone = PairedPhone(key: key)
+        let answer = code.proof(.mac, macKey: macKey, phoneKey: key)
+        phone = PairedPhone(key: key, answer: answer)
         provisionalDeadline = now + Self.validity
-        answer = code.proof(.mac, macKey: macKey, phoneKey: key)
         return answer
     }
 
@@ -124,12 +123,9 @@ public struct PairingHost: Sendable {
         guard phone?.key == key else { return false }
         phone?.confirmed = true
         if let name { phone?.name = name }
-        answer = nil
+        phone?.answer = nil
         return true
     }
 
-    public mutating func unpair() {
-        phone = nil
-        answer = nil
-    }
+    public mutating func unpair() { phone = nil }
 }

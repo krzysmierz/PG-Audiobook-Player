@@ -316,7 +316,7 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 
 ### Parowanie między kodem telefonu i Maca
 
-21 testów łączy klienta w Kotlinie z serwerem w Swifcie przez rzeczywisty TLS na jednym komputerze. Klient używa tu biblioteki TLS z Javy i klucza z pliku, a nie z Androida. Pięć kolejnych przebiegów przed przeglądem dało ten sam wynik.
+22 testy łączą klienta w Kotlinie z serwerem w Swifcie przez rzeczywisty TLS na jednym komputerze. Klient używa tu biblioteki TLS z Javy i klucza z pliku, a nie z Androida. Pięć kolejnych przebiegów przed pierwszym przeglądem dało ten sam wynik.
 
 | Próba negatywna | Wynik |
 | --- | --- |
@@ -324,11 +324,12 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 | Kod użyty, drugi telefon | Odrzucony |
 | Kod błędny | Odrzucony, właściwy nadal działa |
 | Zerwanie przed `PAIR_DONE` w 119. sekundzie i restart serwera Maca | Telefon kończy parowanie po ponownym połączeniu |
-| Zgubione `PAIR_ACCEPT` | Ten sam telefon dostaje tę samą odpowiedź |
+| Zgubione `PAIR_ACCEPT`, także z restartem serwera Maca | Ten sam telefon dostaje tę samą odpowiedź |
 | Brak potwierdzenia przez 2 min | Mac usuwa parę |
 | Pośrednik z własnym certyfikatem, przekazujący i zmyślający odpowiedź | Odrzucony, para nie powstaje |
 | QR z innym kluczem Maca | Odrzucony przed wysłaniem komunikatu |
 | Obca aplikacja, z ważnym kodem na ekranie i bez niego | Może wysłać tylko prośbę o parowanie |
+| Obce urządzenie z własnym kluczem i skopiowanym certyfikatem sparowanego telefonu | Odrzucone podczas zestawiania TLS |
 | Połączenie spoza podsieci | Zamknięte przed TLS. Sprawdzono adresem 127.0.0.1, bez drugiej sieci |
 | Odłączenie przy otwartym połączeniu i przy niedostępnym telefonie | Dostęp znika, ponowne połączenie odrzucone |
 | Komunikat powyżej 1 MB, nieznany typ, inna wersja protokołu | Zamknięcie, `ERROR`, zachowana para |
@@ -356,12 +357,12 @@ Próby z serwerem testowym `PairProbe` na MacBooku, w tej samej sieci Wi-Fi. Ska
 | Odłączenie z telefonu i z Maca, z połączeniem i bez | Drugie urządzenie traci dostęp |
 
 - Pierwsze wyszukiwanie zamknęło aplikację: Android zgłasza koniec wyszukiwania już po zamknięciu wątku, który miał to odebrać. Testy na komputerze nie używają `NsdManager`, więc tego nie wykryły. Poprawiono.
-- **Pierwsze połączenie po przebudowie aplikacji Maca jest wstrzymywane**, w trzech pomiarach na 2,4–7,4 s. Następne trwały około 0,2 s. Telefon czekał na połączenie 3 s, dlatego nie udał się pierwszy skan kodu QR i zapewne pierwsze wyszukiwanie. Limit wynosi teraz 10 s. Z nowo podpisanym programem Maca udało się 11 z 12 pierwszych parowań, a raz blokada trwała dłużej. Prawdopodobna przyczyna to Little Snitch, ale nie sprawdzono tego bez niego.
+- **Pierwsze połączenie po przebudowie aplikacji Maca jest wstrzymywane**, w trzech pomiarach na 2,4–7,4 s. Następne trwały około 0,2 s. Telefon czekał na połączenie 3 s, dlatego nie udał się pierwszy skan kodu QR i zapewne pierwsze wyszukiwanie. Limit samego połączenia TCP podniesiono do 10 s. Z nowo podpisanym programem Maca udało się 11 z 12 pierwszych parowań, a raz blokada trwała dłużej. Drugi przegląd wykazał, że wstrzymanie przypada na TLS, dla którego nadal obowiązywało 5 s. Teraz oba limity wynoszą 10 s. Na komputerze połączenie wstrzymane na 7,4 s już się udaje, na telefonie tego nie powtórzono. Prawdopodobna przyczyna to Little Snitch, ale nie sprawdzono tego bez niego.
 - Gdy telefon odłączy się bez połączenia, Mac nadal pokazuje go jako sparowany. Nową parę można dodać dopiero po odłączeniu także na Macu.
 
-### Niezależny przegląd
+### Pierwszy przegląd
 
-Przegląd nie znalazł sposobu na obejście parowania ani kontroli kluczy. Wskazał błędy, które poprawiono:
+Przegląd wskazał błędy, które poprawiono. Obejścia kontroli klucza nie znalazł, wykrył je dopiero [drugi](#drugi-przegląd).
 
 - Adres z portem, na przykład `192.168.1.14:47820`, zamykał aplikację telefonu razem z odtwarzaniem. Teraz pole przyjmuje tylko IPv4, a wspólne przypadki to sprawdzają.
 - Mac oceniał cały łańcuch certyfikatu obcego urządzenia w głównym wątku. Teraz odczytuje tylko jego klucz.
@@ -383,6 +384,20 @@ Po tych poprawkach przeszły testy obu aplikacji, a na Pixelu 9 powtórzono pró
 | Skan kodu QR z potwierdzeniem i **Odłącz urządzenie…** w aplikacji Maca, wykonane przez użytkownika | Sparowano za pierwszym razem. Po odłączeniu para znikła z Maca, a telefon podał przyczynę |
 
 Prób z zablokowanym ekranem, z kodem wygasłym i użytym oraz odłączania bez połączenia nie powtórzono na telefonie. Pominięcia VPN i limitu połączeń nie sprawdzono osobną próbą. Po próbach usunięto kopię testową, a stan aplikacji użytkownika był identyczny z kopią sprzed prób.
+
+### Drugi przegląd
+
+Dwa niezależne przeglądy tego samego kodu znalazły poważną lukę: **obce urządzenie w sieci mogło podszyć się pod sparowany telefon.** Mac szukał klucza P-256 w całym łańcuchu certyfikatów, a TLS dowodzi posiadania tylko pierwszego klucza. Wystarczał więc własny klucz innego typu i skopiowany certyfikat telefonu, który dostaje każde urządzenie podające się za Maca przy kodzie ręcznym. Teraz liczy się tylko pierwszy certyfikat. Stały test odtwarza atak: przechodził na starym serwerze, a na poprawionym jest odrzucany.
+
+Poprawiono też:
+
+- **Powrót odłączonego Maca:** szybkie wyjście z aplikacji telefonu i powrót w trakcie odłączania mogły zapisać parę ponownie.
+- **Restart Maca po zgubionym `PAIR_ACCEPT`** odrzucał ponowienie z tego samego telefonu.
+- **Telefon** przyjmował odpowiedź po upływie 10 s i komunikaty bez `v`, `id` lub `body`, a limit 1 MB liczył w znakach zamiast w bajtach. Oba urządzenia pomijają teraz zmianę pary w komunikacie innej wersji protokołu.
+- **Ponowne parowanie:** po błędnym kodzie znikały przyciski parowania, gdy Mac nie rozpoznawał telefonu.
+- **Komunikaty:** nieudany zapis lub usunięcie pary na telefonie, Mac bez adresu IPv4, najważniejsza przyczyna przy kilku Macach w sieci i zbędna prośba o aktualizację po odłączeniu.
+
+Nieudanego zapisu na dysku telefonu, Maca bez IPv4 i zmian na ekranach nie odtworzono, wynikają z analizy kodu. **Po tych poprawkach nie powtórzono prób na Pixelu 9.** Przeszły testy i budowanie obu aplikacji.
 
 **Ograniczenia.** Nie sprawdzono telefonu odłączonego od zasilania, macOS 14 ani Maca z Intelem. Port 47820 jest stały. Restart aplikacji Maca liczy 2 min na dokończenie parowania od nowa.
 

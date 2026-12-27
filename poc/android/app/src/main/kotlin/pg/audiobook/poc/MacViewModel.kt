@@ -12,6 +12,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -37,8 +38,10 @@ enum class MacProblem {
     NO_PERMISSION, MAC_STORAGE,
 }
 
+/** [forgotten] means that the Mac refused this phone's key, so only pairing again helps. */
 data class MacState(
     val mac: PairedMac? = null, val busy: Boolean = false, val connected: Boolean = false, val problem: MacProblem? = null,
+    val forgotten: Boolean = false,
 )
 
 /** Keeps the link only while the app is open. Playback does not depend on it. */
@@ -48,7 +51,7 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<MacState> = current
 
     private var link: MacLink? = null
-    private var connection: LinkConnection? = null
+    @Volatile private var connection: LinkConnection? = null
     private var job: Job? = null
 
     init {
@@ -62,7 +65,7 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun report(problem: MacProblem) {
-        current.value = current.value.copy(problem = problem)
+        current.update { it.copy(problem = problem) }
     }
 
     fun pair(offer: PairingLink.Offer) = pair(offer.code, offer.macKeyHash) { offer.addresses.map { MacAddress(it, offer.port) } }
@@ -78,9 +81,9 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
 
     /** A typed [address] is the last resort when the Mac's address changed and the network blocks discovery. */
     fun connect(address: String? = null) {
-        val mac = current.value.mac ?: return
-        if (job?.isActive == true) return
+        if (current.value.mac == null || job?.isActive == true) return
         run(pairing = false) {
+            val mac = current.value.mac!!
             if (address != null) return@run it.connect(mac, listOf(MacAddress(address, LINK_PORT)))
             try {
                 it.connect(mac, listOf(mac.address))
@@ -104,8 +107,12 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
                 connection?.let { open -> runInterruptible(Dispatchers.IO) { link?.unpair(open) } }
                 // A connection attempt that is just ending could otherwise save the pair again.
                 previous?.cancelAndJoin()
-                file.delete()
-                current.value = MacState()
+                try {
+                    forget()
+                    current.value = MacState()
+                } catch (_: IOException) {
+                    report(MacProblem.STORAGE)
+                }
             }
         }
     }
@@ -119,7 +126,9 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
         previous?.cancel()
         job = viewModelScope.launch {
             previous?.join()
-            current.value = current.value.copy(busy = true, connected = false, problem = null)
+            // The previous job may have been an unpairing. Connecting now would bring the removed Mac back.
+            if (!pairing && current.value.mac == null) return@launch
+            current.update { it.copy(busy = true, connected = false, problem = null) }
             var problem: MacProblem? = null
             try {
                 runInterruptible(Dispatchers.IO) {
@@ -130,15 +139,16 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
                     connection = opened
                     save(mac)
                 }
-                current.value = current.value.copy(busy = false, connected = true)
+                current.update { it.copy(busy = false, connected = true) }
                 val unpaired = runInterruptible(Dispatchers.IO) { link!!.awaitUnpair(connection!!) }
                 if (unpaired) {
-                    file.delete()
+                    forget()
                     current.value = MacState()
                 }
                 problem = if (unpaired) MacProblem.UNPAIRED else MacProblem.UNREACHABLE
             } catch (error: LinkException) {
                 problem = problem(error.failure, pairing)
+                if (problem == MacProblem.FORGOTTEN) current.update { it.copy(forgotten = true) }
             } catch (_: IOException) {
                 problem = MacProblem.STORAGE
             } catch (_: GeneralSecurityException) {
@@ -146,7 +156,7 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 connection?.close()
                 connection = null
-                current.value = current.value.copy(busy = false, connected = false, problem = problem)
+                current.update { it.copy(busy = false, connected = false, problem = problem) }
             }
         }
     }
@@ -161,14 +171,22 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun save(mac: PairedMac) {
+        val content = Json.encodeToString(mac).encodeToByteArray()
         val stream = file.startWrite()
         try {
-            stream.write(Json.encodeToString(mac).encodeToByteArray())
+            stream.write(content)
             file.finishWrite(stream)
         } catch (error: IOException) {
             file.failWrite(stream)
             throw error
         }
-        current.value = current.value.copy(mac = mac)
+        // AtomicFile only logs a failed rename or removal.
+        if (!file.readFully().contentEquals(content)) throw IOException("mac.json not saved")
+        current.update { it.copy(mac = mac, forgotten = false) }
+    }
+
+    private fun forget() {
+        file.delete()
+        if (file.baseFile.exists()) throw IOException("mac.json not removed")
     }
 }

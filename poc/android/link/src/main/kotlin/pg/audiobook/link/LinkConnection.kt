@@ -1,7 +1,6 @@
 package pg.audiobook.link
 
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -15,6 +14,7 @@ import okhttp3.TlsVersion
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import okio.utf8Size
 import pg.audiobook.domain.PROTOCOL_VERSION
 import java.io.IOException
 import java.net.Socket
@@ -29,15 +29,16 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
 
+/** From the least to the most telling, which decides what the user sees when several addresses fail. */
 enum class LinkFailure {
     /** No answer, a broken connection or no Mac on the network. */
     UNREACHABLE,
 
-    /** The Mac does not accept this phone's key or code. */
-    REFUSED,
-
     /** The other side does not have the expected key or does not know the code. */
     WRONG_MAC,
+
+    /** The Mac does not accept this phone's key or code. */
+    REFUSED,
     PHONE_OUTDATED,
     MAC_OUTDATED,
 
@@ -47,14 +48,14 @@ enum class LinkFailure {
 
 class LinkException(val failure: LinkFailure, cause: Throwable? = null) : IOException(failure.name, cause)
 
-@OptIn(ExperimentalSerializationApi::class)
+/** The defaults are only for sending. A received message without these fields is damaged. */
 @Serializable
 internal data class LinkMessage(
     val type: String,
-    @EncodeDefault val body: Map<String, String> = emptyMap(),
+    @Required val body: Map<String, String> = emptyMap(),
     val re: String? = null,
-    @EncodeDefault val v: Int = PROTOCOL_VERSION,
-    @EncodeDefault val id: String = UUID.randomUUID().toString(),
+    @Required val v: Int = PROTOCOL_VERSION,
+    @Required val id: String = UUID.randomUUID().toString(),
 )
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -101,7 +102,7 @@ class LinkConnection private constructor(private val phone: PhoneIdentity, priva
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    if (text.length > MAX_LENGTH || incoming.size >= MAX_WAITING) return webSocket.cancel()
+                    if (text.utf8Size() > MAX_BYTES || incoming.size >= MAX_WAITING) return webSocket.cancel()
                     try {
                         incoming.add(Result.success(json.decodeFromString<LinkMessage>(text)))
                     } catch (_: SerializationException) {
@@ -165,15 +166,16 @@ class LinkConnection private constructor(private val phone: PhoneIdentity, priva
 
     companion object {
         private const val ALIAS = "phone"
-        private const val MAX_LENGTH = 1 shl 20
+        private const val MAX_BYTES = 1L shl 20
         private const val MAX_WAITING = 64
         private val base = OkHttpClient.Builder()
             .connectionSpecs(listOf(ConnectionSpec.Builder(ConnectionSpec.RESTRICTED_TLS).tlsVersions(TlsVersion.TLS_1_3).build()))
             .protocols(listOf(Protocol.HTTP_1_1))
             .hostnameVerifier { _, _ -> true } // The key identifies the Mac, its address changes.
             // The first connection to a newly built Mac app was held for up to 7.4 s, most likely by a network filter.
+            // macOS accepts it at once, so the wait falls on TLS, which the read timeout limits.
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .build()
 

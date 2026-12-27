@@ -20,12 +20,17 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
 import java.net.ServerSocket
+import java.net.Socket
 import java.security.KeyStore
+import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
@@ -159,7 +164,8 @@ class PairingInteropTest {
     @Test
     fun lostAcceptIsRepeatedToTheSamePhone() {
         val offer = offer()
-        val answers = List(2) {
+        val answers = List(2) { attempt ->
+            if (attempt == 1) tell("restart")
             val connection = LinkConnection.open("127.0.0.1", macPort, phone) { true }
             connection.send(LinkMessage("PAIR_REQUEST", mapOf("proof" to proof(offer, connection))))
             connection.receive(2_000).also { connection.close() }
@@ -234,6 +240,29 @@ class PairingInteropTest {
         assertFails(LinkFailure.REFUSED) { LinkConnection.open("127.0.0.1", macPort, stranger) { true } }
         assertState("paired Pixel connected")
         connection.close()
+    }
+
+    /** TLS proves only the first key of the chain, and any app that a phone connects to can copy its certificate. */
+    @Test
+    fun copiedCertificateOfThePairedPhoneIsNotEnough() {
+        pair().first.close()
+        val key = imposter.getKey("key", PASSWORD) as PrivateKey
+        val chain = arrayOf(imposter.getCertificate("key") as X509Certificate, phone.certificate)
+        val keys = object : X509ExtendedKeyManager() {
+            override fun chooseClientAlias(types: Array<String>, issuers: Array<Principal>?, socket: Socket?) = "key"
+            override fun getClientAliases(type: String, issuers: Array<Principal>?) = arrayOf("key")
+            override fun getCertificateChain(alias: String) = chain
+            override fun getPrivateKey(alias: String) = key
+            override fun getServerAliases(type: String, issuers: Array<Principal>?) = null
+            override fun chooseServerAlias(type: String, issuers: Array<Principal>?, socket: Socket?) = null
+        }
+        val tls = SSLContext.getInstance("TLS").apply { init(arrayOf(keys), arrayOf(anyone), null) }
+        (tls.socketFactory.createSocket("127.0.0.1", macPort) as SSLSocket).use {
+            it.soTimeout = 2_000
+            it.startHandshake()
+            // In TLS 1.3 the refusal arrives after the handshake. An admitted client would wait here until the timeout.
+            assertFailsWith<SSLException> { it.inputStream.read() }
+        }
     }
 
     @Test
@@ -317,11 +346,6 @@ class PairingInteropTest {
     /** A TLS server with its own certificate between the phone and the Mac. */
     private fun relay(answer: (LinkMessage, Relay) -> LinkMessage?): MockWebServer = MockWebServer().apply {
         val keys = KeyManagerFactory.getInstance("PKIX").apply { init(strangerStore, PASSWORD) }
-        val anyone = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
-            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
-        }
         useHttps(SSLContext.getInstance("TLS").apply { init(keys.keyManagers, arrayOf(anyone), null) }.socketFactory)
         requestClientAuth()
         dispatcher = object : Dispatcher() {
@@ -356,6 +380,14 @@ class PairingInteropTest {
         private lateinit var stranger: PhoneIdentity
         private lateinit var strangerStore: KeyStore
 
+        /** A P-384 key, which the Mac cannot read as an identity. */
+        private lateinit var imposter: KeyStore
+        private val anyone = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+        }
+
         private fun decode(text: String) = Json.decodeFromString<LinkMessage>(text)
         private fun encode(message: LinkMessage) = Json.encodeToString(message)
         private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
@@ -366,16 +398,17 @@ class PairingInteropTest {
             phone = identity(makeStore())
             strangerStore = makeStore()
             stranger = identity(strangerStore)
+            imposter = makeStore("secp384r1")
         }
 
         private fun identity(store: KeyStore) =
             PhoneIdentity(store.getKey("key", PASSWORD) as PrivateKey, store.getCertificate("key") as X509Certificate)
 
-        private fun makeStore(): KeyStore {
+        private fun makeStore(curve: String = "secp256r1"): KeyStore {
             val file = File.createTempFile("key", ".p12").apply { delete() }
             val made = ProcessBuilder(
                 "${System.getProperty("java.home")}/bin/keytool", "-genkeypair", "-alias", "key", "-keyalg", "EC",
-                "-groupname", "secp256r1", "-dname", "CN=PG Audiobook", "-storetype", "PKCS12", "-keystore", file.path,
+                "-groupname", curve, "-dname", "CN=PG Audiobook", "-storetype", "PKCS12", "-keystore", file.path,
                 "-storepass", String(PASSWORD),
             ).inheritIO().start()
             check(made.waitFor(20, TimeUnit.SECONDS) && made.exitValue() == 0)

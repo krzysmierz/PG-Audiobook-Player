@@ -18,7 +18,7 @@ import Observation
     public private(set) var offer: Offer?
     /// The device whose app has the older protocol.
     public private(set) var needsUpdate: Device?
-    /// The disk refused to save the pair.
+    /// The disk refused to save the pair, or the Mac has no address for the code.
     public private(set) var error: String?
     /// The port could not be opened. Only a new server helps.
     public private(set) var listenError: String?
@@ -93,9 +93,13 @@ import Observation
     }
 
     public func addPhone() {
+        let addresses = LocalInterface.current().filter { $0.subnet.address.count == 4 }.map(\.text)
+        guard !addresses.isEmpty else {
+            error = "Ten Mac nie ma adresu IPv4 w sieci lokalnej. Połącz go z tą samą siecią co telefon i spróbuj ponownie."
+            return
+        }
         var next = host
         guard isListening, let code = next.makeOffer(now: now()), save(next) else { return }
-        let addresses = LocalInterface.current().filter { $0.subnet.address.count == 4 }.map(\.text)
         update()
         offer = Offer(
             code: code, link: pairingLink(code: code, macKey: identity.publicKey, addresses: addresses, port: port),
@@ -112,6 +116,7 @@ import Observation
         var next = host
         next.unpair()
         guard save(next) else { return }
+        needsUpdate = nil
         for (id, peer) in peers where peer.key == key {
             send(LinkMessage(type: LinkMessage.Kind.unpair), to: id, thenClose: true)
         }
@@ -210,7 +215,7 @@ import Observation
             update()
             send(LinkMessage(type: Kind.pairAccept, re: message.id, body: ["proof": answer.hex]), to: id)
         case _ where !known: reject(message, from: id, reason: "NOT_PAIRED")
-        case Kind.pairDone: confirm(key)
+        case Kind.pairDone where message.v == protocolVersion: confirm(key)
         case Kind.hello:
             guard message.v == protocolVersion else {
                 needsUpdate = message.v < protocolVersion ? .phone : .mac
@@ -302,12 +307,9 @@ import Observation
     }
 }
 
+/// Reads only the first certificate. TLS proves possession of its key, while anyone can append a copied certificate.
 private func peerKey(_ metadata: sec_protocol_metadata_t) -> Data? {
-    var key: Data?
-    sec_protocol_metadata_access_peer_certificate_chain(metadata) { certificate in
-        if key == nil {
-            key = SecCertificateCopyKey(sec_certificate_copy_ref(certificate).takeRetainedValue()).flatMap(subjectPublicKeyInfo)
-        }
-    }
-    return key
+    var first: sec_certificate_t?
+    sec_protocol_metadata_access_peer_certificate_chain(metadata) { first = first ?? $0 }
+    return first.flatMap { SecCertificateCopyKey(sec_certificate_copy_ref($0).takeRetainedValue()) }.flatMap(subjectPublicKeyInfo)
 }
