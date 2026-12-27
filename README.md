@@ -4,7 +4,7 @@
 
 Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-ME.md). [Słownik](GLOSSARY.md) wyjaśnia pojęcia. Użytkownik potwierdził G0 i zgodził się na PoC 25 grudnia 2026. Pozostałe bramki czekają na weryfikację. Wyniki prób zawiera [raport PoC](poc/RAPORT.md).
 
-**Najbliższy krok** to dokończenie POC-01 na Macu Pro z Intelem i na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR. Próbki syntetyczne sprawdzono na Pixelu 9 i MacBooku Pro. Równolegle można zacząć POC-03 według przyjętego [kontraktu komunikacji](poc/KONTRAKT.md). Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
+**Najbliższy krok** to dokończenie POC-01 na Macu Pro z Intelem i na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR. Próbki syntetyczne sprawdzono na Pixelu 9 i MacBooku Pro. Równolegle następny jest POC-04 według [kontraktu komunikacji](poc/KONTRAKT.md). Parowanie i odłączanie z POC-03 działają między Pixelem 9 i MacBookiem Pro, bez prób na Macu Pro. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
 
 ## Spis treści
 
@@ -314,7 +314,7 @@ Poniższe przypadki wynikają z zestawienia przyjętych reguł. Nie przypisano i
 | ID | Co ustalić | Kiedy |
 | --- | --- | --- |
 | D-01 | Koszt współdzielenia reguł, działanie w tle, integracje i pomiary na realnych urządzeniach. Uzależnić wybór stosu od wyników. | POC-01–POC-06, przed zatwierdzeniem architektury |
-| D-05 | Wykonalność TLS z zapamiętanymi kluczami na obu urządzeniach, wykrywanie w LAN i odwołanie zaufania. Kierunek jest rozstrzygnięty. | POC-03, G3 |
+| D-05 | Przechowywanie klucza na Macu Pro z Intelem i działanie na macOS 14. TLS, wykrywanie i odwołanie zaufania działają między Pixelem 9 i MacBookiem Pro. Kierunek jest rozstrzygnięty. | POC-03, G3 |
 | D-06 | DSM, Container Manager, pamięć, CPU, trwałość i koszt usługi na DS218+ | Dopiero przed MVP-06 |
 | D-09 | Wybudzanie Maca Pro przez kabel i Wi-Fi oraz MacBooka po wielogodzinnym śnie. Termin powiadomienia jest rozstrzygnięty. | POC-05, POC-06, G4 |
 

@@ -1,6 +1,6 @@
 # Kontrakt komunikacji i model zagrożeń
 
-**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Żadnej z opisanych reguł nie sprawdzono jeszcze na urządzeniach.
+**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)). Pozostałych reguł nie sprawdzono.
 
 ## Przyjęte reguły
 
@@ -18,7 +18,7 @@ Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#
 ## Połączenie i tożsamość
 
 - Mac nasłuchuje, telefon się łączy. TLS 1.3 z certyfikatami obu stron, bez 0-RTT, w nim WebSocket z komunikatami JSON do 1 MB.
-- Każde urządzenie tworzy własną parę kluczy P-256. Tożsamością jest SHA-256 klucza publicznego. Po sparowaniu liczy się wyłącznie zgodność z zapamiętanym kluczem, a nie nazwa, adres ani data certyfikatu.
+- Każde urządzenie tworzy własną parę kluczy P-256. Klucz publiczny zapisuje się wszędzie jako SubjectPublicKeyInfo w DER. Tożsamością jest jego SHA-256. Liczy się tylko klucz pierwszego certyfikatu w łańcuchu, bo TLS dowodzi posiadania wyłącznie jego. Po sparowaniu liczy się wyłącznie zgodność z zapamiętanym kluczem, a nie nazwa, adres ani data certyfikatu.
 - Mac odrzuca nieznany klucz podczas zestawiania połączenia. Wyjątkiem jest czas ważności kodu parowania. Nieznany klucz może wtedy wysłać tylko `PAIR_REQUEST`.
 - Mac przyjmuje połączenia tylko z własnej podsieci, bez interfejsów VPN i bez otwierania portów na routerze. Dotyczy to też publicznych adresów IPv6.
 - Telefon próbuje kolejno ostatniego adresu, wykrywania Bonjour i adresu wpisanego ręcznie. Ogłoszenie Bonjour zawiera losową nazwę, bez nazwy użytkownika i komputera.
@@ -28,14 +28,14 @@ Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#
 
 ### Parowanie
 
-Kod to sekret `S` z 60 losowych bitów, zapisany jako 12 znaków w grupach po cztery. QR zawiera `S`, skrót klucza Maca, jego adresy, port i wersję protokołu. Telefon odrzuca Maca z innym kluczem niż w QR. Przy kodzie ręcznym telefon znajduje Maca przez Bonjour albo po wpisanym adresie. Dalszy przebieg jest wspólny.
+Kod to sekret `S` z 60 losowych bitów, zapisany jako 12 znaków w grupach po cztery. `S` w obliczeniach to 12 znaków kodu w ASCII, bez myślników. QR zawiera `S`, skrót klucza Maca, jego adresy IPv4, port i wersję protokołu, w postaci z [`pairing.json`](shared-cases/pairing.json). Telefon odrzuca Maca z innym kluczem niż w QR. Przy kodzie ręcznym telefon znajduje Maca przez Bonjour albo po wpisanym adresie. Dalszy przebieg jest wspólny.
 
 1. Mac pokazuje kod ważny 2 min według zegara, który biegnie też w uśpieniu. Nowy kod unieważnia poprzedni. **Dodaj telefon** jest dostępne tylko bez aktywnej pary.
 2. Użytkownik potwierdza na telefonie. Telefon wysyła `PAIR_REQUEST` z `HMAC-SHA256(S, "pg-pair-1|phone|" + klucz Maca + klucz telefonu)`. Klucze w obliczeniu pochodzą z bieżącego połączenia TLS.
 3. Mac porównuje wynik w stałym czasie, trwale oznacza kod jako użyty i zapisuje parę jako tymczasową. Odpowiada `PAIR_ACCEPT` z takim samym obliczeniem dla roli `mac`.
 4. Telefon czeka na odpowiedź najwyżej 10 s. Zapamiętuje klucz Maca dopiero po sprawdzeniu odpowiedzi i wysyła `PAIR_DONE`. Mac utrwala parę po `PAIR_DONE` albo po pierwszym poprawnym `HELLO`. Klucz pary tymczasowej może wysłać oba komunikaty. Bez nich Mac usuwa parę 2 min po `PAIR_ACCEPT` albo przy nowym kodzie. Telefon pokazuje sukces dopiero po odpowiedzi na `HELLO`.
 
-Ponowienie z tym samym kluczem telefonu przed `PAIR_DONE` zwraca poprzednią odpowiedź. Każde inne użycie kodu Mac odrzuca. Błędny kod zamyka połączenie, ale nie unieważnia właściwego, żeby obce urządzenie nie mogło zablokować parowania.
+Ponowienie z tym samym kluczem telefonu przed `PAIR_DONE` zwraca poprzednią odpowiedź, także po restarcie Maca. Każde inne użycie kodu Mac odrzuca. Błędny kod zamyka połączenie, ale nie unieważnia właściwego, żeby obce urządzenie nie mogło zablokować parowania.
 
 **Dlaczego bez porównywania kodów.** Pośrednik ma inne klucze, więc bez `S` nie obliczy poprawnej odpowiedzi. Musiałby odgadnąć 60 bitów w 10 s. Krótszy kod wymagałby dodatkowego porównania na obu ekranach.
 
@@ -145,7 +145,7 @@ Od kroku 3 źródło pozostaje w pauzie. Po 5 s bez wyniku, a także po każdym 
 
 ## Komunikaty
 
-Koperta zawiera `v`, `type`, `id`, `re` (ID komunikatu, na który odpowiada) i `body`. Tożsamość nadawcy pochodzi z TLS, nigdy z treści. Nieznany typ daje `ERROR`, a niepoprawna struktura zamyka połączenie.
+Koperta zawiera `v`, `type`, `id`, `re` (ID komunikatu, na który odpowiada) i `body`, obecne także wtedy, gdy jest puste. Tożsamość nadawcy pochodzi z TLS, nigdy z treści. Nieznany typ daje `ERROR`, a niepoprawna struktura zamyka połączenie.
 
 | Grupa | Komunikaty |
 | --- | --- |
@@ -174,7 +174,7 @@ Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należ
 | Powtórzenie starego polecenia | TLS, rewizje, jednorazowe zgody i zapisane ID | Brak znanego |
 | Zgubiony telefon | **Odłącz urządzenie** na Macu, blokada ekranu | Do odłączenia telefon ma dostęp. Dane już na nim zapisane pozostają. |
 | Błędny lub złośliwy komunikat od sparowanego urządzenia | Limit rozmiaru, sprawdzanie zakresów, historia z **Cofnij** | Przejęte urządzenie może zmieniać postęp. |
-| Dostęp do kluczy na urządzeniu | Android Keystore i Pęk kluczy, wyłączenie kluczy z kopii i eksportu | Przejęty system lub konto użytkownika nie są objęte ochroną. |
+| Dostęp do kluczy na urządzeniu | Android Keystore, a na Macu plik zaszyfrowany kluczem z Secure Enclave. Klucze poza kopią i eksportem. Użytkownik przyjął plik zamiast Pęku kluczy dla MacBooka Pro ([pomiary](RAPORT.md#klucz-maca)). Mac Pro z Intelem wymaga osobnego sprawdzenia. | Przejęty system lub konto użytkownika nie są objęte ochroną. |
 | Obcy pakiet wybudzający | Brak, to cecha systemu i sieci | Mac może się obudzić. Dźwięk wymaga sparowanego urządzenia. |
 
 **Zmiana wobec wywiadu.** TLS zastępuje odłożenie szyfrowania z Q107 i Q121. Nie wymaga konta, Internetu ani dodatkowych kroków.
@@ -183,7 +183,7 @@ Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należ
 
 | Krok | Najpierw sprawdzić | Próby negatywne |
 | --- | --- | --- |
-| 1.6 · POC-03 | Certyfikat i klucz P-256 na Macu bez płatnego konta, także na macOS 14. TLS 1.3 z kluczem z Android Keystore przy zablokowanym ekranie. Zachowanie Pęku kluczy i filtra sieciowego po przebudowie aplikacji. | Kod wygasły, użyty i błędny, zerwanie przed `PAIR_DONE`, także tuż przed końcem ważności kodu, pośrednik z własnym certyfikatem, QR z innym kluczem Maca, obca aplikacja, połączenie spoza podsieci, odłączenie przy niedostępnej drugiej stronie i przy otwartym połączeniu |
+| 1.6 · POC-03 | Certyfikat i klucz P-256 na Macu bez płatnego konta, także na macOS 14. TLS 1.3 z kluczem z Android Keystore przy zablokowanym ekranie. Zachowanie Pęku kluczy i filtra sieciowego po przebudowie aplikacji. | Kod wygasły, użyty i błędny, zerwanie przed `PAIR_DONE`, także tuż przed końcem ważności kodu, pośrednik z własnym certyfikatem, QR z innym kluczem Maca, obca aplikacja, także ze skopiowanym certyfikatem telefonu, połączenie spoza podsieci, odłączenie przy niedostępnej drugiej stronie i przy otwartym połączeniu |
 | 1.7 · POC-04 | Wspólne przypadki JSON dla rewizji i konfliktów przed kodem w Kotlinie i Swifcie | Utracony `STATE_ACK`, cofnięcie offline, zmiany po obu stronach, remis, dwa cykle, dwie odpowiedzi naraz, słuchanie przy otwartym pytaniu, zgubiony `RESOLVED`, wybór grającego telefonu, `RESOLVED` mijający się z `SYNC_SET`, zmiana na Macu przed przyjęciem propozycji i u nadawcy przed `SYNC_APPLIED`, nowa instalacja i odtworzona kopia, aktywny odbiorca, zmiana jednostronna w pierwszych sekundach słuchania, `SYNC_SET` przed wymianą stanów, niezależna zmiana prędkości, różne kopie z tą samą bieżącą ścieżką, te same skróty z różnym łącznym czasem, opóźnione `SYNC_SET`, błąd zapisu |
 | 1.8 · POC-05 | Wspólne przypadki JSON dla stanów przeniesienia, następnie czas przerwy w dźwięku | Utrata, opóźnienie i powtórzenie każdego komunikatu, w obu kierunkach. Restart procesu w każdym kroku, uśpienie i odłączenie słuchawek po `READY`, działanie użytkownika na źródle przed `READY` i u odbiorcy po `READY`, nowy cykl u odbiorcy podczas `WAITING`, przeniesienie zaraz po połączeniu z niezależnymi zmianami, zgubione `READY`, ponowne naciśnięcie odtwarzania w trakcie `TAKE`, ręczne wznowienie źródła przed spóźnionym `STARTED`, awaria tuż po starcie dźwięku, odmowa `TAKE` przy innej kopii, odmowa `CLAIM`, późny `CLAIM`, późne `PREPARE` po rezygnacji z `TAKE`, `CANCEL` przed `START`, późne dotknięcie powiadomienia, zamknięta pokrywa. |
 
