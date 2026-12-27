@@ -4,18 +4,16 @@
 
 ## Do akceptacji
 
-Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#rozstrzygnięte-rozbieżności). Poniższe reguły uzupełniają luki, których README ani te decyzje nie obejmują.
+Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#rozstrzygnięte-rozbieżności). Poniższe reguły uzupełniają luki, których README ani te decyzje nie obejmują. K-3 i K-6 użytkownik przyjął 27 grudnia 2026. K-1, K-2, K-4 i K-5 czekają na akceptację.
 
 | Nr | Reguła | Dlaczego |
 | --- | --- | --- |
 | K-1 | Mac pauzuje na rzecz telefonu dopiero, gdy telefon potwierdzi rosnącą pozycję. | Inaczej oba urządzenia mogłyby ucichnąć. |
 | K-2 | Po nieudanym przeniesieniu źródło wznawia samo tylko w ciągu 30 s od pauzy. Później pokazuje wynik i czeka. | Potwierdzenie może przyjść po godzinach. Dźwięk nie powinien wtedy ruszyć sam. |
-| K-3 | Zwykłe naciśnięcie odtwarzania, gdy gra drugie urządzenie, pauzuje tamto. Ta sama książka przechodzi przez `TAKE`, inna przez `CLAIM`. Bez odpowiedzi w 2 s albo po odmowie odtwarzanie rusza lokalnie, od własnego miejsca. | Jedna aktywna sesja, ale sieć nie blokuje lokalnego słuchania. Gdy telefon nadal gra i wróci połączenie, Mac zapauzuje zgodnie z D-08. |
+| K-3 | Zwykłe naciśnięcie odtwarzania, gdy gra drugie urządzenie, pauzuje tamto. Ta sama książka przechodzi przez `TAKE`, inna przez `CLAIM`. Po odmowie `TAKE` lub `PREPARE`, na przykład z powodu innej kopii, urządzenie, które może odtwarzać, wysyła `CLAIM`. Po odmowie `CLAIM` nie rusza i pokazuje przyczynę. Po `RELEASED`, po `NOT_PLAYING` albo bez odpowiedzi w 2 s rusza lokalnie, od własnego miejsca. | Jedna aktywna sesja bez dwóch dźwięków po odmowie, ale brak sieci nie blokuje lokalnego słuchania. Gdy telefon nadal gra i wróci połączenie, Mac zapauzuje zgodnie z D-08. |
 | K-4 | Prędkość książki ma osobną rewizję. Po niezależnych zmianach obowiązuje prędkość z telefonu. | Różnica samej prędkości nie uzasadnia pytania ani konfliktu pozycji. |
 | K-5 | Kod ręczny ma 12 znaków i nie wymaga porównywania kodów na ekranach. | Zob. [parowanie](#parowanie). |
 | K-6 | Po niezależnych zmianach w tym samym cyklu, gdy gra jedno urządzenie, jego bieżące miejsce zostaje, nawet jeśli drugie ma dalszy postęp. Drugie miejsce trafia do historii, a najdalszy postęp to większy z dwóch. | D-08 i README rozstrzygają tylko dwa zatrzymane albo dwa grające urządzenia. |
-
-**Do rozstrzygnięcia w K-3.** Po odmowie `TAKE`, na przykład z powodu innej kopii, drugie urządzenie nadal gra. Lokalny start daje wtedy dwa dźwięki, aż Mac zapauzuje według D-08. Propozycja: po odmowie `TAKE` wysłać `CLAIM`, chyba że drugie urządzenie już nie gra, a po odmowie `CLAIM` nie ruszać lokalnie. Start lokalny przy braku odpowiedzi w 2 s zostaje bez zmian.
 
 ## Połączenie i tożsamość
 
@@ -57,7 +55,7 @@ Licznik należy do instalacji, a nie do telefonu lub Maca jako takiego. Nowa ins
 | Jedna rewizja ma wszystkie liczniki większe lub równe | Zmiana jednostronna. Przyjąć ją, także gdy jest celowym cofnięciem lub nowym cyklem. Zastąpione miejsce zapisać w historii, gdy różnica jest istotna. Urządzenie, które gra tę książkę, najpierw zapisuje własne miejsce z nową rewizją. Cudza zmiana podlega wtedy regułom konfliktu i nie przestawia odtwarzacza. |
 | Każda ma jakiś licznik większy | Zmiany niezależne. Zastosować [reguły konfliktu](#konflikty). |
 
-`STATE` zawiera wydanie, odcisk kopii, cykl, rewizję, skrót SHA-256 i numer ścieżki, czas w pliku, czas globalny i łączny czas kopii (gdy znane), najdalszy postęp, punkt przerwania, czas od pauzy, prędkość z jej rewizją oraz informację, czy urządzenie gra. Odcisk kopii to skrót uporządkowanej listy skrótów wszystkich jej ścieżek. Nie ma go, dopóki brakuje choć jednego skrótu. Nie zawiera nazw plików ani ścieżek dostępu.
+`STATE` zawiera wydanie, odcisk kopii, cykl, rewizję, skrót SHA-256 i numer ścieżki, czas w pliku, czas globalny (gdy znany), najdalszy postęp, punkt przerwania, czas od pauzy, prędkość z jej rewizją oraz informację, czy urządzenie gra. Odcisk kopii to skrót uporządkowanej listy skrótów wszystkich jej ścieżek. Nie ma go, dopóki brakuje choć jednego skrótu. Nie zawiera nazw plików ani ścieżek dostępu.
 
 - Miejsce wyznacza ścieżka i czas w pliku. Odbiorca sam wylicza czas globalny. Różnica powyżej 100 ms trafia do diagnostyki.
 - Najdalszy postęp porównuje się według numeru ścieżki, a potem czasu w pliku. Przy zgodnych kopiach nie wymaga to znanych długości.
@@ -69,8 +67,8 @@ Licznik należy do instalacji, a nie do telefonu lub Maca jako takiego. Nowa ins
 
 | Kopie | Zachowanie |
 | --- | --- |
-| Ten sam odcisk, czyli te same skróty w tej samej kolejności, a łączne czasy, jeśli oba są znane, różnią się najwyżej o 100 ms | Pozycja przenosi się automatycznie. |
-| Brak odcisku albo inny skrót, czas, podział, kolejność lub transkodowanie, także po ręcznym powiązaniu | Pozycja się nie przenosi. Aplikacja pokazuje miejsce z drugiego urządzenia jako informację, a użytkownik przewija ręcznie. **Synchronizuj** i przeniesienie zwracają `COPY_DIFFERS`. |
+| Ten sam odcisk, czyli te same skróty w tej samej kolejności | Pozycja przenosi się automatycznie, także gdy urządzenia podają różny łączny czas. |
+| Brak odcisku albo inny skrót, podział, kolejność lub transkodowanie, także po ręcznym powiązaniu | Pozycja się nie przenosi. Aplikacja pokazuje miejsce z drugiego urządzenia jako informację, a użytkownik przewija ręcznie. **Synchronizuj** i przeniesienie zwracają `COPY_DIFFERS`. |
 
 ### Konflikty
 
@@ -186,7 +184,7 @@ Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należ
 | Krok | Najpierw sprawdzić | Próby negatywne |
 | --- | --- | --- |
 | 1.6 · POC-03 | Certyfikat i klucz P-256 na Macu bez płatnego konta, także na macOS 14. TLS 1.3 z kluczem z Android Keystore przy zablokowanym ekranie. Zachowanie Pęku kluczy i filtra sieciowego po przebudowie aplikacji. | Kod wygasły, użyty i błędny, zerwanie przed `PAIR_DONE`, także tuż przed końcem ważności kodu, pośrednik z własnym certyfikatem, QR z innym kluczem Maca, obca aplikacja, połączenie spoza podsieci, odłączenie przy niedostępnej drugiej stronie i przy otwartym połączeniu |
-| 1.7 · POC-04 | Wspólne przypadki JSON dla rewizji i konfliktów przed kodem w Kotlinie i Swifcie | Utracony `STATE_ACK`, cofnięcie offline, zmiany po obu stronach, remis, dwa cykle, dwie odpowiedzi naraz, słuchanie przy otwartym pytaniu, zgubiony `RESOLVED`, wybór grającego telefonu, `RESOLVED` mijający się z `SYNC_SET`, zmiana na Macu przed przyjęciem propozycji i u nadawcy przed `SYNC_APPLIED`, nowa instalacja i odtworzona kopia, aktywny odbiorca, zmiana jednostronna w pierwszych sekundach słuchania, `SYNC_SET` przed wymianą stanów, niezależna zmiana prędkości, różne kopie z tą samą bieżącą ścieżką, opóźnione `SYNC_SET`, błąd zapisu |
-| 1.8 · POC-05 | Wspólne przypadki JSON dla stanów przeniesienia, następnie czas przerwy w dźwięku | Utrata, opóźnienie i powtórzenie każdego komunikatu, w obu kierunkach. Restart procesu w każdym kroku, uśpienie i odłączenie słuchawek po `READY`, działanie użytkownika na źródle przed `READY` i u odbiorcy po `READY`, nowy cykl u odbiorcy podczas `WAITING`, przeniesienie zaraz po połączeniu z niezależnymi zmianami, zgubione `READY`, ponowne naciśnięcie odtwarzania w trakcie `TAKE`, ręczne wznowienie źródła przed spóźnionym `STARTED`, awaria tuż po starcie dźwięku, późny `CLAIM`, późne `PREPARE` po rezygnacji z `TAKE`, `CANCEL` przed `START`, późne dotknięcie powiadomienia, zamknięta pokrywa. |
+| 1.7 · POC-04 | Wspólne przypadki JSON dla rewizji i konfliktów przed kodem w Kotlinie i Swifcie | Utracony `STATE_ACK`, cofnięcie offline, zmiany po obu stronach, remis, dwa cykle, dwie odpowiedzi naraz, słuchanie przy otwartym pytaniu, zgubiony `RESOLVED`, wybór grającego telefonu, `RESOLVED` mijający się z `SYNC_SET`, zmiana na Macu przed przyjęciem propozycji i u nadawcy przed `SYNC_APPLIED`, nowa instalacja i odtworzona kopia, aktywny odbiorca, zmiana jednostronna w pierwszych sekundach słuchania, `SYNC_SET` przed wymianą stanów, niezależna zmiana prędkości, różne kopie z tą samą bieżącą ścieżką, te same skróty z różnym łącznym czasem, opóźnione `SYNC_SET`, błąd zapisu |
+| 1.8 · POC-05 | Wspólne przypadki JSON dla stanów przeniesienia, następnie czas przerwy w dźwięku | Utrata, opóźnienie i powtórzenie każdego komunikatu, w obu kierunkach. Restart procesu w każdym kroku, uśpienie i odłączenie słuchawek po `READY`, działanie użytkownika na źródle przed `READY` i u odbiorcy po `READY`, nowy cykl u odbiorcy podczas `WAITING`, przeniesienie zaraz po połączeniu z niezależnymi zmianami, zgubione `READY`, ponowne naciśnięcie odtwarzania w trakcie `TAKE`, ręczne wznowienie źródła przed spóźnionym `STARTED`, awaria tuż po starcie dźwięku, odmowa `TAKE` przy innej kopii, odmowa `CLAIM`, późny `CLAIM`, późne `PREPARE` po rezygnacji z `TAKE`, `CANCEL` przed `START`, późne dotknięcie powiadomienia, zamknięta pokrywa. |
 
 Gdy TLS z zapamiętanym kluczem okaże się niewykonalny na urządzeniu docelowym, D-05 wraca do użytkownika. Nie zastępować go połączeniem bez szyfrowania.
