@@ -60,17 +60,16 @@ Licznik należy do instalacji, a nie do telefonu lub Maca jako takiego. Nowa ins
 `STATE` zawiera wydanie, odcisk kopii, cykl, rewizję, skrót SHA-256 i numer ścieżki, czas w pliku, czas globalny i łączny czas kopii (gdy znane), najdalszy postęp, punkt przerwania, czas od pauzy, prędkość z jej rewizją oraz informację, czy urządzenie gra. Odcisk kopii to skrót uporządkowanej listy skrótów wszystkich jej ścieżek. Nie ma go, dopóki brakuje choć jednego skrótu. Nie zawiera nazw plików ani ścieżek dostępu.
 
 - Miejsce wyznacza ścieżka i czas w pliku. Odbiorca sam wylicza czas globalny. Różnica powyżej 100 ms trafia do diagnostyki.
-- Najdalszy postęp porównuje się według numeru ścieżki, a potem czasu w pliku. Nie wymaga to znanych długości.
-- Wysyłka co 15 s podczas słuchania oraz natychmiast po połączeniu, starcie, pauzie, przewinięciu, zmianie rozdziału i prędkości. `STATE_ACK` oznacza trwały zapis u odbiorcy.
-- `SYNC_APPLIED` i przyjęty `RESOLVED` to wynik wspólnej operacji, a nie cudza zmiana. Urządzenie, które gra, nie przerywa słuchania. Nadawca `SYNC_SET`, który po jego wysłaniu zmienił miejsce lub cykl, też zachowuje swój stan. W obu przypadkach urządzenie przejmuje najdalszy postęp tego samego cyklu i od razu zapisuje własne miejsce z połączonymi licznikami i zwiększonym własnym. Wyjątkiem jest pauza po [wyborze](#konflikty) drugiego urządzenia.
+- Najdalszy postęp porównuje się według numeru ścieżki, a potem czasu w pliku. Przy zgodnych kopiach nie wymaga to znanych długości.
+- Wysyłka co 15 s podczas słuchania oraz natychmiast po połączeniu, starcie, pauzie, przewinięciu, zmianie cyklu, rozdziału i prędkości. `STATE_ACK` oznacza trwały zapis u odbiorcy.
+- `SYNC_APPLIED` i przyjęty `RESOLVED` to wynik wspólnej operacji, a nie cudza zmiana. Urządzenie, które gra, nie przerywa słuchania. Nadawca `SYNC_SET`, który po jego wysłaniu zmienił miejsce lub cykl, też zachowuje swój stan. W obu przypadkach urządzenie bierze większy najdalszy postęp tego samego cyklu, od razu zapisuje własne miejsce z połączonymi licznikami i zwiększonym własnym, a potem wysyła `STATE`. Wyjątkiem jest pauza po [wyborze](#konflikty) drugiego urządzenia.
 - Rewizję prędkości porównuje się osobno, także przy równych rewizjach pozycji. Po niezależnych zmianach łączy je tylko Mac. Przyjmuje prędkość telefonu, zwiększa własny licznik i odsyła `STATE`.
 
 ### Zgodność kopii (D-03)
 
 | Kopie | Zachowanie |
 | --- | --- |
-| Ten sam odcisk, czyli te same skróty w tej samej kolejności, a łączne czasy różnią się najwyżej o 100 ms | Pozycja przenosi się automatycznie. |
-| Ten sam odcisk, ale po którejś stronie brakuje długości | Przenosi się tylko bieżące miejsce w tej ścieżce. Najdalszego postępu nie porównywać, a po niezależnych zmianach zapytać użytkownika. |
+| Ten sam odcisk, czyli te same skróty w tej samej kolejności, a łączne czasy, jeśli oba są znane, różnią się najwyżej o 100 ms | Pozycja przenosi się automatycznie. |
 | Brak odcisku albo inny skrót, czas, podział, kolejność lub transkodowanie, także po ręcznym powiązaniu | Pozycja się nie przenosi. Aplikacja pokazuje miejsce z drugiego urządzenia jako informację, a użytkownik przewija ręcznie. **Synchronizuj** i przeniesienie zwracają `COPY_DIFFERS`. |
 
 ### Konflikty
@@ -88,14 +87,17 @@ Licznik należy do instalacji, a nie do telefonu lub Maca jako takiego. Nowa ins
 
 **Potwierdzenie K-1.** Gdy grają oba urządzenia, Mac wysyła `STATE_GET`. Telefon sprawdza, czy pozycja rośnie, i od razu odpowiada `STATE`. Mac pauzuje tylko po tej odpowiedzi, a nie po wcześniejszym `STATE`, bo opóźniony `CLAIM` mógł już zatrzymać telefon.
 
-**Wynik automatyczny.** Mac bierze większą wartość każdego licznika i zwiększa własny. Zapisuje wynik osobno jako propozycję i wysyła `RESOLVED` z rewizją telefonu, na której się oparł. Użyty numer licznika nie wraca do obiegu. Telefon zapisuje wynik tylko wtedy, gdy nadal ma tę rewizję. Zawsze odpowiada bieżącym `STATE`. Rewizja z propozycji oznacza przyjęcie. Mac stosuje wtedy wynik u siebie, jeśli jego własna rewizja się nie zmieniła albo bez przerwy gra ten sam cykl w tym samym połączeniu. W każdym innym przypadku odrzuca propozycję i porównuje od nowa rzeczywiste stany obu urządzeń. Nigdy nie cofa własnego licznika.
+**Wynik automatyczny.** Mac bierze większą wartość każdego licznika i zwiększa własny. Zapisuje wynik osobno jako propozycję i wysyła `RESOLVED` z rewizją telefonu, na której się oparł. Użyty numer licznika nie wraca do obiegu. Telefon zapisuje wynik tylko wtedy, gdy nadal ma tę rewizję. Zawsze odpowiada bieżącym `STATE`. Kolejną propozycję Mac wysyła dopiero po tej odpowiedzi albo po ponownym połączeniu. Nigdy nie cofa własnego licznika.
+
+Licznik Maca równy numerowi z propozycji oznacza przyjęcie, także po ponownym połączeniu i gdy telefon zwiększył już własny. Jeśli telefon ma dokładnie rewizję z propozycji, w której wygrało miejsce Maca lub oba były równe, a Mac po jej wysłaniu zmienił miejsce w tym samym cyklu albo nadal gra ten cykl, Mac zachowuje własne miejsce, tak jak nadawca `SYNC_SET`. W każdym innym przypadku, także bez przyjęcia, porównuje [rewizje](#stan-i-rewizje) rzeczywistych stanów obu urządzeń.
 
 **Pytanie.** Mac nadaje konfliktowi trwałe ID, jedno na wydanie, i wysyła `CONFLICT` z oboma stanami. Pytanie pokazują oba urządzenia.
 
 - Do odpowiedzi żadne dane się nie zmieniają, a reguły automatyczne dla tego wydania są wstrzymane. Każde urządzenie może słuchać od swojego miejsca, co nie zamyka pytania. Przeniesienie i **Synchronizuj** porównują najpierw stany obu urządzeń. Otwarte pytanie albo niezależne zmiany, które go wymagają, dają `CONFLICT` w `REFUSED` razem ze stanem odbiorcy. Nowe pytanie otwiera Mac.
 - Odpowiedź wymaga połączenia i wybiera telefon albo Maca. Telefon wysyła ją w `RESOLVE`. Mac przyjmuje pierwszą, a kolejne pomija. Jeśli gra niewybrane urządzenie, pauzuje i zapisuje miejsce.
-- Obowiązuje aktualne miejsce wybranego urządzenia. Mac przekazuje je w `RESOLVED` razem z wyborem, tak jak wynik automatyczny. Gdy telefon zmienił w tym czasie stan, Mac liczy od nowa dla tego samego wyboru.
+- Obowiązuje aktualne miejsce wybranego urządzenia. Mac przekazuje je w `RESOLVED` razem z wyborem, tak jak wynik automatyczny. Gdy telefon nie przyjął wyniku, bo zmienił w tym czasie stan, Mac liczy od nowa dla tego samego wyboru.
 - Pytanie zamyka dopiero przyjęcie wyniku przez telefon. Zerwane połączenie unieważnia niedokończoną odpowiedź. Po powrocie Mac ponownie wysyła `CONFLICT`, jeśli zmiany nadal są niezależne.
+- Gdy zmiany przestaną być niezależne, na przykład po `SYNC_APPLIED`, Mac przyjmuje nowszy stan i zamyka pytanie przez `RESOLVED` bez wyboru.
 - Niewybrane miejsce trafia do historii.
 
 ## Synchronizuj
@@ -118,7 +120,7 @@ Bez połączenia akcja jest niedostępna i nie trafia do kolejki. Trwały postę
 | 2a. `WAITING` | Gra | Czeka na dotknięcie powiadomienia, najwyżej 60 s (D-09). |
 | 2b. `READY` | Gra | Wydaje jednorazową zgodę na start, ważną 10 s według własnego zegara, który biegnie też w uśpieniu. Zgoda istnieje tylko w pamięci, więc restart ją unieważnia. Unieważnia ją też utrata wyjścia audio, zamknięcie pokrywy, rozmowa, uśpienie i działanie użytkownika u odbiorcy, inne niż to ponowne naciśnięcie. |
 | 3. Pauza | Sprawdza, czy nadal gra to samo wydanie i cykl. Pauzuje i trwale zapisuje miejsce oraz ID. Przy błędzie zapisu wysyła `CANCEL` i gra dalej. | Czeka |
-| 4. `START` | W pauzie, wysyła zgodę i stan z finalnym miejscem | Trwale zapisuje samo ID jako rozpoczęte. Tuż przed dźwiękiem sprawdza anulowanie, zgodę i jej termin, kopię wskazanej ścieżki, wyjście, pokrywę i priorytet audio. Odmowa nie zmienia pozycji ani rewizji. Uruchamia odtwarzanie z prędkością źródła, bez cofnięcia. |
+| 4. `START` | W pauzie, wysyła zgodę i stan z finalnym miejscem | Trwale zapisuje samo ID jako rozpoczęte. Tuż przed dźwiękiem sprawdza anulowanie, zgodę i jej termin, [konflikt](#konflikty) z otrzymanym stanem, kopię wskazanej ścieżki, wyjście, pokrywę i priorytet audio. Odmowa nie zmienia pozycji ani rewizji. Uruchamia odtwarzanie z prędkością źródła, bez cofnięcia. |
 | 5. `STARTED` | Kończy przeniesienie i porównuje [rewizje](#stan-i-rewizje). Bez zmian u źródła nowy stan jest zmianą jednostronną. | Po potwierdzeniu rosnącej pozycji przenosi swoje poprzednie miejsce do historii, łączy liczniki, zwiększa własny, trwale zapisuje i wysyła nowy stan. Brak ruchu przez 3 s oznacza zatrzymanie i `FAILED`, a błąd zapisu po starcie zatrzymanie i `FAILED` z przyczyną `INTERRUPTED`. |
 
 **Wybudź i przenieś.** Telefon od razu wysyła pakiet wybudzający na bieżące adresy z ostatniego `HELLO` i gra dalej. `PREPARE` wysyła po połączeniu. Bez połączenia w 30 s zgłasza niedostępność.
@@ -184,7 +186,7 @@ Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należ
 | Krok | Najpierw sprawdzić | Próby negatywne |
 | --- | --- | --- |
 | 1.6 · POC-03 | Certyfikat i klucz P-256 na Macu bez płatnego konta, także na macOS 14. TLS 1.3 z kluczem z Android Keystore przy zablokowanym ekranie. Zachowanie Pęku kluczy i filtra sieciowego po przebudowie aplikacji. | Kod wygasły, użyty i błędny, zerwanie przed `PAIR_DONE`, także tuż przed końcem ważności kodu, pośrednik z własnym certyfikatem, QR z innym kluczem Maca, obca aplikacja, połączenie spoza podsieci, odłączenie przy niedostępnej drugiej stronie i przy otwartym połączeniu |
-| 1.7 · POC-04 | Wspólne przypadki JSON dla rewizji i konfliktów przed kodem w Kotlinie i Swifcie | Utracony `STATE_ACK`, cofnięcie offline, zmiany po obu stronach, remis, dwa cykle, dwie odpowiedzi naraz, słuchanie przy otwartym pytaniu, zgubiony `RESOLVED`, zmiana na Macu przed przyjęciem propozycji i u nadawcy przed `SYNC_APPLIED`, nowa instalacja i odtworzona kopia, aktywny odbiorca, zmiana jednostronna w pierwszych sekundach słuchania, `SYNC_SET` przed wymianą stanów, niezależna zmiana prędkości, różne kopie z tą samą bieżącą ścieżką, opóźnione `SYNC_SET`, błąd zapisu |
-| 1.8 · POC-05 | Wspólne przypadki JSON dla stanów przeniesienia, następnie czas przerwy w dźwięku | Utrata, opóźnienie i powtórzenie każdego komunikatu, w obu kierunkach. Restart procesu w każdym kroku, uśpienie i odłączenie słuchawek po `READY`, działanie użytkownika na źródle przed `READY` i u odbiorcy po `READY`, zgubione `READY`, ponowne naciśnięcie odtwarzania w trakcie `TAKE`, ręczne wznowienie źródła przed spóźnionym `STARTED`, awaria tuż po starcie dźwięku, późny `CLAIM`, późne `PREPARE` po rezygnacji z `TAKE`, `CANCEL` przed `START`, późne dotknięcie powiadomienia, zamknięta pokrywa. |
+| 1.7 · POC-04 | Wspólne przypadki JSON dla rewizji i konfliktów przed kodem w Kotlinie i Swifcie | Utracony `STATE_ACK`, cofnięcie offline, zmiany po obu stronach, remis, dwa cykle, dwie odpowiedzi naraz, słuchanie przy otwartym pytaniu, zgubiony `RESOLVED`, wybór grającego telefonu, zmiana na Macu przed przyjęciem propozycji i u nadawcy przed `SYNC_APPLIED`, nowa instalacja i odtworzona kopia, aktywny odbiorca, zmiana jednostronna w pierwszych sekundach słuchania, `SYNC_SET` przed wymianą stanów, niezależna zmiana prędkości, różne kopie z tą samą bieżącą ścieżką, opóźnione `SYNC_SET`, błąd zapisu |
+| 1.8 · POC-05 | Wspólne przypadki JSON dla stanów przeniesienia, następnie czas przerwy w dźwięku | Utrata, opóźnienie i powtórzenie każdego komunikatu, w obu kierunkach. Restart procesu w każdym kroku, uśpienie i odłączenie słuchawek po `READY`, działanie użytkownika na źródle przed `READY` i u odbiorcy po `READY`, nowy cykl u odbiorcy podczas `WAITING`, zgubione `READY`, ponowne naciśnięcie odtwarzania w trakcie `TAKE`, ręczne wznowienie źródła przed spóźnionym `STARTED`, awaria tuż po starcie dźwięku, późny `CLAIM`, późne `PREPARE` po rezygnacji z `TAKE`, `CANCEL` przed `START`, późne dotknięcie powiadomienia, zamknięta pokrywa. |
 
 Gdy TLS z zapamiętanym kluczem okaże się niewykonalny na urządzeniu docelowym, D-05 wraca do użytkownika. Nie zastępować go połączeniem bez szyfrowania.
