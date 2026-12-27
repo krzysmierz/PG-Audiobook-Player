@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,8 +18,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -51,6 +55,7 @@ import pg.audiobook.domain.globalPosition
 
 class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
+    private val mac: MacViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,9 +66,25 @@ class MainActivity : ComponentActivity() {
                 controller = MediaController.Builder(this@MainActivity, token).buildAsync().await()
             }
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { controller?.let { PlayerScreen(it) } }
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding()) {
+                        controller?.let { PlayerScreen(it) }
+                        HorizontalDivider()
+                        MacSection(mac)
+                    }
+                }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (mayUseLocalNetwork(this)) mac.connect()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) mac.disconnect()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -133,7 +154,7 @@ private fun PlayerScreen(player: MediaController) {
     }
 
     Column(
-        Modifier.safeDrawingPadding().padding(24.dp),
+        Modifier.padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

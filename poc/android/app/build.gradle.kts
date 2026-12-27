@@ -11,7 +11,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "pg.audiobook.poc"
+        // -Pproba installs a separate copy, so device tests never touch the user's app and its data.
+        applicationId = if (providers.gradleProperty("proba").isPresent) "pg.audiobook.poc.proba" else "pg.audiobook.poc"
         minSdk = 34
         targetSdk = 37
         versionCode = 1
@@ -28,6 +29,8 @@ kotlin {
 
 dependencies {
     implementation(project(":domain"))
+    implementation(project(":link"))
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")

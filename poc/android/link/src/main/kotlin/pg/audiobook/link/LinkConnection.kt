@@ -1,0 +1,183 @@
+package pg.audiobook.link
+
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.TlsVersion
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import pg.audiobook.domain.PROTOCOL_VERSION
+import java.io.IOException
+import java.net.Socket
+import java.security.Principal
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.UUID
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.X509ExtendedKeyManager
+import javax.net.ssl.X509TrustManager
+
+enum class LinkFailure {
+    /** No answer, a broken connection or no Mac on the network. */
+    UNREACHABLE,
+
+    /** The Mac does not accept this phone's key or code. */
+    REFUSED,
+
+    /** The other side does not have the expected key or does not know the code. */
+    WRONG_MAC,
+    PHONE_OUTDATED,
+    MAC_OUTDATED,
+
+    /** The Mac could not save the pair. */
+    MAC_STORAGE,
+}
+
+class LinkException(val failure: LinkFailure, cause: Throwable? = null) : IOException(failure.name, cause)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+internal data class LinkMessage(
+    val type: String,
+    @EncodeDefault val body: Map<String, String> = emptyMap(),
+    val re: String? = null,
+    @EncodeDefault val v: Int = PROTOCOL_VERSION,
+    @EncodeDefault val id: String = UUID.randomUUID().toString(),
+)
+
+private val json = Json { ignoreUnknownKeys = true }
+
+/** One TLS 1.3 connection. Blocking, so call it outside the main thread. */
+class LinkConnection private constructor(private val phone: PhoneIdentity, private val trusts: (ByteArray) -> Boolean) {
+    private val incoming = LinkedBlockingQueue<Result<LinkMessage>>()
+    private lateinit var socket: WebSocket
+
+    /** The Mac's key from this connection, as SubjectPublicKeyInfo in DER. */
+    lateinit var macKey: ByteArray
+        private set
+
+    internal fun send(message: LinkMessage) {
+        socket.send(json.encodeToString(message))
+    }
+
+    /** Waits without a limit when [timeoutMs] is `null`. */
+    internal fun receive(timeoutMs: Long?): LinkMessage {
+        val next = if (timeoutMs == null) incoming.take() else incoming.poll(timeoutMs, TimeUnit.MILLISECONDS)
+        return (next ?: throw LinkException(LinkFailure.UNREACHABLE)).onFailure { incoming.add(Result.failure(it)) }.getOrThrow()
+    }
+
+    /** Sends the messages already queued first. */
+    fun close() {
+        socket.close(1000, null)
+        incoming.add(Result.failure(LinkException(LinkFailure.UNREACHABLE)))
+    }
+
+    private fun open(address: String, port: Int): LinkConnection {
+        val context = SSLContext.getInstance("TLS").apply { init(arrayOf(PhoneKey(phone)), arrayOf(MacKeyCheck()), null) }
+        val client = base.newBuilder().sslSocketFactory(context.socketFactory, MacKeyCheck()).build()
+        val opened = LinkedBlockingQueue<Result<Unit>>()
+        val url = try {
+            HttpUrl.Builder().scheme("https").host(address).port(port).build()
+        } catch (error: IllegalArgumentException) {
+            throw LinkException(LinkFailure.UNREACHABLE, error)
+        }
+        socket = client.newWebSocket(
+            Request.Builder().url(url).build(),
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    opened.add(Result.success(Unit))
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.length > MAX_LENGTH || incoming.size >= MAX_WAITING) return webSocket.cancel()
+                    try {
+                        incoming.add(Result.success(json.decodeFromString<LinkMessage>(text)))
+                    } catch (_: SerializationException) {
+                        webSocket.cancel()
+                    }
+                }
+
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) = webSocket.cancel()
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    fail(LinkException(LinkFailure.UNREACHABLE))
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = fail(LinkException(failure(t), t))
+
+                private fun fail(error: LinkException) {
+                    opened.add(Result.failure(error))
+                    incoming.add(Result.failure(error))
+                }
+            },
+        )
+        try {
+            opened.take().getOrThrow()
+        } catch (error: InterruptedException) {
+            socket.cancel()
+            throw error
+        }
+        return this
+    }
+
+    private fun failure(error: Throwable) = when {
+        generateSequence(error) { it.cause }.any { it is WrongMacException } -> LinkFailure.WRONG_MAC
+        // In TLS 1.3 the Mac checks this phone's key last, so its refusal arrives only after its own key.
+        error is SSLException && ::macKey.isInitialized -> LinkFailure.REFUSED
+        else -> LinkFailure.UNREACHABLE
+    }
+
+    private class WrongMacException : CertificateException()
+
+    /** Replaces certificate authorities: the only question is whose key it is. TLS still proves its possession. */
+    private inner class MacKeyCheck : X509TrustManager {
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+            val key = chain[0].publicKey.encoded
+            if (!trusts(key)) throw WrongMacException()
+            macKey = key
+        }
+
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException()
+        override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+    }
+
+    private class PhoneKey(private val phone: PhoneIdentity) : X509ExtendedKeyManager() {
+        override fun chooseClientAlias(types: Array<String>, issuers: Array<Principal>?, socket: Socket?) = ALIAS
+        override fun getClientAliases(type: String, issuers: Array<Principal>?) = arrayOf(ALIAS)
+        override fun getCertificateChain(alias: String) = arrayOf(phone.certificate)
+        override fun getPrivateKey(alias: String) = phone.privateKey
+        override fun getServerAliases(type: String, issuers: Array<Principal>?) = null
+        override fun chooseServerAlias(type: String, issuers: Array<Principal>?, socket: Socket?) = null
+    }
+
+    companion object {
+        private const val ALIAS = "phone"
+        private const val MAX_LENGTH = 1 shl 20
+        private const val MAX_WAITING = 64
+        private val base = OkHttpClient.Builder()
+            .connectionSpecs(listOf(ConnectionSpec.Builder(ConnectionSpec.RESTRICTED_TLS).tlsVersions(TlsVersion.TLS_1_3).build()))
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .hostnameVerifier { _, _ -> true } // The key identifies the Mac, its address changes.
+            // The first connection to a newly built Mac app was held for up to 7.4 s, most likely by a network filter.
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+
+        fun open(address: String, port: Int, phone: PhoneIdentity, trusts: (ByteArray) -> Boolean): LinkConnection =
+            LinkConnection(phone, trusts).open(address, port)
+    }
+}

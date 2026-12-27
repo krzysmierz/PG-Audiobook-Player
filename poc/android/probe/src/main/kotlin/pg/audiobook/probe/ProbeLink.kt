@@ -3,6 +3,9 @@ package pg.audiobook.probe
 import android.content.Context
 import android.os.PowerManager
 import android.os.SystemClock
+import android.security.keystore.KeyInfo
+import pg.audiobook.link.LinkConnection
+import pg.audiobook.link.PhoneIdentity
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -10,10 +13,12 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
+import java.security.KeyFactory
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 const val PORT = 47810
+private const val TLS_PORT = 47830
 private const val SLEEP_MS = 120_000L
 
 /** Measurement only: plain text without authentication, so it must never carry user data (D-05). */
@@ -105,7 +110,23 @@ object ProbeLink {
                 ProbeService.offerTap(context, id)
                 reply("NOTIFIED id=$id")
             }
+            "TLS" -> thread(name = "tls") { reply("TLS id=$id ${measureTls()}") }
             else -> log("Nieznane polecenie: $line")
+        }
+    }
+
+    /** A new TLS connection to `PairProbe` with a Keystore key, to check whether it works with a locked screen. */
+    private fun measureTls(): String {
+        val began = SystemClock.elapsedRealtime()
+        return try {
+            val identity = PhoneIdentity.stored("probe")
+            val info = KeyFactory.getInstance(identity.privateKey.algorithm, "AndroidKeyStore")
+                .getKeySpec(identity.privateKey, KeyInfo::class.java)
+            val host = (socket?.inetAddress ?: throw IOException("brak gniazda")).hostAddress.orEmpty()
+            LinkConnection.open(host, TLS_PORT, identity) { true }.close()
+            "OK po ${SystemClock.elapsedRealtime() - began} ms, poziom klucza ${info.securityLevel}"
+        } catch (error: Exception) {
+            "BŁĄD $error, ${error.cause}"
         }
     }
 

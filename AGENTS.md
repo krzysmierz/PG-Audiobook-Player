@@ -45,8 +45,10 @@ Keep shared position and conflict rules independent of platform adapters. For cr
 Check documentation against the README. Keep these commands current:
 
 - macOS, from `poc/macos` with Xcode 27.3: `swift test`, and `./build-app.sh` for the universal app (macOS 14+). Intel behavior needs the physical Intel Mac.
-- Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :app:testDebugUnitTest :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
+- Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :link:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
 - Format measurements: `poc/make-samples.sh` (needs `ffmpeg` with libmp3lame) fills the ignored `samples/`. Set `POC_SAMPLES` to an absolute folder path, then run `swift test -c release -Xswiftc -enable-testing --filter probeFiles` (debug builds take minutes per file), `--filter probePlayback` for playback in real time (about 1 min per file), or `:app:testDebugUnitTest --rerun --tests '*FormatProbe*' -i`. Gradle does not track the variable, so `--rerun` is required.
+- Pairing between both implementations (POC-03): run `swift build --product PairProbe` in `poc/macos` and set `POC_PAIR_PROBE` to the absolute path of the binary, then `:link:testDebugUnitTest --rerun`. Without the variable these tests are skipped, not passed.
+- Device tests: build `:app:assembleDebug -Pproba` to install a separate copy (`pg.audiobook.poc.proba`) beside the user's app.
 - Phone reachability and Mac wake (POC-06): `poc/lan-probe.sh` lists its subcommands. It installs two separate test apps, plays only silence and stores logs in the ignored `samples/pomiar-lan`. Its protocol has no authentication, so never send user data through it.
 - The Pixel 9 is the user's daily phone. Before device tests, ask them to put it down, back up the app's `files/state.json` and restore it afterwards. Play only silent samples.
 

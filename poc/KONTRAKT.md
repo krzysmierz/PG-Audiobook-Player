@@ -1,6 +1,6 @@
 # Kontrakt komunikacji i model zagrożeń
 
-**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Żadnej z opisanych reguł nie sprawdzono jeszcze na urządzeniach.
+**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)). Pozostałych reguł nie sprawdzono.
 
 ## Przyjęte reguły
 
@@ -18,7 +18,7 @@ Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#
 ## Połączenie i tożsamość
 
 - Mac nasłuchuje, telefon się łączy. TLS 1.3 z certyfikatami obu stron, bez 0-RTT, w nim WebSocket z komunikatami JSON do 1 MB.
-- Każde urządzenie tworzy własną parę kluczy P-256. Tożsamością jest SHA-256 klucza publicznego. Po sparowaniu liczy się wyłącznie zgodność z zapamiętanym kluczem, a nie nazwa, adres ani data certyfikatu.
+- Każde urządzenie tworzy własną parę kluczy P-256. Klucz publiczny zapisuje się wszędzie jako SubjectPublicKeyInfo w DER. Tożsamością jest jego SHA-256. Po sparowaniu liczy się wyłącznie zgodność z zapamiętanym kluczem, a nie nazwa, adres ani data certyfikatu.
 - Mac odrzuca nieznany klucz podczas zestawiania połączenia. Wyjątkiem jest czas ważności kodu parowania. Nieznany klucz może wtedy wysłać tylko `PAIR_REQUEST`.
 - Mac przyjmuje połączenia tylko z własnej podsieci, bez interfejsów VPN i bez otwierania portów na routerze. Dotyczy to też publicznych adresów IPv6.
 - Telefon próbuje kolejno ostatniego adresu, wykrywania Bonjour i adresu wpisanego ręcznie. Ogłoszenie Bonjour zawiera losową nazwę, bez nazwy użytkownika i komputera.
@@ -28,7 +28,7 @@ Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#
 
 ### Parowanie
 
-Kod to sekret `S` z 60 losowych bitów, zapisany jako 12 znaków w grupach po cztery. QR zawiera `S`, skrót klucza Maca, jego adresy, port i wersję protokołu. Telefon odrzuca Maca z innym kluczem niż w QR. Przy kodzie ręcznym telefon znajduje Maca przez Bonjour albo po wpisanym adresie. Dalszy przebieg jest wspólny.
+Kod to sekret `S` z 60 losowych bitów, zapisany jako 12 znaków w grupach po cztery. `S` w obliczeniach to 12 znaków kodu w ASCII, bez myślników. QR zawiera `S`, skrót klucza Maca, jego adresy IPv4, port i wersję protokołu, w postaci z [`pairing.json`](shared-cases/pairing.json). Telefon odrzuca Maca z innym kluczem niż w QR. Przy kodzie ręcznym telefon znajduje Maca przez Bonjour albo po wpisanym adresie. Dalszy przebieg jest wspólny.
 
 1. Mac pokazuje kod ważny 2 min według zegara, który biegnie też w uśpieniu. Nowy kod unieważnia poprzedni. **Dodaj telefon** jest dostępne tylko bez aktywnej pary.
 2. Użytkownik potwierdza na telefonie. Telefon wysyła `PAIR_REQUEST` z `HMAC-SHA256(S, "pg-pair-1|phone|" + klucz Maca + klucz telefonu)`. Klucze w obliczeniu pochodzą z bieżącego połączenia TLS.
@@ -145,7 +145,7 @@ Od kroku 3 źródło pozostaje w pauzie. Po 5 s bez wyniku, a także po każdym 
 
 ## Komunikaty
 
-Koperta zawiera `v`, `type`, `id`, `re` (ID komunikatu, na który odpowiada) i `body`. Tożsamość nadawcy pochodzi z TLS, nigdy z treści. Nieznany typ daje `ERROR`, a niepoprawna struktura zamyka połączenie.
+Koperta zawiera `v`, `type`, `id`, `re` (ID komunikatu, na który odpowiada) i `body`, obecne także wtedy, gdy jest puste. Tożsamość nadawcy pochodzi z TLS, nigdy z treści. Nieznany typ daje `ERROR`, a niepoprawna struktura zamyka połączenie.
 
 | Grupa | Komunikaty |
 | --- | --- |
@@ -174,7 +174,7 @@ Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należ
 | Powtórzenie starego polecenia | TLS, rewizje, jednorazowe zgody i zapisane ID | Brak znanego |
 | Zgubiony telefon | **Odłącz urządzenie** na Macu, blokada ekranu | Do odłączenia telefon ma dostęp. Dane już na nim zapisane pozostają. |
 | Błędny lub złośliwy komunikat od sparowanego urządzenia | Limit rozmiaru, sprawdzanie zakresów, historia z **Cofnij** | Przejęte urządzenie może zmieniać postęp. |
-| Dostęp do kluczy na urządzeniu | Android Keystore i Pęk kluczy, wyłączenie kluczy z kopii i eksportu | Przejęty system lub konto użytkownika nie są objęte ochroną. |
+| Dostęp do kluczy na urządzeniu | Android Keystore, a na Macu plik zaszyfrowany kluczem z Secure Enclave. Klucze poza kopią i eksportem. Użytkownik przyjął plik zamiast Pęku kluczy dla MacBooka Pro ([pomiary](RAPORT.md#klucz-maca)). Mac Pro z Intelem wymaga osobnego sprawdzenia. | Przejęty system lub konto użytkownika nie są objęte ochroną. |
 | Obcy pakiet wybudzający | Brak, to cecha systemu i sieci | Mac może się obudzić. Dźwięk wymaga sparowanego urządzenia. |
 
 **Zmiana wobec wywiadu.** TLS zastępuje odłożenie szyfrowania z Q107 i Q121. Nie wymaga konta, Internetu ani dodatkowych kroków.

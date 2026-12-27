@@ -8,15 +8,23 @@ import UniformTypeIdentifiers
 struct PocPlayerApp: App {
     @State private var engine = PlayerEngine(
         stateFile: URL.applicationSupportDirectory.appending(path: "PG Audiobook PoC/state.json"))
+    @State private var phone = PhoneLink()
 
     var body: some Scene {
         Window("PG Audiobook PoC", id: "main") {
-            PlayerView(engine: engine)
+            VStack(alignment: .leading, spacing: 0) {
+                PlayerView(engine: engine)
+                Divider()
+                PhoneView(link: phone).padding(24)
+            }
+                .fixedSize()
                 .task { await engine.restore() }
+                .onAppear { phone.start() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     if engine.isPlaying { engine.pause() } else { engine.save() }
                 }
         }
+        .windowResizability(.contentSize)
     }
 }
 

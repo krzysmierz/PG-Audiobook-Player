@@ -7,9 +7,12 @@ let package = Package(
     targets: [
         .target(name: "Domain"),
         .target(name: "Media", dependencies: ["Domain"]),
-        .executableTarget(name: "PocPlayer", dependencies: ["Domain", "Media"]),
+        .target(name: "Link", dependencies: ["Domain"]),
+        .executableTarget(name: "PocPlayer", dependencies: ["Domain", "Media", "Link"]),
         .executableTarget(name: "LanProbe"),
+        .executableTarget(name: "PairProbe", dependencies: ["Domain", "Link"]),
         .testTarget(name: "DomainTests", dependencies: ["Domain"]),
+        .testTarget(name: "LinkTests", dependencies: ["Link"]),
         .testTarget(name: "MediaTests", dependencies: ["Domain", "Media"]),
     ]
 )
