@@ -281,11 +281,11 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 
 **Następny krok.** Przed krokiem 1.5 użytkownik rozstrzyga D-03, D-05 i D-08.
 
-## Krok 1.5 · decyzje, kontrakt i model zagrożeń · czeka na akceptację
+## Krok 1.5 · decyzje, kontrakt i model zagrożeń · przyjęty
 
 **Przygotowanie POC-03–POC-05, po G0. G2 i G3 pozostają otwarte.** 26 grudnia 2026. Krok obejmuje dokumenty, bez kodu protokołu i bez prób na urządzeniach.
 
-**Decyzje użytkownika.** D-03, D-05 i D-08 zapisano w [README](../README.md#rozstrzygnięte-rozbieżności). Pozycja nie przenosi się między różnymi plikami. Połączenie używa TLS z zapamiętanymi kluczami. Przy dwóch grających urządzeniach pauzuje Mac, a remis i rozbieżne cykle rozstrzyga użytkownik. 27 grudnia 2026 użytkownik przyjął K-3 i K-6 oraz uznał, że różny łączny czas identycznych plików nie blokuje przenoszenia pozycji.
+**Decyzje użytkownika.** D-03, D-05 i D-08 zapisano w [README](../README.md#rozstrzygnięte-rozbieżności). Pozycja nie przenosi się między różnymi plikami. Połączenie używa TLS z zapamiętanymi kluczami. Przy dwóch grających urządzeniach pauzuje Mac, a remis i rozbieżne cykle rozstrzyga użytkownik. 27 grudnia 2026 użytkownik przyjął reguły K-1–K-6 oraz uznał, że różny łączny czas identycznych plików nie blokuje przenoszenia pozycji.
 
 **Wynik.** [Kontrakt komunikacji i model zagrożeń](KONTRAKT.md) opisuje parowanie, rewizje, konflikty, **Synchronizuj**, przeniesienie odtwarzania, pozostałe ryzyko i próby dla kroków 1.6–1.8.
 
@@ -293,4 +293,4 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 
 **Ograniczenia.** Prób negatywnych nie wykonano, bo nie ma jeszcze kodu. Niesprawdzone pozostają klucze i certyfikat na Macu bez płatnego konta oraz TLS z kluczem z Android Keystore przy zablokowanym ekranie. Od tego zaczyna się krok 1.6.
 
-**Następny krok.** Użytkownik akceptuje pozostałe reguły K-1, K-2, K-4 i K-5. Potem krok 1.6.
+**Następny krok.** Krok 1.6 (POC-03), od prób TLS i kluczy na obu urządzeniach.

@@ -1,10 +1,10 @@
 # Kontrakt komunikacji i model zagrożeń
 
-**POC-03–POC-05 · G2, G3 · wersja 1, do akceptacji.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Kod protokołu powstaje dopiero po akceptacji tego dokumentu. Żadnej z opisanych reguł nie sprawdzono jeszcze na urządzeniach.
+**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Żadnej z opisanych reguł nie sprawdzono jeszcze na urządzeniach.
 
-## Do akceptacji
+## Przyjęte reguły
 
-Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#rozstrzygnięte-rozbieżności). Poniższe reguły uzupełniają luki, których README ani te decyzje nie obejmują. K-3 i K-6 użytkownik przyjął 27 grudnia 2026. K-1, K-2, K-4 i K-5 czekają na akceptację.
+Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#rozstrzygnięte-rozbieżności). Poniższe reguły uzupełniają luki, których README ani te decyzje nie obejmują. Użytkownik przyjął wszystkie 27 grudnia 2026.
 
 | Nr | Reguła | Dlaczego |
 | --- | --- | --- |
