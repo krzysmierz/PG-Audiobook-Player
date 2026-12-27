@@ -4,7 +4,7 @@
 
 Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-ME.md). [Słownik](GLOSSARY.md) wyjaśnia pojęcia. Użytkownik potwierdził G0 i zgodził się na PoC 25 grudnia 2026. Pozostałe bramki czekają na weryfikację. Wyniki prób zawiera [raport PoC](poc/RAPORT.md).
 
-**Najbliższy krok** to dokończenie POC-01 na Macu Pro z Intelem i na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR. Próbki syntetyczne sprawdzono na Pixelu 9 i MacBooku Pro. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
+**Najbliższy krok** to dokończenie POC-01 na Macu Pro z Intelem i na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR. Próbki syntetyczne sprawdzono na Pixelu 9 i MacBooku Pro. Równolegle [kontrakt komunikacji](poc/KONTRAKT.md) czeka na akceptację przed POC-03. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
 
 ## Spis treści
 
@@ -49,7 +49,7 @@ Q4–Q5, Q12–Q29, Q38–Q48, Q110, Q123, Q158–Q159, Q170, Q196–Q197 · MVP
 | Rozdział | Nazwany fragment na osi wydania. Może przechodzić przez pliki. **Dodaj rozdział** zapisuje bieżące miejsce podczas słuchania. Nazwę i rozdział można edytować, usunąć oraz synchronizować. |
 | Cykl słuchania | **Rozpocznij ponownie** otwiera nowy cykl z własnym postępem i zachowuje poprzednią historię. Koniec ostatniej ścieżki lub ręczna decyzja oznacza ukończenie. Ukończenie można cofnąć. |
 
-**Dopasowanie kopii.** Gwarancja precyzji dotyczy identycznych plików w zgodnej kolejności. Porównywać zawartość (np. SHA-256), układ i czasy ścieżek. Sam tytuł nigdy nie wystarcza. Inny skrót, czas, podział, transkodowanie lub podmiana pliku wstrzymują automatyczne przenoszenie postępu. Przy niepewności wymagane jest ręczne powiązanie z wydaniem. Granice mapowania opisuje D-03.
+**Dopasowanie kopii.** Gwarancja precyzji dotyczy identycznych plików w zgodnej kolejności. Porównywać zawartość (np. SHA-256), układ i czasy ścieżek. Sam tytuł nigdy nie wystarcza. Inny skrót, czas, podział, transkodowanie lub podmiana pliku wstrzymują automatyczne przenoszenie postępu. Przy niepewności wymagane jest ręczne powiązanie z wydaniem. Powiązanie nie włącza przenoszenia pozycji między różnymi plikami (D-03).
 
 **Pozycja globalna w ms** = suma długości poprzedzających ścieżek + czas w bieżącym pliku. Dla trzeciej ścieżki przykładowy wynik to 600 000 + 1 200 000 + 345 000 = **2 145 000 ms**. Czas pochodzi z dekodera albo indeksu kontenera. Nie wyliczać długości MP3 VBR ze stałej przepływności. Dla MP3 wzorcem jest własny indeks ramek (D-13). Nie sumować zaokrąglonych wskazań interfejsu. Przy nieznanej długości obowiązują [reguły awaryjne](#awarie-i-odzyskiwanie-danych).
 
@@ -128,7 +128,7 @@ Q99, Q102–Q109, Q112, Q115–Q117, Q121–Q123, Q135–Q137, Q145–Q146 · PO
 1. **Dodaj telefon** na Macu pokazuje jednorazowy kod QR ważny 2 minuty. Telefon skanuje, użytkownik potwierdza. Dostępny ręczny kod awaryjny. Odrzucić kod wygasły lub wykorzystany. Instalacyjny kod koordynatora nie uczestniczy w MVP.
 2. Po sparowaniu urządzenia używają własnych danych uwierzytelniających bez logowania. Dostęp tylko dla zaakceptowanej pary w LAN, także poza domem, jeśli sieć pozwala urządzeniom się komunikować. Bez publicznych portów, VPN i pośredników zewnętrznych. Bez przesyłania audio i surowych ścieżek.
 3. **Odłącz urządzenie** unieważnia zaufanie bez kasowania wspólnych danych. Pozostałe urządzenie może sparować następcę i przekazać mu dostępny katalog, okładki, postęp, historię, rozdziały i ustawienia. Użytkownik kopiuje audio samodzielnie. Aplikacja ponownie rozpoznaje pliki.
-4. Q107 i Q121 odkładają szyfrowanie na tym etapie. Uwierzytelnianie jest wymagane. W obcej sieci pozostaje ryzyko ujawnienia metadanych i historii. Przed implementacją protokołu ocenić model zaufania i ryzyko w D-05. Brak wyniku G3 nie pozwala uznać komunikacji za zweryfikowaną.
+4. Połączenie jest szyfrowane i uwierzytelniane przez TLS z kluczami obu urządzeń zapamiętanymi przy parowaniu (D-05). Zastępuje to odłożenie szyfrowania z Q107 i Q121. Pozostałe ryzyko opisuje [model zagrożeń](poc/KONTRAKT.md#model-zagrożeń). Brak wyniku G3 nie pozwala uznać komunikacji za zweryfikowaną.
 
 ## Synchronizacja i przenoszenie odtwarzania
 
@@ -143,8 +143,8 @@ Wymiana pozycji obejmuje urządzenie, wydanie, ścieżkę, czas w pliku i global
 | Sytuacja | Reguła |
 | --- | --- |
 | Zmiana jednostronna | Zachować także celowe cofnięcie. Nie zastępować bieżącego miejsca najdalszym przy każdym połączeniu. |
-| Niezależne zmiany offline w tym samym cyklu, oba urządzenia zatrzymane | Wygrywa najdalszy rzeczywisty postęp. Zachować obie pozycje w historii. Remis i rozbieżne cykle wymagają D-08. |
-| Aktywny odbiorca | Chronić słuchanie. Pokazać konflikt lub poprosić o potwierdzenie przed zmianą. Połączony system dopuszcza jedną aktywną sesję, także przy różnych książkach. Offline oba urządzenia działają niezależnie. |
+| Niezależne zmiany offline w tym samym cyklu, oba urządzenia zatrzymane | Wygrywa najdalszy rzeczywisty postęp. Zachować obie pozycje w historii. Przy równym najdalszym postępie i różnych miejscach albo przy rozbieżnych cyklach zapytać użytkownika (D-08). |
+| Aktywny odbiorca | Chronić słuchanie. Pokazać konflikt lub poprosić o potwierdzenie przed zmianą. Połączony system dopuszcza jedną aktywną sesję, także przy różnych książkach. Offline oba urządzenia działają niezależnie. Gdy po połączeniu grają oba, telefon gra dalej, a Mac pauzuje i zapisuje pozycję (D-08). |
 | **Synchronizuj** | Po aktywacji ustawić i zapisać właściwe miejsce odbiorcy bez rozpoczynania odtwarzania. Akcja dodatkowa w obu kierunkach. |
 | **Kontynuuj na telefonie** lub odpowiednik na Macu | Wznowienie z pauzy uwzględnia inteligentne cofanie. |
 
@@ -292,6 +292,9 @@ Najpierw poprawne działanie, potem optymalizacja. Q155 nie ustanawia limitu cza
 | D-09 · Powiadomienie | Powiadomienie przejęcia jest ważne 60 s. Termin sprawdza aplikacja, bo Android pozwala uruchomić dźwięk także znacznie później. Zatwierdzone 26 grudnia 2026 po [pomiarach](poc/RAPORT.md#krok-13--osiągalność-telefonu-i-wybudzanie-maca--wykonany-na-pixelu-9-i-macbooku). | POC-05, MVP-09 |
 | D-11 · Osiągalność telefonu | Po przeniesieniu słuchania na Maca telefon utrzymuje połączenie do końca tej sesji i pokazuje ciche powiadomienie „Gra na Macu · Przejmij”. Poza sesją jest niedostępny do otwarcia aplikacji, a Mac pokazuje to wprost. Zatwierdzone 26 grudnia 2026. | POC-05, MVP-04, MVP-09 |
 | D-14 · Zamknięta pokrywa | Mac z zamkniętą pokrywą i bez monitora zewnętrznego nie przyjmuje transferu, bo dźwięk cichnie po około 10 s. Telefon gra dalej i pokazuje przyczynę. Zamknięcie pokrywy podczas słuchania bez monitora zewnętrznego powoduje pauzę i zapis pozycji. Zatwierdzone 26 grudnia 2026. | POC-05, MVP-09 |
+| D-03 · Różne pliki | Pozycja przenosi się automatycznie tylko między identycznymi plikami w zgodnej kolejności. Inny skrót, czas, podział lub transkodowanie wstrzymuje przenoszenie także po ręcznym powiązaniu, bez szacowania miejsca. Aplikacja pokazuje pozycję drugiego urządzenia jako informację. Potwierdzone 26 grudnia 2026. | POC-04, G2 |
+| D-05 · Zaufanie | TLS z wzajemnym uwierzytelnieniem i kluczami zapamiętanymi przy parowaniu. Zastępuje Q107 i Q121. Zatwierdzone 26 grudnia 2026, wykonalność na urządzeniach do sprawdzenia w POC-03. | POC-03, G3 |
+| D-08 · Sesja, remis i cykle | Gdy po połączeniu grają oba urządzenia, Mac automatycznie pauzuje. Przy równym najdalszym postępie z różnymi miejscami albo rozbieżnych cyklach po niezależnych zmianach aplikacja zawsze pyta i do odpowiedzi niczego nie zmienia. Zatwierdzone 26 grudnia 2026. | POC-04, MVP-03, G2 |
 | Pilot a lokalne sterowanie | Q6, Q72–Q74, Q98–Q99 rozdzielają lokalne przyciski i funkcję pilota. | MVP-09 w P0, MVP-05 po wydaniu |
 | Częściowe wersje a pełne wydanie | Q147 wyjaśnia Q138 i Q141. Etapy dostarczają wersje testowe. Q142 daje pierwszeństwo transferowi przed rozbudową biblioteki. | MVP-11, G5 |
 | Historia i kopie | Q38–Q40 i Q123 określają usunięcie danych. Q178–Q181 dotyczą kopii lokalnych, Q124 przyszłego NAS. | MVP-03, MVP-10, później MVP-06 |
@@ -303,9 +306,7 @@ Poniższe przypadki wynikają z zestawienia przyjętych reguł. Nie przypisano i
 
 | ID | Przypadek do rozstrzygnięcia | Przed odbiorem |
 | --- | --- | --- |
-| D-03 | Ręcznie powiązano wydania o różnych czasach, podziale lub kolejności. Kiedy można przenieść pozycję i jak potwierdzić jej odpowiednik? Do rozstrzygnięcia brak gwarancji zgodności i brak automatycznego mapowania. | POC-04, G2 |
 | D-07 | Jaki skok w przód uruchamia ochronę i wymóg 30 s słuchania? Jak potraktować skok w ostatnie sekundy w świetle automatycznego ukończenia? | MVP-03, G4 |
-| D-08 | Oba urządzenia grają przy ponownym połączeniu, mają równy najdalszy postęp z różnymi miejscami powtórki albo jedno rozpoczęło nowy cykl offline. Jak wybrać sesję, cykl i pozycję bez utraty obu historii? | POC-04, MVP-03, G2 |
 | D-10 | Starszy eksport spotyka nowszą bibliotekę, potwierdzone usunięcie lub równoległą edycję metadanych, rozdziałów czy kolejności. Jak użytkownik rozstrzyga kolizje i świadomie przywraca usunięte dane? | MVP-04, MVP-10, G4 |
 
 ### Weryfikacja techniczna i bezpieczeństwo
@@ -313,7 +314,7 @@ Poniższe przypadki wynikają z zestawienia przyjętych reguł. Nie przypisano i
 | ID | Co ustalić | Kiedy |
 | --- | --- | --- |
 | D-01 | Koszt współdzielenia reguł, działanie w tle, integracje i pomiary na realnych urządzeniach. Uzależnić wybór stosu od wyników. | POC-01–POC-06, przed zatwierdzeniem architektury |
-| D-05 | Uwierzytelnienie i tożsamość bez koordynatora, wykrywanie urządzeń, odwołanie zaufania i ryzyko braku szyfrowania w obcym LAN. Przedstawić pozostałe ryzyko użytkownikowi. | Przed implementacją protokołu, POC-03, G3 |
+| D-05 | Wykonalność TLS z zapamiętanymi kluczami na obu urządzeniach, wykrywanie w LAN i odwołanie zaufania. Kierunek jest rozstrzygnięty. | POC-03, G3 |
 | D-06 | DSM, Container Manager, pamięć, CPU, trwałość i koszt usługi na DS218+ | Dopiero przed MVP-06 |
 | D-09 | Wybudzanie Maca Pro przez kabel i Wi-Fi oraz MacBooka po wielogodzinnym śnie. Termin powiadomienia jest rozstrzygnięty. | POC-05, POC-06, G4 |
 

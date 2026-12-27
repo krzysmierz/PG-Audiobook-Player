@@ -280,3 +280,17 @@ System nie zapisał wyciszenia ani odmowy dźwięku (`AudioHardening`) dla żadn
 **Ograniczenia.** Indeks powstaje przy każdym otwarciu pliku, stąd około 0,4 s opóźnienia startu dużego MP3. Zapis powiązany ze skrótem należy do MVP-01. Pliki MP3 z wolną przepływnością i większe niż 2 GB (Android) odtwarza dotychczasowa ścieżka. Zimne indeksowanie zmierzono w pamięci aplikacji. W pamięci wspólnej, z której korzysta folder użytkownika, zmierzono tylko plik obecny w pamięci podręcznej (31–37 ms). MP3 ze zmianą częstotliwości próbkowania w środku nie dostaje indeksu. Android odtwarza go dotychczasową ścieżką, a macOS kończy na pierwszej zmianie, tak jak przed krokiem 1.4. Android zachowuje długości plików zapisane przez wcześniejszą wersję aplikacji, dopóki folder nie zostanie wybrany ponownie. Migrację tych danych użytkownik odłożył do MVP-02 (26 grudnia 2026). Duże pliki powstały przez powielenie próbki. Zmierzona książka ma stałą przepływność, a rzeczywistych nagrań VBR i M4B jeszcze nie sprawdzono.
 
 **Następny krok.** Przed krokiem 1.5 użytkownik rozstrzyga D-03, D-05 i D-08.
+
+## Krok 1.5 · decyzje, kontrakt i model zagrożeń · czeka na akceptację
+
+**Przygotowanie POC-03–POC-05, po G0. G2 i G3 pozostają otwarte.** 26 grudnia 2026. Krok obejmuje dokumenty, bez kodu protokołu i bez prób na urządzeniach.
+
+**Decyzje użytkownika.** D-03, D-05 i D-08 zapisano w [README](../README.md#rozstrzygnięte-rozbieżności). Pozycja nie przenosi się między różnymi plikami. Połączenie używa TLS z zapamiętanymi kluczami. Przy dwóch grających urządzeniach pauzuje Mac, a remis i rozbieżne cykle rozstrzyga użytkownik.
+
+**Wynik.** [Kontrakt komunikacji i model zagrożeń](KONTRAKT.md) opisuje parowanie, rewizje, konflikty, **Synchronizuj**, przeniesienie odtwarzania, pozostałe ryzyko i próby dla kroków 1.6–1.8.
+
+**Przegląd.** Jeden niezależny przegląd samego tekstu znalazł 11 luk, między innymi trwałą rozbieżność przy równych rewizjach i nadpisanie postępu po wymianie telefonu. Wszystkie poprawiono w kontrakcie. Kolejne cztery rundy wykonały niezależnie dwa inne modele. Potwierdzone luki, między innymi podwójny dźwięk po rezygnacji z `TAKE`, ciszę po opóźnionym `CLAIM`, nadpisanie nowszych zmian spóźnionym wynikiem i pytanie bez końca po wyborze grającego telefonu, poprawiono. Poprawek po czwartej rundzie nie oceniano ponownie. Zachowanie po odmowie w K-3 i nowa reguła K-6 wymagają decyzji użytkownika.
+
+**Ograniczenia.** Prób negatywnych nie wykonano, bo nie ma jeszcze kodu. Niesprawdzone pozostają klucze i certyfikat na Macu bez płatnego konta oraz TLS z kluczem z Android Keystore przy zablokowanym ekranie. Od tego zaczyna się krok 1.6.
+
+**Następny krok.** Użytkownik akceptuje kontrakt z regułami K-1–K-6 i rozstrzyga pytanie przy K-3. Potem krok 1.6.
