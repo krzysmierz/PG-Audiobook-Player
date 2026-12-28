@@ -413,7 +413,7 @@ Nieudanego zapisu na dysku telefonu, Maca bez IPv4 i zmian na ekranach nie odtwo
 
 ### Między kodem telefonu i Maca
 
-47 testów łączy kod synchronizacji z telefonu z kodem Maca przez rzeczywisty TLS na jednym komputerze, z udawanymi odtwarzaczami. Obejmują wszystkie próby negatywne z wiersza 1.7 [kontraktu](KONTRAKT.md#próby-w-krokach-1618) i dwa grające urządzenia.
+49 testów łączy kod synchronizacji z telefonu z kodem Maca przez rzeczywisty TLS na jednym komputerze, z udawanymi odtwarzaczami. Obejmują wszystkie próby negatywne z wiersza 1.7 [kontraktu](KONTRAKT.md#próby-w-krokach-1618) i dwa grające urządzenia.
 
 - **Losowe ciągi działań.** 1201 ciągów ze zerwaniami, zgubionymi wiadomościami, pełnym dyskiem i odpowiedziami w dowolnej chwili zakończyło się zgodnym stanem. Po pierwszym przeglądzie powtórzono 251, z kontrolą pytania na obu ekranach. Po drugim ich nie powtórzono.
 - **Celowo zepsute reguły.** Stałe testy wykryły wszystkie dziewięć sprawdzonych. Dwie początkowo uchodziły uwadze, więc testy uzupełniono.
@@ -455,7 +455,7 @@ Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu i powtó
 - Prędkość ze starego stanu nie synchronizowała się.
 - Miejsce spoza listy plików zamykało aplikację Maca.
 
-**Drugi przegląd** przeprowadziły niezależnie Astra 6.3 i Gemini Neon. Większość usterek dotyczyła czasu, zanim odtwarzacz rozpozna pliki. Synchronizacja uważała wtedy otwartą książkę za zamkniętą. Poprawiono między innymi:
+**Drugi przegląd** przeprowadziły niezależnie Astra 6.3 i Gemini Neon, każde w dwóch rundach. Większość usterek dotyczyła czasu, zanim odtwarzacz rozpozna pliki. Synchronizacja uważała wtedy otwartą książkę za zamkniętą. Poprawiono między innymi:
 
 - **Synchronizuj** zmieniało miejsce grającej książki bez pytania o zgodę.
 - Niezależne zmiany rozstrzygały się bez pytania, a potwierdzona prędkość wracała do starej.
@@ -464,6 +464,8 @@ Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu i powtó
 - Oba urządzenia mogły grać do 15 s, gdy telefon ruszał z opóźnieniem, bo wczytywał plik.
 - Po błędzie zapisu nie dało się ponownie odpowiedzieć na pytanie.
 - Na telefonie **Synchronizuj** mogło pozostać nieaktywne po restarcie.
+
+Po ponownej ocenie Gemini Neon zatwierdziło zmianę. Astra potwierdziła te poprawki, ale znalazła pięć kolejnych przypadków brzegowych, między innymi miejsce i prędkość przechodzące na inną kopię po podmianie plików oraz odpowiedź na pytanie powtarzaną mimo błędu zapisu. Poprawiono je i sprawdzono testami, ale nikt już tych zmian niezależnie nie oceniał.
 
 Wcześniej testy wykryły, że Android potwierdzał stan także po nieudanym zapisie, bo `AtomicFile` nie zgłasza błędu. Zastąpiono go.
 

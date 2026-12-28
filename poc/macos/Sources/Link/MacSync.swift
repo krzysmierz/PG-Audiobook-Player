@@ -188,7 +188,14 @@ import OSLog
         if notice == .pausedForPhone, phone?.playing != true { notice = nil }
         let book = state.book
         let isReply = book.map { awaiting[$0] != nil && awaiting[$0] == re } == true
-        if let book, isReply { awaiting[book] = nil }
+        if let book, isReply {
+            awaiting[book] = nil
+            // The Mac repeats an answer by itself only when the phone's state has changed.
+            let me = player.library.installation
+            if let proposal = player.library.books[book]?.proposal,
+               state.revision == proposal.basis || state.revision[me] == proposal.state.revision[me]
+            { choices[book] = nil }
+        }
         if re != nil, re == liveCheck {
             liveCheck = nil
             if state.playing, player.isPlaying {
@@ -232,6 +239,8 @@ import OSLog
             deferred.insert(book)
             return
         }
+        // The files were not known yet when the state came.
+        guard theirs.isValid(hashes: player.library.books[book]?.hashes) else { return }
         guard book != player.openBook || player.capture() else { return notSaved(book) }
         let me = player.library.installation
         guard var mine = player.library.books[book] else {
@@ -254,22 +263,19 @@ import OSLog
                 let hasMoved = mine.revision != proposal.macRevision || isListening
                 let keepsPlace = theirs.revision == proposal.state.revision && proposal.winner == .mac && hasMoved
                     && mine.cycle == proposal.state.cycle
-                choices[book] = nil
                 lostToPhone = proposal.winner == .phone
                 guard change(book, { record in
                     record.proposal = nil
                     record.question = nil
                     if keepsPlace { record.keepPlace(after: theirs, by: me) }
                 }) else { return }
+                choices[book] = nil
                 if notice == .refused(.conflict) { notice = nil }
                 if keepsPlace { return sendState(of: book) }
             } else {
                 guard change(book, { $0.proposal = nil }) else { return }
-                // The phone is busy or its disk refused. Its next state starts this again, but an answer has to be repeated.
-                if isReply, theirs.revision == proposal.basis {
-                    choices[book] = nil
-                    return
-                }
+                // The phone is busy or its disk refused. Its next state starts this again.
+                if isReply, theirs.revision == proposal.basis { return }
             }
             mine = player.library.books[book] ?? mine
         }

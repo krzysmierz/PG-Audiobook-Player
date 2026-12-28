@@ -184,6 +184,8 @@ class PhoneSync(
             deferred += book
             return
         }
+        // The files were not known yet when the state came.
+        if (!theirs.isValid(player.library.books[book]?.hashes)) return
         if (book == player.openBook && !player.capture()) return notify(Notice.Storage)
         val me = player.library.installation
         val mine = player.library.books[book]

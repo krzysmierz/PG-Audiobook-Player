@@ -114,8 +114,8 @@ private struct OperationCase: Decodable {
         case "undo": record.undo(by: c.by, nowMs: c.nowMs)
         case "reopen":
             record.reopen(
-                try #require(c.draft), hasChosenPlace: try #require(c.hasChosenPlace),
-                hasChosenRate: try #require(c.hasChosenRate), by: c.by, nowMs: c.nowMs, durationsMs: c.durations)
+                try #require(c.draft), hasChosenPlace: try #require(c.hasChosenPlace as Bool?),
+                hasChosenRate: try #require(c.hasChosenRate as Bool?), by: c.by, nowMs: c.nowMs, durationsMs: c.durations)
         default: Issue.record("\(c.operation)")
         }
         #expect(record == c.expected, "\(c.name)")

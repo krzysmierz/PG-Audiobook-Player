@@ -350,7 +350,13 @@ public final class PlayerEngine: SyncedPlayer {
                 identification = nil
                 if let found { identified(found) }
             } else if let draft = closed.removeValue(forKey: book) {
-                keep(draft, found)
+                if let found {
+                    keep(draft, found.map(\.hash))
+                } else if let expected = draft.expectedBook, let hashes = library.books[expected]?.hashes,
+                    await Self.hasNoOtherFiles(urls, than: known)
+                {
+                    keep(draft, hashes)
+                }
             }
         }
     }
@@ -377,10 +383,8 @@ public final class PlayerEngine: SyncedPlayer {
         identification = nil
     }
 
-    /// Without all files the expected copy is still the best guess, for example when one of them is missing.
-    private func keep(_ draft: Draft, _ found: [FileDigest]?) {
-        let hashes = found?.map(\.hash) ?? draft.expectedBook.flatMap { library.books[$0]?.hashes }
-        guard let hashes, let book = copyFingerprint(hashes) else { return }
+    private func keep(_ draft: Draft, _ hashes: [String]) {
+        guard let book = copyFingerprint(hashes) else { return }
         var next = library
         next.books[book] = resolved(draft, book, hashes)
         _ = persist(next, openRecord)
@@ -394,9 +398,12 @@ public final class PlayerEngine: SyncedPlayer {
             record.proposal = library.books[book]?.proposal
             record.question = library.books[book]?.question
         } else if var known = library.books[book], known.fits(tracks: hashes.count) {
-            known.reopen(
-                record, hasChosenPlace: draft.hasChosenPlace, hasChosenRate: draft.hasChosenRate, by: me,
-                nowMs: milliseconds(.now), durationsMs: draft.durationsMs)
+            // Otherwise the files were replaced with this copy, and the draft describes the previous one.
+            if draft.expectedBook == nil {
+                known.reopen(
+                    record, hasChosenPlace: draft.hasChosenPlace, hasChosenRate: draft.hasChosenRate, by: me,
+                    nowMs: milliseconds(.now), durationsMs: draft.durationsMs)
+            }
             record = known
         } else if draft.expectedBook != nil || record.revision == Revision() {
             // Replaced files are another copy, so the revisions of the previous one say nothing about it.
@@ -427,8 +434,7 @@ public final class PlayerEngine: SyncedPlayer {
     @concurrent private nonisolated static func digest(_ urls: [URL], known: [FileDigest]) async -> [FileDigest]? {
         var digests: [FileDigest] = []
         for (index, url) in urls.enumerated() {
-            guard let values = try? FileManager.default.attributesOfItem(atPath: url.path),
-                  let size = values[.size] as? Int, let modified = values[.modificationDate] as? Date else { return nil }
+            guard let (size, modified) = sizeAndTime(url) else { return nil }
             if known.indices.contains(index), known[index].size == size, known[index].modified == modified {
                 digests.append(known[index])
                 continue
@@ -437,6 +443,19 @@ public final class PlayerEngine: SyncedPlayer {
             digests.append(FileDigest(size: size, modified: modified, hash: hash))
         }
         return digests
+    }
+
+    /// A missing file does not make another copy, a changed one does.
+    @concurrent private nonisolated static func hasNoOtherFiles(_ urls: [URL], than known: [FileDigest]) async -> Bool {
+        urls.count == known.count && zip(urls, known).allSatisfy { url, digest in
+            sizeAndTime(url).map { $0 == (digest.size, digest.modified) } ?? true
+        }
+    }
+
+    private nonisolated static func sizeAndTime(_ url: URL) -> (Int, Date)? {
+        guard let values = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = values[.size] as? Int, let modified = values[.modificationDate] as? Date else { return nil }
+        return (size, modified)
     }
 
     private nonisolated static func hash(_ url: URL) -> String? {

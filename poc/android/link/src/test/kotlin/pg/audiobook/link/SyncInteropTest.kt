@@ -913,6 +913,40 @@ class SyncInteropTest {
     }
 
     @Test
+    fun answerRefusedWhileTheMacRecognizesFilesIsNotRepeatedByItself() {
+        val question = makeTie()
+        beforeHandling = {
+            if (it.type == "RESOLVED") {
+                tell("files unknown")
+                phone.isDiskFull = true
+            }
+        }
+        sync.answer(question, Side.MAC)
+        await("problem") { sync.view.notice == PhoneSync.Notice.Storage }
+        beforeHandling = {}
+        phone.isDiskFull = false
+        tell("files known")
+        quiet()
+        assertEquals(TrackPosition(0, 10_000), mine.place)
+        assertEquals(TrackPosition(0, 20_000), record().place)
+        sync.answer(sync.view.questions.single(), Side.MAC)
+        assertAgreed(0, 20_000, TrackPosition(1, 600_000))
+    }
+
+    @Test
+    fun acceptedAnswerIsNotAskedAgainWhenTheMacCannotSaveIt() {
+        val question = makeTie()
+        beforeHandling = { if (it.type == "RESOLVED") tell("disk full") }
+        sync.answer(question, Side.PHONE)
+        await("problem") { mac().notice == "storage" }
+        quiet()
+        assertTrue(sync.view.questions.isEmpty())
+        tell("disk ok")
+        phone.seek(0, 30_000)
+        assertAgreed(0, 30_000, TrackPosition(1, 600_000))
+    }
+
+    @Test
     fun damagedStateClosesTheConnection() {
         agree()
         val bad = listOf(

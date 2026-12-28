@@ -383,19 +383,21 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
         val known = digests.orEmpty()
         reader.execute {
             val found = copies.digest(uris, known)
+            val isExpectedCopy = found == null && copies.hasNoOtherFiles(uris, known)
             handler.post {
                 val draft = closed.remove(request)
                 if (request == identification) {
                     identifying = false
                     if (found != null) identified(found)
-                } else if (draft != null) keep(draft, found)
+                } else if (draft != null) {
+                    val expected = library.books[draft.expectedBook]?.hashes?.takeIf { isExpectedCopy }
+                    (found?.map { it.hash } ?: expected)?.let { keep(draft, it) }
+                }
             }
         }
     }
 
-    /** Without all files the expected copy is still the best guess, for example when one of them is missing. */
-    private fun keep(draft: Draft, found: List<FileDigest>?) {
-        val hashes = found?.map { it.hash } ?: library.books[draft.expectedBook]?.hashes ?: return
+    private fun keep(draft: Draft, hashes: List<String>) {
         val book = copyFingerprint(hashes) ?: return
         persist(library.with(book, resolved(draft, book, hashes)), openRecord, exo.trackPosition)
     }
@@ -406,6 +408,8 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
         val known = library.books[book]?.takeIf { it.fits(hashes.size) }
         return when {
             book == draft.expectedBook -> mine
+            // The files were replaced with this copy, and the draft describes the previous one.
+            known != null && draft.expectedBook != null -> known
             known != null -> known.reopened(
                 mine, draft.hasChosenPlace, draft.hasChosenRate, me, System.currentTimeMillis(), draft.durationsMs,
             )

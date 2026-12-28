@@ -23,13 +23,22 @@ class CopyReader(private val context: Context) {
             known.getOrNull(index)?.takeIf { it.size == size && it.modifiedMs == modifiedMs && modifiedMs > 0 }
                 ?: FileDigest(size, modifiedMs, hash(uri).toHexString())
         }
-    } catch (_: IOException) {
-        null
-    } catch (_: SecurityException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null // The document no longer exists.
+    } catch (e: Exception) {
+        if (e.isUnreadable()) null else throw e
     }
+
+    /** A missing file does not make another copy, a changed one does. */
+    fun hasNoOtherFiles(uris: List<String>, known: List<FileDigest>): Boolean =
+        uris.size == known.size && uris.zip(known).all { (uri, digest) ->
+            try {
+                sizeAndTime(Uri.parse(uri)) == digest.size to digest.modifiedMs
+            } catch (e: Exception) {
+                e.isUnreadable() || throw e
+            }
+        }
+
+    /** The last one means that the document no longer exists. */
+    private fun Exception.isUnreadable() = this is IOException || this is SecurityException || this is IllegalArgumentException
 
     private fun sizeAndTime(uri: Uri): Pair<Long, Long> {
         if (uri.scheme == "file") return File(uri.path!!).let { it.length() to it.lastModified() }

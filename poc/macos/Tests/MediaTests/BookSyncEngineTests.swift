@@ -256,3 +256,46 @@ func choicesBeforeRecognitionSurviveOpeningAnotherBook(isFileMissing: Bool) asyn
     #expect(engine.globalMs == 1_000)
     #expect(engine.rate == 1.5)
 }
+
+/// A place must not move to other files, neither the other way round (D-03).
+@MainActor @Test func filesReplacedWithAnotherKnownCopyKeepItsOwnPlace() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let a = try makeBook(in: dir.appending(path: "a"), seconds: [90])
+    let b = try makeBook(in: dir.appending(path: "b"), seconds: [80])
+    let engine = try await opened(dir, b)
+    engine.setRate(1.25)
+    await engine.seek(toGlobal: 1_000)
+    await engine.open(a)
+    try await recognized(engine)
+    engine.setRate(1.5)
+    await engine.seek(toGlobal: 70_000)
+    try FileManager.default.removeItem(at: a[0])
+    try FileManager.default.copyItem(at: b[0], to: a[0])
+
+    let second = PlayerEngine(stateFile: dir.appending(path: "state.json"), muted: true)
+    await second.restore()
+    try await recognized(second)
+    #expect(second.globalMs == 1_000)
+    #expect(second.rate == 1.25)
+}
+
+@MainActor @Test func placeInAChangedFileStaysOutOfTheOldCopyWhenAnotherFileIsMissing() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let files = try makeBook(in: dir)
+    let other = try makeBook(in: dir.appending(path: "other"), seconds: [8])
+    let engine = try await opened(dir, files)
+    await engine.seek(toGlobal: 1_000)
+    let old = try #require(engine.openBook)
+    try FileManager.default.removeItem(at: files[2])
+    try FileManager.default.removeItem(at: files[0])
+    try FileManager.default.copyItem(at: other[0], to: files[0])
+
+    let second = PlayerEngine(stateFile: dir.appending(path: "state.json"), muted: true)
+    await second.restore()
+    await second.seek(toGlobal: 6_000)
+    await second.open(other)
+    try await recognized(second)
+    #expect(second.library.books[old]?.place == TrackPosition(track: 0, offsetMs: 1_000))
+}
