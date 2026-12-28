@@ -1,6 +1,6 @@
 # Kontrakt komunikacji i model zagrożeń
 
-**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)). Pozostałych reguł nie sprawdzono.
+**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)), a stan, konflikty i **Synchronizuj** w [kroku 1.7](RAPORT.md#krok-17--stan-konflikty-i-synchronizuj--wykonany-na-pixelu-9-i-macbooku). K-3 i przenoszenia odtwarzania nie sprawdzono.
 
 ## Przyjęte reguły
 
@@ -13,7 +13,7 @@ Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#
 | K-3 | Zwykłe naciśnięcie odtwarzania, gdy gra drugie urządzenie, pauzuje tamto. Ta sama książka przechodzi przez `TAKE`, inna przez `CLAIM`. Po odmowie `TAKE` lub `PREPARE`, na przykład z powodu innej kopii, urządzenie, które może odtwarzać, wysyła `CLAIM`. Po odmowie `CLAIM` nie rusza i pokazuje przyczynę. Po `RELEASED`, po `NOT_PLAYING` albo bez odpowiedzi w 2 s rusza lokalnie, od własnego miejsca. | Jedna aktywna sesja bez dwóch dźwięków po odmowie, ale brak sieci nie blokuje lokalnego słuchania. Gdy telefon nadal gra i wróci połączenie, Mac zapauzuje zgodnie z D-08. |
 | K-4 | Prędkość książki ma osobną rewizję. Po niezależnych zmianach obowiązuje prędkość z telefonu. | Różnica samej prędkości nie uzasadnia pytania ani konfliktu pozycji. |
 | K-5 | Kod ręczny ma 12 znaków i nie wymaga porównywania kodów na ekranach. | Zob. [parowanie](#parowanie). |
-| K-6 | Po niezależnych zmianach w tym samym cyklu, gdy gra jedno urządzenie, jego bieżące miejsce zostaje, nawet jeśli drugie ma dalszy postęp. Drugie miejsce trafia do historii, a najdalszy postęp to większy z dwóch. | D-08 i README rozstrzygają tylko dwa zatrzymane albo dwa grające urządzenia. |
+| K-6 | Po niezależnych zmianach w tym samym cyklu, gdy gra jedno urządzenie, jego bieżące miejsce zostaje, nawet jeśli drugie ma dalszy postęp. Drugie miejsce trafia do historii, a najdalszy postęp to większy z dwóch. Dotyczy to także przewinięcia na drugim urządzeniu w trakcie słuchania. | D-08 i README rozstrzygają tylko dwa zatrzymane albo dwa grające urządzenia. |
 
 ## Połączenie i tożsamość
 
@@ -57,6 +57,18 @@ Licznik należy do instalacji, a nie do telefonu lub Maca jako takiego. Nowa ins
 
 `STATE` zawiera wydanie, odcisk kopii, cykl, rewizję, skrót SHA-256 i numer ścieżki, czas w pliku, czas globalny (gdy znany), najdalszy postęp, punkt przerwania, czas od pauzy, prędkość z jej rewizją oraz informację, czy urządzenie gra. Odcisk kopii to skrót uporządkowanej listy skrótów wszystkich jej ścieżek. Nie ma go, dopóki brakuje choć jednego skrótu. Nie zawiera nazw plików ani ścieżek dostępu.
 
+**Ustalenia z kroku 1.7:**
+
+- PoC nie ma biblioteki, więc wydanie oznacza odcisk kopii: SHA-256 skrótów plików zapisanych szesnastkowo i rozdzielonych znakiem nowego wiersza. Pole `open` wskazuje książkę otwartą w odtwarzaczu. Po połączeniu urządzenia wymieniają stany wszystkich znanych książek, także zmienionych bez połączenia i już zamkniętych.
+- Pierwszy cykl ma na każdym urządzeniu ten sam identyfikator. Inaczej osobne rozpoczęcie książki na telefonie i Macu zawsze wymagałoby pytania. Kolejne cykle mają losowe identyfikatory.
+- Dopóki urządzenie rozpoznaje pliki otwartej książki, nie wie, czy gra właśnie tę, której dotyczy komunikat. Słucha się wtedy normalnie, ale stany z drugiego urządzenia czekają, wyniku konfliktu telefon nie przyjmuje, a na `SYNC_SET` odpowiedzią jest `CHECKING`. Po rozpoznaniu urządzenie wysyła stany wszystkich książek i rozpatruje te, które czekały. Gdy brakuje pliku, trwa to do jego powrotu albo do otwarcia innej książki.
+- Ponownie otwarta książka wraca do zapisanego miejsca i prędkości, chyba że przed rozpoznaniem użytkownik przewinął ją, słuchał od początku co najmniej minutę albo zmienił prędkość. Otwarcie kolejnej książki nie usuwa tych zmian, ale zamknięcie aplikacji przed rozpoznaniem poprzedniej już tak.
+- Różnica do 100 ms w tym samym pliku nie jest zmianą, bo koniec pliku bywa podawany o ułamek milisekundy wcześniej.
+- Prędkość jest całkowitym procentem, na przykład 125.
+- Różnicę w jednym cyklu od 60 s uznaje się za istotną dla historii. Przegrane miejsce po konflikcie trafia tam zawsze, także początek nowego cyklu. Pomija się tylko nietknięty początek pierwszego.
+- `STATE_ACK` podaje książkę i przyjętą rewizję, a powstaje tylko wtedy, gdy zapis zawiera już wszystko z tego stanu. Na starszy albo niezależny `STATE`, także z niezależną prędkością, urządzenie odpowiada własnym. Mac nie potwierdza, dopóki trwa konflikt.
+- Przywróconą starszą kopię danych rozpoznaje znacznik zapisywany przy każdym uruchomieniu w stanie i w osobnym pliku. Niezgodność nadaje nowy identyfikator instalacji. Kopii przywróconej w trakcie działania aplikacji znacznik nie wykryje.
+
 - Miejsce wyznacza ścieżka i czas w pliku. Odbiorca sam wylicza czas globalny. Różnica powyżej 100 ms trafia do diagnostyki.
 - Najdalszy postęp porównuje się według numeru ścieżki, a potem czasu w pliku. Przy zgodnych kopiach nie wymaga to znanych długości.
 - Wysyłka co 15 s podczas słuchania oraz natychmiast po połączeniu, starcie, pauzie, przewinięciu, zmianie cyklu, rozdziału i prędkości. `STATE_ACK` oznacza trwały zapis u odbiorcy.
@@ -93,7 +105,7 @@ Licznik Maca równy numerowi z propozycji oznacza przyjęcie, także po ponownym
 
 - Do odpowiedzi żadne dane się nie zmieniają, a reguły automatyczne dla tego wydania są wstrzymane. Każde urządzenie może słuchać od swojego miejsca, co nie zamyka pytania. Przeniesienie i **Synchronizuj** porównują najpierw stany obu urządzeń. Otwarte pytanie albo niezależne zmiany, które go wymagają, dają `CONFLICT` w `REFUSED` razem ze stanem odbiorcy. Nowe pytanie otwiera Mac.
 - Odpowiedź wymaga połączenia i wybiera telefon albo Maca. Telefon wysyła ją w `RESOLVE`. Mac przyjmuje pierwszą, a kolejne pomija. Jeśli gra niewybrane urządzenie, pauzuje i zapisuje miejsce.
-- Obowiązuje aktualne miejsce wybranego urządzenia. Mac przekazuje je w `RESOLVED` razem z wyborem, tak jak wynik automatyczny. Gdy telefon nie przyjął wyniku, bo zmienił w tym czasie stan, Mac liczy od nowa dla tego samego wyboru.
+- Obowiązuje aktualne miejsce wybranego urządzenia. Mac przekazuje je w `RESOLVED` razem z wyborem, tak jak wynik automatyczny. Gdy telefon nie przyjął wyniku, bo zmienił w tym czasie stan, Mac liczy od nowa dla tego samego wyboru. Gdy stan się nie zmienił, a wyniku nie udało się zapisać na którymś urządzeniu, odpowiedź przepada i oba pozwalają wybrać ponownie. Gdy telefon już przyjął wynik, a zawiódł tylko zapis na Macu, wybór obowiązuje, a Mac ponawia zapis przy następnym stanie lub działaniu.
 - Pytanie zamyka dopiero przyjęcie wyniku przez telefon. Zerwane połączenie unieważnia niedokończoną odpowiedź. Po powrocie Mac ponownie wysyła `CONFLICT`, jeśli zmiany nadal są niezależne.
 - Gdy zmiany przestaną być niezależne, na przykład po `SYNC_APPLIED`, Mac zamyka pytanie przez `RESOLVED` z nowszym stanem i bez wyboru, tak jak wynik automatyczny, czyli z nowym numerem licznika.
 - Niewybrane miejsce trafia do historii.
@@ -104,7 +116,9 @@ Licznik Maca równy numerowi z propozycji oznacza przyjęcie, także po ponownym
 2. Odbiorca sprawdza kopię i [konflikt](#konflikty). Gdy gra tę samą książkę, odpowiada `ACTIVE` z jednorazową zgodą ważną 60 s. Inna grająca książka nie przeszkadza.
 3. Nadawca prosi o potwierdzenie i wysyła nowe polecenie ze zgodą. Odbiorca wtedy pauzuje i ustawia miejsce bez porównywania rewizji, bo zmieniała się podczas słuchania. Pauza, przewinięcie lub zmiana książki u odbiorcy unieważnia zgodę.
 4. Bez zgody rewizja inna niż podana daje `STALE`, więc opóźnione polecenie nie nadpisze nowszego miejsca. Nadawca odświeża stan i ponawia.
-5. Odbiorca przenosi poprzednie miejsce do historii, łączy liczniki, zwiększa własny i zapisuje. Dopiero wtedy odpowiada `SYNC_APPLIED` z nowym stanem. Nadawca, który nie zmienił swojego, przyjmuje go bez zmian. Najdalszy postęp w cyklu nie maleje. Dźwięk się nie uruchamia. Powtórzone ID zwraca poprzedni wynik.
+5. Odbiorca przenosi poprzednie miejsce do historii, łączy liczniki, zwiększa własny i zapisuje. Dopiero wtedy odpowiada `SYNC_APPLIED` z nowym stanem. Nadawca, który nie zmienił swojego, przyjmuje go bez zmian. Najdalszy postęp w cyklu nie maleje, także po **Cofnij**. Dźwięk się nie uruchamia. Powtórzone ID zwraca poprzedni wynik.
+
+Odbiorca, który nigdy nie otworzył tej kopii, odpowiada `NO_COPY`, a gdy zna inny zestaw z tym samym plikiem, `COPY_DIFFERS`. Zapisuje też odmowy, żeby powtórzone polecenie nie zadziałało później, na przykład po otwarciu brakującej książki. Nieważna zgoda daje `GRANT_VOID` albo `GRANT_EXPIRED` i wymaga nowego naciśnięcia. Po `STALE` nadawca ponawia sam najwyżej dwa razy.
 
 Bez połączenia akcja jest niedostępna i nie trafia do kolejki. Trwały postęp uzgodni się po połączeniu.
 
@@ -156,7 +170,7 @@ Koperta zawiera `v`, `type`, `id`, `re` (ID komunikatu, na który odpowiada) i `
 | Synchronizuj | `SYNC_SET`, `SYNC_APPLIED`, `REFUSED` |
 | Przeniesienie | `TAKE`, `PREPARE`, `WAITING`, `READY`, `START`, `STARTED`, `FAILED`, `CANCEL`, `CANCELLED`, `REFUSED` |
 
-**Przyczyny `REFUSED`**, każda z własnym polskim tekstem: `NO_COPY`, `COPY_DIFFERS`, `FILE_UNAVAILABLE`, `STORAGE`, `NO_OUTPUT`, `AUDIO_BUSY`, `LID_CLOSED`, `NOT_PLAYING`, `ACTIVE`, `STALE`, `CONFLICT`, `BUSY`, `GRANT_EXPIRED`, `GRANT_VOID`, `TAP_EXPIRED`.
+**Przyczyny `REFUSED`**, każda z własnym polskim tekstem: `NO_COPY`, `COPY_DIFFERS`, `FILE_UNAVAILABLE`, `STORAGE`, `NO_OUTPUT`, `AUDIO_BUSY`, `LID_CLOSED`, `NOT_PLAYING`, `ACTIVE`, `STALE`, `CONFLICT`, `BUSY`, `GRANT_EXPIRED`, `GRANT_VOID`, `TAP_EXPIRED`, `CHECKING`.
 
 Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należy do MVP-04 i dostanie osobny opis w etapie 2.
 

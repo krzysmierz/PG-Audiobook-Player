@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
                         controller?.let { PlayerScreen(it) }
                         HorizontalDivider()
                         MacSection(mac)
+                        SyncSection(mac)
                     }
                 }
             }

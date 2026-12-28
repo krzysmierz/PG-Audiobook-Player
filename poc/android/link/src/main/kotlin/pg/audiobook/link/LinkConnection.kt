@@ -15,7 +15,10 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.utf8Size
+import pg.audiobook.domain.BookState
 import pg.audiobook.domain.PROTOCOL_VERSION
+import pg.audiobook.domain.Revision
+import pg.audiobook.domain.Side
 import java.io.IOException
 import java.net.Socket
 import java.security.Principal
@@ -24,6 +27,7 @@ import java.security.cert.X509Certificate
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.X509ExtendedKeyManager
@@ -48,11 +52,31 @@ enum class LinkFailure {
 
 class LinkException(val failure: LinkFailure, cause: Throwable? = null) : IOException(failure.name, cause)
 
+/** Fields of all messages. Those missing from a message stay out of its JSON. */
+@Serializable
+internal data class LinkBody(
+    val name: String? = null,
+    val address: String? = null,
+    val hardwareAddress: String? = null,
+    val proof: String? = null,
+    val reason: String? = null,
+    val state: BookState? = null,
+    /** In `CONFLICT`, beside the Mac's own [state]. */
+    val phoneState: BookState? = null,
+    /** The receiver's revision that the sender based its message on. */
+    val basis: Revision? = null,
+    val grant: String? = null,
+    val conflict: String? = null,
+    /** In `STATE_ACK`, beside the acknowledged revision in [basis]. */
+    val book: String? = null,
+    val choice: Side? = null,
+)
+
 /** The defaults are only for sending. A received message without these fields is damaged. */
 @Serializable
 internal data class LinkMessage(
     val type: String,
-    @Required val body: Map<String, String> = emptyMap(),
+    @Required val body: LinkBody = LinkBody(),
     val re: String? = null,
     @Required val v: Int = PROTOCOL_VERSION,
     @Required val id: String = UUID.randomUUID().toString(),
@@ -62,7 +86,10 @@ private val json = Json { ignoreUnknownKeys = true }
 
 /** One TLS 1.3 connection. Blocking, so call it outside the main thread. */
 class LinkConnection private constructor(private val phone: PhoneIdentity, private val trusts: (ByteArray) -> Boolean) {
-    private val incoming = LinkedBlockingQueue<Result<LinkMessage>>()
+    private class Incoming(val message: Result<LinkMessage>, val bytes: Long = 0)
+
+    private val incoming = LinkedBlockingQueue<Incoming>()
+    private val waitingBytes = AtomicLong()
     private lateinit var socket: WebSocket
 
     /** The Mac's key from this connection, as SubjectPublicKeyInfo in DER. */
@@ -76,13 +103,18 @@ class LinkConnection private constructor(private val phone: PhoneIdentity, priva
     /** Waits without a limit when [timeoutMs] is `null`. */
     internal fun receive(timeoutMs: Long?): LinkMessage {
         val next = if (timeoutMs == null) incoming.take() else incoming.poll(timeoutMs, TimeUnit.MILLISECONDS)
-        return (next ?: throw LinkException(LinkFailure.UNREACHABLE)).onFailure { incoming.add(Result.failure(it)) }.getOrThrow()
+        waitingBytes.addAndGet(-(next?.bytes ?: 0))
+        return (next?.message ?: throw LinkException(LinkFailure.UNREACHABLE)).onFailure(::end).getOrThrow()
     }
 
     /** Sends the messages already queued first. */
     fun close() {
         socket.close(1000, null)
-        incoming.add(Result.failure(LinkException(LinkFailure.UNREACHABLE)))
+        end(LinkException(LinkFailure.UNREACHABLE))
+    }
+
+    private fun end(error: Throwable) {
+        incoming.add(Incoming(Result.failure(error)))
     }
 
     private fun open(address: String, port: Int): LinkConnection {
@@ -102,9 +134,10 @@ class LinkConnection private constructor(private val phone: PhoneIdentity, priva
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    if (text.utf8Size() > MAX_BYTES || incoming.size >= MAX_WAITING) return webSocket.cancel()
+                    val bytes = text.utf8Size()
+                    if (bytes > MAX_BYTES || waitingBytes.addAndGet(bytes) > MAX_WAITING_BYTES) return webSocket.cancel()
                     try {
-                        incoming.add(Result.success(json.decodeFromString<LinkMessage>(text)))
+                        incoming.add(Incoming(Result.success(json.decodeFromString<LinkMessage>(text)), bytes))
                     } catch (_: SerializationException) {
                         webSocket.cancel()
                     }
@@ -121,7 +154,7 @@ class LinkConnection private constructor(private val phone: PhoneIdentity, priva
 
                 private fun fail(error: LinkException) {
                     opened.add(Result.failure(error))
-                    incoming.add(Result.failure(error))
+                    end(error)
                 }
             },
         )
@@ -167,7 +200,9 @@ class LinkConnection private constructor(private val phone: PhoneIdentity, priva
     companion object {
         private const val ALIAS = "phone"
         private const val MAX_BYTES = 1L shl 20
-        private const val MAX_WAITING = 64
+
+        /** After connecting, the Mac sends one short message per known book. */
+        private const val MAX_WAITING_BYTES = 8L * MAX_BYTES
         private val base = OkHttpClient.Builder()
             .connectionSpecs(listOf(ConnectionSpec.Builder(ConnectionSpec.RESTRICTED_TLS).tlsVersions(TlsVersion.TLS_1_3).build()))
             .protocols(listOf(Protocol.HTTP_1_1))

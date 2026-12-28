@@ -1,4 +1,6 @@
-public struct TrackPosition: Equatable, Sendable {
+public struct TrackPosition: Codable, Hashable, Comparable, Sendable {
+    public static let start = TrackPosition(track: 0, offsetMs: 0)
+
     public let track: Int
     public let offsetMs: Int64
 
@@ -6,6 +8,8 @@ public struct TrackPosition: Equatable, Sendable {
         self.track = track
         self.offsetMs = offsetMs
     }
+
+    public static func < (a: Self, b: Self) -> Bool { (a.track, a.offsetMs) < (b.track, b.offsetMs) }
 }
 
 /// Nil when a preceding duration is unknown or the position lies outside the track list.

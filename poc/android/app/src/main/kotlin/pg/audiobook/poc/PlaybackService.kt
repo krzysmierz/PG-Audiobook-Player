@@ -16,6 +16,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(UnstableApi::class)
 fun mediaSourceFactory(context: Context) = DefaultMediaSourceFactory(context, BookExtractorsFactory(context))
@@ -45,7 +47,8 @@ class PlaybackService : MediaSessionService() {
             .setSeekBackIncrementMs(15_000)
             .setSeekForwardIncrementMs(15_000)
             .build()
-        player = BookPlayer(exo, StateStore(filesDir.resolve("state.json")))
+        player = BookPlayer(exo, StateStore(filesDir.resolve("state.json")), CopyReader(this))
+        running.value = player
         session = MediaSession.Builder(this, player)
             .setSessionActivity(
                 PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
@@ -59,10 +62,18 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        running.value = null
         player.save()
         session.release()
         player.release()
         super.onDestroy()
+    }
+
+    companion object {
+        private val running = MutableStateFlow<BookPlayer?>(null)
+
+        /** For synchronization in the same process. The UI controls playback through the media session. */
+        val player: StateFlow<BookPlayer?> = running
     }
 
     /** MediaController drops playable URIs, so they travel in the request metadata. */

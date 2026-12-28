@@ -2,8 +2,11 @@ package pg.audiobook.poc
 
 import android.app.Application
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.AtomicFile
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +24,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import pg.audiobook.domain.PairingCode
 import pg.audiobook.domain.PairingLink
+import pg.audiobook.domain.Side
 import pg.audiobook.link.LinkConnection
 import pg.audiobook.link.LinkException
 import pg.audiobook.link.LinkFailure
@@ -28,6 +32,7 @@ import pg.audiobook.link.MacAddress
 import pg.audiobook.link.MacLink
 import pg.audiobook.link.PairedMac
 import pg.audiobook.link.PhoneIdentity
+import pg.audiobook.link.PhoneSync
 import pg.audiobook.link.findMacs
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -42,7 +47,7 @@ enum class MacProblem {
 /** [forgotten] means that the Mac refused this phone's key, so only pairing again helps. */
 data class MacState(
     val mac: PairedMac? = null, val busy: Boolean = false, val connected: Boolean = false, val problem: MacProblem? = null,
-    val forgotten: Boolean = false,
+    val forgotten: Boolean = false, val sync: PhoneSync.View = PhoneSync.View(),
 )
 
 /** Keeps the link only while the app is open. Playback does not depend on it. */
@@ -57,8 +62,21 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
 
     /** A cancelled connection may still save the pair while it ends, so everything that changes the pair waits for it. */
     private val turn = Mutex()
+    private val main = Handler(Looper.getMainLooper())
+    private var sync: PhoneSync? = null
 
     init {
+        viewModelScope.launch {
+            PlaybackService.player.collect { player ->
+                sync?.disconnected()
+                sync = player?.let(::syncFor)
+                // The Mac sends its states and questions once per connection.
+                if (player != null && current.value.connected) {
+                    disconnect()
+                    connect()
+                }
+            }
+        }
         current.value = try {
             MacState(mac = if (file.baseFile.exists()) Json.decodeFromString<PairedMac>(file.readFully().decodeToString()) else null)
         } catch (_: IOException) {
@@ -67,6 +85,20 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
             MacState(problem = MacProblem.STORAGE)
         }
     }
+
+    private fun syncFor(player: BookPlayer) = PhoneSync(
+        player, SystemClock::elapsedRealtime, System::currentTimeMillis,
+        after = { delayMs, action -> main.postDelayed(action, delayMs) },
+        log = { Log.i("PhoneSync", it) },
+    ) { view -> current.update { it.copy(sync = view) } }
+
+    fun synchronize() = sync?.sync()
+
+    fun confirmSync() = sync?.confirm()
+
+    fun cancelSync() = sync?.cancel()
+
+    fun answer(question: PhoneSync.Question, choice: Side) = sync?.answer(question, choice)
 
     fun report(problem: MacProblem) {
         current.update { it.copy(problem = problem) }
@@ -147,7 +179,8 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
                 save(mac)
             }
             current.update { it.copy(busy = false, connected = true) }
-            val unpaired = runInterruptible(Dispatchers.IO) { link!!.awaitUnpair(connection!!) }
+            sync?.connected(connection!!)
+            val unpaired = runInterruptible(Dispatchers.IO) { link!!.serve(connection!!, { main.post(it) }) { sync } }
             if (unpaired) {
                 forget()
                 current.value = MacState()
@@ -163,6 +196,7 @@ class MacViewModel(application: Application) : AndroidViewModel(application) {
         } finally {
             connection?.close()
             connection = null
+            sync?.disconnected()
             current.update { it.copy(busy = false, connected = false, problem = problem) }
         }
     }

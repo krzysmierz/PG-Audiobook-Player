@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Domain
 import Foundation
 
@@ -9,18 +10,46 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var rate: Float
     public var interruptionMs: Int64?
     public var pausedAt: Date
+    /// Missing in files written before synchronization existed.
+    public var library: Library?
+    public var openBook: String?
+    public var record: BookRecord?
+    public var digests: [FileDigest]?
+    public var stamp: String?
+    public var hasChosenPlace: Bool?
+    public var hasChosenRate: Bool?
+}
+
+/// Lets a restart skip hashing files that have not changed.
+public struct FileDigest: Codable, Equatable, Sendable {
+    let size: Int
+    let modified: Date
+    let hash: String
 }
 
 private struct InvalidState: Error {}
 
+/// What happened to a book before its files were recognized.
+private struct Draft {
+    let record: BookRecord
+    /// The copy that the record belongs to, unless its files have changed since.
+    let expectedBook: String?
+    let hasChosenPlace, hasChosenRate: Bool
+    let durationsMs: [Int64?]
+}
+
 @MainActor @Observable
-public final class PlayerEngine {
+public final class PlayerEngine: SyncedPlayer {
     public private(set) var files: [URL] = []
     public private(set) var durationsMs: [Int64?] = []
     public private(set) var position = TrackPosition(track: 0, offsetMs: 0)
     public private(set) var isPlaying = false
     public private(set) var isLoading = false
     public private(set) var rate: Float = 1
+    public private(set) var library = Library()
+    public private(set) var openBook: String?
+    public private(set) var openRecord: BookRecord?
+    @ObservationIgnored public var onChange: ((PlayerChange) -> Void)?
     private var stateError: String?
     private var playbackError: String?
 
@@ -31,12 +60,29 @@ public final class PlayerEngine {
     @ObservationIgnored private var pausedAt = Date.now
     @ObservationIgnored private var lastSave = Date.distantPast
     @ObservationIgnored private var stateUnreadable = false
+    @ObservationIgnored private var wasUnreadable = false
+    private static let unreadableMessage = "Nie udało się odczytać zapisanej pozycji. Oryginalny plik zostanie zachowany."
     @ObservationIgnored private var loadRequest = 0
     @ObservationIgnored private var loadedBook = 0
     @ObservationIgnored private var playRequest = 0
     @ObservationIgnored private var pendingSeeks = 0
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var itemObserver: NSKeyValueObservation?
+    @ObservationIgnored private var furthest = TrackPosition.start
+    /// Where the current stretch of listening began.
+    @ObservationIgnored private var anchor = TrackPosition.start
+    /// Whether the user picked a place in this book since opening it. Pressing play alone picks nothing.
+    @ObservationIgnored private var hasChosenPlace = false
+    @ObservationIgnored private var hasChosenRate = false
+    @ObservationIgnored private var digests: [FileDigest]?
+    /// The copy that the saved record belongs to, until its files are checked again.
+    @ObservationIgnored private var expectedBook: String?
+    @ObservationIgnored private var identification: Task<Void, Never>?
+    /// Books closed before they were recognized. Their identification goes on, and the next one waits for it.
+    @ObservationIgnored private var closed: [Int: Draft] = [:]
+    @ObservationIgnored private var closedIdentification: Task<Void, Never>?
+    /// Written to the state and beside it on the first save. A restored older state no longer matches the second file.
+    @ObservationIgnored private var stamp: String?
 
     public init(stateFile: URL, muted: Bool = false) {
         self.stateFile = stateFile
@@ -56,6 +102,8 @@ public final class PlayerEngine {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
     }
 
+    public var isRecognizing: Bool { !files.isEmpty && openBook == nil }
+
     public var globalMs: Int64? { Domain.globalPosition(durationsMs: durationsMs, at: position) }
 
     public var error: String? {
@@ -66,30 +114,40 @@ public final class PlayerEngine {
 
     public func open(_ urls: [URL]) async {
         guard let durations = await measure(urls) else { return }
+        if isPlaying { pause() } else { save() }
         show(
             SavedState(files: urls, track: 0, offsetMs: 0, rate: rate, interruptionMs: nil, pausedAt: .now),
             durationsMs: durations)
         save()
+        onChange?(.opened)
+        identify()
         await move(to: position)
     }
 
     /// Does nothing once any book has been requested, so a slow restore never replaces the user's choice.
     public func restore() async {
         guard loadRequest == 0, FileManager.default.fileExists(atPath: stateFile.path) else { return }
-        let state: SavedState
+        var state: SavedState
         do {
             state = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: stateFile))
-            guard state.files.indices.contains(state.track), state.offsetMs >= 0, state.rate > 0 else {
+            guard state.files.indices.contains(state.track) || state.files.isEmpty, state.offsetMs >= 0, state.rate > 0 else {
                 throw InvalidState()
             }
         } catch {
             stateUnreadable = true
-            stateError = "Nie udało się odczytać zapisanej pozycji. Oryginalny plik zostanie zachowany."
+            wasUnreadable = true
+            stateError = Self.unreadableMessage
             return
         }
-        guard let durations = await measure(state.files) else { return }
+        if let saved = state.library { library = saved }
+        if state.library != nil, state.stamp != (try? String(contentsOf: stampFile, encoding: .utf8)) {
+            library.becomeNewInstallation()
+            state.record?.forgetSpentCounters()
+        }
+        guard !state.files.isEmpty, let durations = await measure(state.files) else { return }
         show(state, durationsMs: durations)
         limitPositionToFile()
+        identify()
         await move(to: position)
     }
 
@@ -104,6 +162,7 @@ public final class PlayerEngine {
         use(recovered)
         // Only the last file decides, so an unknown duration elsewhere does not block starting over.
         if position.track == files.count - 1, let end = durationsMs[position.track], position.offsetMs >= end {
+            _ = edit { $0.startCycle(UUID().uuidString, by: $1, nowMs: milliseconds(.now)) }
             await seek(toGlobal: 0)
         } else {
             let pauseMs = Int64(max(0, Date.now.timeIntervalSince(pausedAt)) * 1000)
@@ -114,6 +173,7 @@ public final class PlayerEngine {
                 if resumed.positionMs != globalMs,
                     let target = trackPosition(durationsMs: durationsMs, globalMs: resumed.positionMs)
                 {
+                    anchor = target
                     await move(to: target)
                 }
             }
@@ -124,6 +184,10 @@ public final class PlayerEngine {
         player.rate = rate
         isPlaying = true
         update()
+        guard isPlaying else { return }
+        save()
+        onChange?(.started)
+        if openBook == nil { identify() }
     }
 
     public func pause() {
@@ -146,9 +210,12 @@ public final class PlayerEngine {
         interruptionMs = nil
         pausedAt = .now
         playbackError = nil
+        anchor = destination
+        hasChosenPlace = true
         await move(to: destination)
         guard book == loadedBook else { return }
         save()
+        onChange?(.moved)
         if isPlaying {
             player.rate = rate
             update()
@@ -157,24 +224,248 @@ public final class PlayerEngine {
 
     public func setRate(_ value: Float) {
         rate = value
+        hasChosenRate = true
         if isPlaying { player.rate = value }
         save()
+        onChange?(.rate)
     }
 
-    public func save() {
-        guard !files.isEmpty else { return }
+    /// **Cofnij** returns to the place replaced last by the other device or by starting over.
+    public func undo() {
+        guard capture(), edit({ $0.undo(by: $1, nowMs: milliseconds(.now)) }) else { return }
+        onChange?(.moved)
+    }
+
+    public func save() { _ = capture() }
+
+    public func capture() -> Bool {
+        guard !files.isEmpty, var record = openRecord else { return true }
         lastSave = .now
-        let state = SavedState(
-            files: files, track: position.track, offsetMs: position.offsetMs, rate: rate,
-            interruptionMs: interruptionMs, pausedAt: isPlaying ? .now : pausedAt)
+        record.move(
+            to: position, furthest: furthest, interruption: interruptionPlace,
+            pausedAtMs: milliseconds(isPlaying ? .now : pausedAt), by: library.installation)
+        record.setRate(ratePercent, by: library.installation)
+        return persist(library, record)
+    }
+
+    public func commit(_ change: (inout Library) -> Void) -> Bool {
+        var next = library
+        change(&next)
+        return apply(next, openBook.flatMap { next.books[$0] } ?? openRecord)
+    }
+
+    private func edit(_ change: (inout BookRecord, String) -> Void) -> Bool {
+        guard var record = openRecord else { return false }
+        change(&record, library.installation)
+        return apply(library, record)
+    }
+
+    /// Saves first, so the player never stands in a place that the disk refused.
+    private func apply(_ next: Library, _ record: BookRecord?) -> Bool {
+        guard let record, let old = openRecord, record != old else { return persist(next, record) }
+        let before = (position, furthest, anchor, interruptionMs, pausedAt, rate)
+        let moves = record.place != old.place || record.cycle != old.cycle
+        rate = Float(record.ratePercent) / 100
+        furthest = record.cycle == old.cycle ? max(furthest, record.furthest) : record.furthest
+        if moves {
+            position = record.place
+            anchor = position
+            interruptionMs = record.interruption.flatMap { globalPosition(durationsMs: durationsMs, at: $0) }
+            pausedAt = Date(timeIntervalSince1970: Double(record.pausedAtMs) / 1000)
+            limitPositionToFile()
+        }
+        guard persist(next, record) else {
+            (position, furthest, anchor, interruptionMs, pausedAt, rate) = before
+            return false
+        }
+        if moves {
+            let (book, target) = (loadedBook, position)
+            // Raised at once, because the time observer would otherwise put the old position back before the task runs.
+            pendingSeeks += 1
+            Task {
+                defer { pendingSeeks -= 1 }
+                guard book == loadedBook, target == position else { return }
+                await move(to: target)
+                if isPlaying { player.rate = rate }
+            }
+        } else if isPlaying {
+            player.rate = rate
+        }
+        return true
+    }
+
+    private var ratePercent: Int { Int((rate * 100).rounded()) }
+
+    private var interruptionPlace: TrackPosition? {
+        interruptionMs.flatMap { trackPosition(durationsMs: durationsMs, globalMs: $0) }
+    }
+
+    private var stampFile: URL { stateFile.appendingPathExtension("stamp") }
+
+    private func persist(_ library: Library, _ record: BookRecord?) -> Bool {
+        var library = library
+        if let openBook { library.books[openBook] = record }
         do {
             try FileManager.default.createDirectory(
                 at: stateFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             try setAsideUnreadableState()
+            let state = SavedState(
+                files: files, track: position.track, offsetMs: position.offsetMs, rate: rate,
+                interruptionMs: interruptionMs, pausedAt: isPlaying ? .now : pausedAt, library: library,
+                openBook: openBook ?? expectedBook, record: record, digests: digests, stamp: try currentStamp(),
+                hasChosenPlace: hasChosenPlace, hasChosenRate: hasChosenRate)
             try JSONEncoder().encode(state).write(to: stateFile, options: .atomic)
-            stateError = nil
+            // Synchronization can save before the user opens anything, so the warning would vanish unseen.
+            stateError = wasUnreadable && files.isEmpty ? Self.unreadableMessage : nil
         } catch {
             stateError = "Pozycja nie została zapisana: \(error.localizedDescription)"
+            return false
+        }
+        self.library = library
+        openRecord = record
+        return true
+    }
+
+    private func currentStamp() throws -> String {
+        if let stamp { return stamp }
+        let new = UUID().uuidString
+        try new.write(to: stampFile, atomically: true, encoding: .utf8)
+        var file = stampFile
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try file.setResourceValues(values)
+        stamp = new
+        return new
+    }
+
+    // MARK: Recognizing the copy
+
+    private func identify() {
+        guard identification == nil else { return }
+        let (urls, known, book, previous) = (files, digests ?? [], loadedBook, closedIdentification)
+        identification = Task(priority: .utility) {
+            await previous?.value
+            let found = await Self.digest(urls, known: known)
+            if book == loadedBook {
+                identification = nil
+                if let found { identified(found) }
+            } else if let draft = closed.removeValue(forKey: book) {
+                if let found {
+                    keep(draft, found.map(\.hash))
+                } else if let expected = draft.expectedBook, let hashes = library.books[expected]?.hashes,
+                    await Self.hasNoOtherFiles(urls, than: known)
+                {
+                    keep(draft, hashes)
+                }
+            }
+        }
+    }
+
+    private var draft: Draft? {
+        openRecord.map {
+            Draft(
+                record: $0, expectedBook: expectedBook, hasChosenPlace: hasChosenPlace, hasChosenRate: hasChosenRate,
+                durationsMs: durationsMs)
+        }
+    }
+
+    /// Another book is about to open. What the user did to an unrecognized one is saved once its files are known.
+    private func close() {
+        if openBook == nil, let draft, draft.expectedBook != nil || draft.hasChosenPlace || draft.hasChosenRate
+            || draft.record.place != .start
+        {
+            identify()
+            closed[loadedBook] = draft
+            closedIdentification = identification
+        } else {
+            identification?.cancel()
+        }
+        identification = nil
+    }
+
+    private func keep(_ draft: Draft, _ hashes: [String]) {
+        guard let book = copyFingerprint(hashes) else { return }
+        var next = library
+        next.books[book] = resolved(draft, book, hashes)
+        _ = persist(next, openRecord)
+    }
+
+    private func resolved(_ draft: Draft, _ book: String, _ hashes: [String]) -> BookRecord {
+        let me = library.installation
+        var record = draft.record
+        if book == draft.expectedBook {
+            // Nothing else changes the library during recognition, except that unpairing closes the question.
+            record.proposal = library.books[book]?.proposal
+            record.question = library.books[book]?.question
+        } else if var known = library.books[book], known.fits(tracks: hashes.count) {
+            // Otherwise the files were replaced with this copy, and the draft describes the previous one.
+            if draft.expectedBook == nil {
+                known.reopen(
+                    record, hasChosenPlace: draft.hasChosenPlace, hasChosenRate: draft.hasChosenRate, by: me,
+                    nowMs: milliseconds(.now), durationsMs: draft.durationsMs)
+            }
+            record = known
+        } else if draft.expectedBook != nil || record.revision == Revision() {
+            // Replaced files are another copy, so the revisions of the previous one say nothing about it.
+            record = BookRecord(
+                place: record.place, furthest: record.furthest, interruption: record.interruption,
+                pausedAtMs: record.pausedAtMs)
+            record.setRate(draft.record.ratePercent, by: me)
+            if record.place != .start { record.touch(by: me) }
+        }
+        record.hashes = hashes
+        return record
+    }
+
+    private func identified(_ found: [FileDigest]) {
+        let hashes = found.map(\.hash)
+        guard let book = copyFingerprint(hashes), capture(), let draft else { return }
+        let record = resolved(draft, book, hashes)
+        let before = (digests, openBook, expectedBook, furthest)
+        // The progress counted so far can belong to another copy, and the record already holds what is valid.
+        (digests, openBook, expectedBook, furthest) = (found, book, book, record.furthest)
+        guard apply(library, record) else {
+            (digests, openBook, expectedBook, furthest) = before
+            return
+        }
+        onChange?(.recognized)
+    }
+
+    /// Nil when any file cannot be read.
+    @concurrent private nonisolated static func digest(_ urls: [URL], known: [FileDigest]) async -> [FileDigest]? {
+        var digests: [FileDigest] = []
+        for (index, url) in urls.enumerated() {
+            guard let digest = digest(url, known: known.indices.contains(index) ? known[index] : nil) else { return nil }
+            digests.append(digest)
+        }
+        return digests
+    }
+
+    private nonisolated static func digest(_ url: URL, known: FileDigest?) -> FileDigest? {
+        guard let values = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = values[.size] as? Int, let modified = values[.modificationDate] as? Date else { return nil }
+        if let known, known.size == size, known.modified == modified { return known }
+        return hash(url).map { FileDigest(size: size, modified: modified, hash: $0) }
+    }
+
+    /// A missing file does not make another copy, a changed one does.
+    @concurrent private nonisolated static func hasNoOtherFiles(_ urls: [URL], than known: [FileDigest]) async -> Bool {
+        urls.count == known.count && zip(urls, known).allSatisfy { url, digest in
+            Self.digest(url, known: digest).map { $0.hash == digest.hash } ?? true
+        }
+    }
+
+    private nonisolated static func hash(_ url: URL) -> String? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        var hash = SHA256()
+        while true {
+            guard !Task.isCancelled, let count = autoreleasepool(invoking: { () -> Int? in
+                guard let part = try? file.read(upToCount: 1 << 20) ?? Data() else { return nil }
+                hash.update(data: part)
+                return part.count
+            }) else { return nil }
+            if count == 0 { return hash.finalize().map { String(format: "%02x", $0) }.joined() }
         }
     }
 
@@ -246,6 +537,7 @@ public final class PlayerEngine {
     @concurrent private nonisolated static func measureMp3(_ url: URL) async -> Int64? { mp3DurationMs(url) }
 
     private func show(_ state: SavedState, durationsMs: [Int64?]) {
+        close()
         loadedBook += 1
         player.pause()
         player.removeAllItems()
@@ -258,6 +550,17 @@ public final class PlayerEngine {
         rate = state.rate
         interruptionMs = state.interruptionMs
         pausedAt = state.pausedAt
+        openBook = nil
+        expectedBook = state.openBook
+        digests = state.digests
+        // Without a record the whole way to the saved position counts as listened, because nothing says otherwise.
+        var record = state.record ?? BookRecord(place: position, pausedAtMs: milliseconds(pausedAt))
+        record.setRate(ratePercent, by: library.installation)
+        openRecord = record
+        furthest = record.furthest
+        hasChosenPlace = state.hasChosenPlace ?? false
+        hasChosenRate = state.hasChosenRate ?? false
+        anchor = position
     }
 
     private func move(to destination: TrackPosition) async {
@@ -305,7 +608,10 @@ public final class PlayerEngine {
     private func tick() {
         update()
         // At most 5 s of the book may be lost in a crash, so faster playback saves more often.
-        if isPlaying, Date.now.timeIntervalSince(lastSave) >= 5 / Double(max(rate, 1)) { save() }
+        if isPlaying, Date.now.timeIntervalSince(lastSave) >= 5 / Double(max(rate, 1)) {
+            save()
+            onChange?(.progress)
+        }
     }
 
     /// Follows the queue: reads the position, stops at an unreadable file or at the end of the book.
@@ -325,11 +631,17 @@ public final class PlayerEngine {
             let seconds = current.currentTime().seconds
             guard seconds.isFinite else { return }
             position = TrackPosition(track: reached, offsetMs: Int64((max(0, seconds) * 1000).rounded()))
+            countProgress()
         } else {
             let last = files.count - 1
             position = TrackPosition(track: last, offsetMs: (durationsMs[last] ?? nil) ?? position.offsetMs)
+            countProgress()
             stop()
         }
+    }
+
+    private func countProgress() {
+        furthest = furthestProgress(furthest, anchor: anchor, position: position, durationsMs: durationsMs)
     }
 
     /// A file that could not be read when the book was opened may be back by now.
@@ -344,7 +656,10 @@ public final class PlayerEngine {
         isPlaying = false
         pausedAt = .now
         save()
+        onChange?(.paused)
     }
+
+    private func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
 
     private func milliseconds(_ time: CMTime) -> Int64? {
         time.isNumeric ? Int64((time.seconds * 1000).rounded()) : nil

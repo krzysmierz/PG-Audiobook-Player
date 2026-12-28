@@ -16,10 +16,14 @@ struct PocPlayerApp: App {
                 PlayerView(engine: engine)
                 Divider()
                 PhoneView(link: phone).padding(24)
+                if let sync = phone.sync { SyncView(sync: sync, engine: engine).padding([.horizontal, .bottom], 24) }
             }
                 .fixedSize()
-                .task { await engine.restore() }
-                .onAppear { phone.start() }
+                .task {
+                    // Synchronization must not start with an empty library while the saved one is being read.
+                    await engine.restore()
+                    phone.start(player: engine)
+                }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     if engine.isPlaying { engine.pause() } else { engine.save() }
                 }

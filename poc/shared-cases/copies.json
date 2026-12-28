@@ -1,0 +1,7 @@
+[
+  {"name": "trzy pliki", "hashes": ["8dea258d24183e3ec52e683f663c9a4bb115ee844a05248ccbcdf10266fc9abd", "febdd2e2954be5cae4e67701ad92b1ea4b091cfe9bb3fb264248e21ed19c84f2", "ec084e12766e2a734e05ec5aa4317830c722120d2ba2fa3ff7c315203999483f"], "expected": "433bd3110c213a9f6803f005325ed7aae0ab4bdeeee262723f5c306a6640f447"},
+  {"name": "inna kolejność", "hashes": ["febdd2e2954be5cae4e67701ad92b1ea4b091cfe9bb3fb264248e21ed19c84f2", "8dea258d24183e3ec52e683f663c9a4bb115ee844a05248ccbcdf10266fc9abd", "ec084e12766e2a734e05ec5aa4317830c722120d2ba2fa3ff7c315203999483f"], "expected": "895689bc9307096b2a0d77f47879785214ecf9b578b77e7da1be70570df6e2f1"},
+  {"name": "bez ostatniego pliku", "hashes": ["8dea258d24183e3ec52e683f663c9a4bb115ee844a05248ccbcdf10266fc9abd", "febdd2e2954be5cae4e67701ad92b1ea4b091cfe9bb3fb264248e21ed19c84f2"], "expected": "b1b709c2b084d06f601e73b301bf68fa2a689ecf1902acd7e038b00706ec90ae"},
+  {"name": "brakuje jednego skrótu", "hashes": ["8dea258d24183e3ec52e683f663c9a4bb115ee844a05248ccbcdf10266fc9abd", null, "ec084e12766e2a734e05ec5aa4317830c722120d2ba2fa3ff7c315203999483f"], "expected": null},
+  {"name": "pusta lista", "hashes": [], "expected": null}
+]
