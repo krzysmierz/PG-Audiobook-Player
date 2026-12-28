@@ -7,10 +7,16 @@ import SwiftUI
 @MainActor @Observable final class PhoneLink {
     private(set) var server: LinkServer?
     private(set) var error: String?
+    private(set) var sync: MacSync?
 
     private let folder = URL.applicationSupportDirectory.appending(path: "PG Audiobook PoC")
     private var keyFile: URL { folder.appending(path: "link-key.json") }
     private var phoneFile: URL { folder.appending(path: "phone.json") }
+
+    func start(player: any SyncedPlayer) {
+        if sync == nil { sync = MacSync(player: player) }
+        start()
+    }
 
     func start() {
         guard server == nil else { return }
@@ -18,6 +24,7 @@ import SwiftUI
         do {
             let server = try LinkServer(
                 identity: .stored(in: keyFile), file: phoneFile, name: Host.current().localizedName ?? "Mac")
+            server.sync = sync
             try server.start(port: 47820)
             self.server = server
         } catch {

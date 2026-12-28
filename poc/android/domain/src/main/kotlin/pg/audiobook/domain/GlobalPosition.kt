@@ -1,6 +1,15 @@
 package pg.audiobook.domain
 
-data class TrackPosition(val track: Int, val offsetMs: Long)
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class TrackPosition(val track: Int, val offsetMs: Long) : Comparable<TrackPosition> {
+    override fun compareTo(other: TrackPosition) = compareValuesBy(this, other, { it.track }, { it.offsetMs })
+
+    companion object {
+        val START = TrackPosition(0, 0)
+    }
+}
 
 /** Null when a preceding duration is unknown or the position lies outside the track list. */
 fun globalPosition(durationsMs: List<Long?>, position: TrackPosition): Long? {

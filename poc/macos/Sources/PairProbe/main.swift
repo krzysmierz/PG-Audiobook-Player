@@ -1,4 +1,5 @@
-// POC-03 test tool. Runs the Mac side of pairing with a temporary key, for the Kotlin tests and for a phone.
+// Test tool for POC-03 and POC-04. Runs the Mac side of the link with a temporary key and a simulated player, for the
+// Kotlin tests and for a phone.
 //
 //   PairProbe <port> <file> [lan]   "lan" refuses this Mac's loopback, as the app does. Commands, one per line:
 //     offer          new code, prints CODE and LINK
@@ -6,6 +7,13 @@
 //     unpair         the same as "Odłącz urządzenie"
 //     restart        new server with the same key and saved phone
 //     state          prints STATE <paired|none> <connected|offline>
+//   Synchronization, where a file hash is any text:
+//     open <h1,h2>   opens a book with these files, 1 h each
+//     seek <track> <ms>, listen <ms>, play, pause, rate <percent>, cycle, undo
+//     disk <ok|full>
+//     sync, confirm, cancel, answer <mac|phone>
+//     new            a new installation with the same data, as after restoring a copy
+//     show           prints the record and the visible state as JSON
 import Domain
 import Foundation
 import Link
@@ -16,9 +24,12 @@ let file = CommandLine.arguments.dropFirst(2).first.map { URL(filePath: $0) }
     ?? URL.temporaryDirectory.appending(path: "PairProbe-\(UUID().uuidString).json")
 let identity = try MacIdentity.temporary()
 var shift = Duration.zero
+let player = SimulatedPlayer()
+let sync = MacSync(player: player) { .now + shift }
 
 @MainActor func makeServer() async throws -> LinkServer {
     let server = try LinkServer(identity: identity, file: file, name: "PairProbe", allowsLoopback: !CommandLine.arguments.contains("lan")) { .now + shift }
+    server.sync = sync
     try server.start(port: port)
     while !server.isListening, server.listenError == nil { try await Task.sleep(for: .milliseconds(10)) }
     if let error = server.listenError { print("ERROR \(error)") }
@@ -46,6 +57,32 @@ var server = try await makeServer()
         print("OK")
     case "state":
         print("STATE \(server.phone.map { "paired \($0.name ?? "-")" } ?? "none") \(server.isConnected ? "connected" : "offline")")
+    case "open":
+        player.open(words[1].split(separator: ",").map { simulatedHash(String($0)) })
+        print("OK")
+    case "seek":
+        player.seek(to: TrackPosition(track: Int(words[1])!, offsetMs: Int64(words[2])!))
+        print("OK")
+    case "listen":
+        player.listen(Int64(words[1])!)
+        print("OK")
+    case "play": player.play(); print("OK")
+    case "pause": player.pause(); print("OK")
+    case "rate": player.setRate(Int(words[1])!); print("OK")
+    case "cycle": player.edit { $0.startCycle(UUID().uuidString, by: $1, nowMs: 0) }; print("OK")
+    case "undo": player.edit { $0.undo(by: $1, nowMs: 0) }; print("OK")
+    case "disk": player.isDiskFull = words[1] == "full"; print("OK")
+    case "sync": sync.sync(); print("OK")
+    case "confirm": sync.confirm(); print("OK")
+    case "cancel": sync.cancel(); print("OK")
+    case "answer":
+        if let question = sync.questions.first { sync.answer(question.id, with: Side(rawValue: String(words[1]))!) }
+        print("OK")
+    case "new": player.becomeNewInstallation(); print("OK")
+    case "show":
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        print(String(decoding: try encoder.encode(Shown(player, sync)), as: UTF8.self))
     default: print("UNKNOWN \(line)")
     }
 }

@@ -44,9 +44,9 @@ class MacLink(private val phone: PhoneIdentity, private val phoneName: String, p
         val deadline = clockMs() + ANSWER_MS
         while (true) {
             try {
-                val request = LinkMessage("PAIR_REQUEST", mapOf("proof" to proof(code, PairingRole.PHONE, connection).toHexString()))
+                val request = LinkMessage("PAIR_REQUEST", LinkBody(proof = proof(code, PairingRole.PHONE, connection).toHexString()))
                 connection.send(request)
-                val given = connection.answer(request, deadline - clockMs(), "PAIR_ACCEPT").body["proof"]?.let(::hexOrNull)
+                val given = connection.answer(request, deadline - clockMs(), "PAIR_ACCEPT").body.proof?.let(::hexOrNull)
                 if (given == null || !MessageDigest.isEqual(given, proof(code, PairingRole.MAC, connection))) {
                     throw LinkException(LinkFailure.WRONG_MAC)
                 }
@@ -86,8 +86,11 @@ class MacLink(private val phone: PhoneIdentity, private val phoneName: String, p
         }
     }
 
-    /** Returns `true` when the Mac unpaired this phone and `false` when the connection ended. */
-    fun awaitUnpair(connection: LinkConnection): Boolean {
+    /**
+     * Passes messages to [sync] through [onMain] until the connection ends. Returns `true` when the Mac unpaired this
+     * phone. Without a player there is nothing to synchronize.
+     */
+    fun serve(connection: LinkConnection, onMain: (() -> Unit) -> Unit, sync: () -> PhoneSync?): Boolean {
         while (true) {
             val message = try {
                 connection.receive(null)
@@ -98,7 +101,11 @@ class MacLink(private val phone: PhoneIdentity, private val phoneName: String, p
                 connection.close()
                 return true
             }
-            if (message.type != "ERROR") connection.send(LinkMessage("ERROR", mapOf("reason" to "UNKNOWN_TYPE"), message.id))
+            when {
+                message.type == "ERROR" -> Unit
+                message.type in PhoneSync.TYPES -> onMain { if (sync()?.handle(message) == false) connection.close() }
+                else -> connection.send(LinkMessage("ERROR", LinkBody(reason = "UNKNOWN_TYPE"), message.id))
+            }
         }
     }
 
@@ -108,10 +115,10 @@ class MacLink(private val phone: PhoneIdentity, private val phoneName: String, p
     }
 
     private fun greet(connection: LinkConnection, mac: PairedMac): PairedMac {
-        val hello = LinkMessage("HELLO", mapOf("name" to phoneName))
+        val hello = LinkMessage("HELLO", LinkBody(name = phoneName))
         connection.send(hello)
         val answer = connection.answer(hello, ANSWER_MS, "HELLO")
-        return mac.copy(name = answer.body["name"], hardwareAddress = answer.body["hardwareAddress"] ?: mac.hardwareAddress)
+        return mac.copy(name = answer.body.name, hardwareAddress = answer.body.hardwareAddress ?: mac.hardwareAddress)
     }
 
     private fun LinkConnection.answer(to: LinkMessage, timeoutMs: Long, expected: String): LinkMessage {
@@ -127,7 +134,7 @@ class MacLink(private val phone: PhoneIdentity, private val phoneName: String, p
                     message.v > PROTOCOL_VERSION -> LinkFailure.PHONE_OUTDATED
                     message.v < PROTOCOL_VERSION -> LinkFailure.MAC_OUTDATED
                     message.type == expected -> return message
-                    message.body["reason"] == "STORAGE" -> LinkFailure.MAC_STORAGE
+                    message.body.reason == "STORAGE" -> LinkFailure.MAC_STORAGE
                     else -> LinkFailure.REFUSED
                 },
             )

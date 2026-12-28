@@ -1,0 +1,14 @@
+[
+  {"name": "zatrzymany odbiorca, znana rewizja", "copy": "same", "question": false, "playing": false, "grant": "none", "basisIsCurrent": true, "refusal": null},
+  {"name": "brak nagrania", "copy": "NO_COPY", "question": false, "playing": false, "grant": "none", "basisIsCurrent": true, "refusal": "NO_COPY"},
+  {"name": "inna kopia, nawet z ważną zgodą", "copy": "COPY_DIFFERS", "question": false, "playing": false, "grant": "valid", "basisIsCurrent": true, "refusal": "COPY_DIFFERS"},
+  {"name": "otwarte pytanie", "copy": "same", "question": true, "playing": false, "grant": "none", "basisIsCurrent": true, "refusal": "CONFLICT"},
+  {"name": "niezależne zmiany wymagające pytania", "copy": "same", "question": true, "playing": false, "grant": "none", "basisIsCurrent": false, "refusal": "CONFLICT"},
+  {"name": "pytanie ważniejsze niż aktywne słuchanie", "copy": "same", "question": true, "playing": true, "grant": "none", "basisIsCurrent": true, "refusal": "CONFLICT"},
+  {"name": "odbiorca gra tę książkę", "copy": "same", "question": false, "playing": true, "grant": "none", "basisIsCurrent": true, "refusal": "ACTIVE"},
+  {"name": "odbiorca gra tę książkę, stara rewizja", "copy": "same", "question": false, "playing": true, "grant": "none", "basisIsCurrent": false, "refusal": "ACTIVE"},
+  {"name": "ważna zgoda pomija rewizję", "copy": "same", "question": false, "playing": true, "grant": "valid", "basisIsCurrent": false, "refusal": null},
+  {"name": "zgoda wygasła", "copy": "same", "question": false, "playing": true, "grant": "expired", "basisIsCurrent": false, "refusal": "GRANT_EXPIRED"},
+  {"name": "zgoda unieważniona pauzą", "copy": "same", "question": false, "playing": false, "grant": "void", "basisIsCurrent": false, "refusal": "GRANT_VOID"},
+  {"name": "opóźnione polecenie", "copy": "same", "question": false, "playing": false, "grant": "none", "basisIsCurrent": false, "refusal": "STALE"}
+]

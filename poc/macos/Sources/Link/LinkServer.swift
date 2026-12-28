@@ -25,6 +25,10 @@ import Observation
 
     public enum Device: Sendable { case phone, mac }
 
+    /// Set before `start`. Without it the link only pairs.
+    @ObservationIgnored public var sync: MacSync?
+    @ObservationIgnored private var syncPeer: ObjectIdentifier?
+
     @ObservationIgnored private var host: PairingHost
     @ObservationIgnored private let identity: MacIdentity
     @ObservationIgnored private let file: URL
@@ -88,6 +92,7 @@ import Observation
         isListening = false
         for peer in peers.values { peer.connection.cancel() }
         peers = [:]
+        endSync()
         host.cancelOffer()
         update()
     }
@@ -120,6 +125,8 @@ import Observation
         for (id, peer) in peers where peer.key == key {
             send(LinkMessage(type: LinkMessage.Kind.unpair), to: id, thenClose: true)
         }
+        syncPeer = nil
+        sync?.unpaired()
         update()
     }
 
@@ -173,6 +180,7 @@ import Observation
                 case .failed: connection.cancel()
                 case .cancelled:
                     self?.peers[id] = nil
+                    if self?.syncPeer == id { self?.endSync() }
                     self?.update()
                 default: break
                 }
@@ -181,8 +189,9 @@ import Observation
         connection.start(queue: .main)
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(10))
-            guard let self, let peer = peers[id], peer.key.map({ self.host.knows($0, now: self.now()) }) != true else { return }
-            peer.connection.cancel()
+            // Holding the connection keeps its identifier from passing to a newer one, which would be closed instead.
+            guard let self, peers[id]?.key.map({ self.host.knows($0, now: self.now()) }) != true else { return }
+            connection.cancel()
         }
     }
 
@@ -208,12 +217,12 @@ import Observation
         switch message.type {
         case Kind.pairRequest:
             var next = host
-            let proof = message.v == protocolVersion ? message.body["proof"].flatMap { Data(hex: $0) } : nil
+            let proof = message.v == protocolVersion ? message.body.proof.flatMap { Data(hex: $0) } : nil
             guard let proof, let answer = next.request(from: key, proof: proof, macKey: identity.publicKey, now: now())
             else { return reject(message, from: id, reason: "PAIR_REJECTED") }
             guard save(next) else { return reject(message, from: id, reason: "STORAGE") }
             update()
-            send(LinkMessage(type: Kind.pairAccept, re: message.id, body: ["proof": answer.hex]), to: id)
+            send(LinkMessage(type: Kind.pairAccept, re: message.id, body: .init(proof: answer.hex)), to: id)
         case _ where !known: reject(message, from: id, reason: "NOT_PAIRED")
         case Kind.pairDone where message.v == protocolVersion: confirm(key)
         case Kind.hello:
@@ -222,7 +231,7 @@ import Observation
                 return send(hello(re: message.id, to: id), to: id, thenClose: true)
             }
             needsUpdate = nil
-            guard confirm(key, name: message.body["name"].map { String($0.prefix(100)) }) else {
+            guard confirm(key, name: message.body.name.map { String($0.prefix(100)) }) else {
                 return reject(message, from: id, reason: "STORAGE")
             }
             // The phone keeps one connection. An older one may be dead without the Mac knowing.
@@ -230,18 +239,22 @@ import Observation
             peers[id]?.greeted = true
             send(hello(re: message.id, to: id), to: id)
             update()
+            syncPeer = id
+            sync?.connected { [weak self] in self?.send($0, to: id) }
         case Kind.unpair where message.v == protocolVersion: unpair()
         case Kind.error: break
-        default: send(LinkMessage(type: Kind.error, re: message.id, body: ["reason": "UNKNOWN_TYPE"]), to: id)
+        case _ where syncPeer == id && sync != nil && MacSync.kinds.contains(message.type):
+            if sync?.handle(message) == false { peers[id]?.connection.cancel() }
+        default: send(LinkMessage(type: Kind.error, re: message.id, body: .init(reason: "UNKNOWN_TYPE")), to: id)
         }
     }
 
     private func hello(re: String, to id: ObjectIdentifier) -> LinkMessage {
-        var body = ["name": name]
+        var body = LinkMessage.Body(name: name)
         let local = addressBytes(peers[id]?.connection.currentPath?.localEndpoint)
         if let interface = LocalInterface.current().first(where: { $0.subnet.address == local }) {
-            body["address"] = interface.text
-            body["hardwareAddress"] = interface.hardwareAddress
+            body.address = interface.text
+            body.hardwareAddress = interface.hardwareAddress
         }
         return LinkMessage(type: LinkMessage.Kind.hello, re: re, body: body)
     }
@@ -255,7 +268,7 @@ import Observation
     }
 
     private func reject(_ message: LinkMessage, from id: ObjectIdentifier, reason: String) {
-        send(LinkMessage(type: LinkMessage.Kind.error, re: message.id, body: ["reason": reason]), to: id, thenClose: true)
+        send(LinkMessage(type: LinkMessage.Kind.error, re: message.id, body: .init(reason: reason)), to: id, thenClose: true)
     }
 
     private func send(_ message: LinkMessage, to id: ObjectIdentifier, thenClose: Bool = false) {
@@ -266,6 +279,11 @@ import Observation
         connection.send(content: data, contentContext: context, completion: .contentProcessed { _ in
             if thenClose { connection.cancel() }
         })
+    }
+
+    private func endSync() {
+        syncPeer = nil
+        sync?.disconnected()
     }
 
     // MARK: State

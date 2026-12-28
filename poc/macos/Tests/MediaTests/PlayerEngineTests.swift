@@ -5,7 +5,7 @@ import Testing
 @testable import Media
 
 /// By default three WAV files of 2 s, 3 s and 4 s, so the third one starts at 5 000 ms.
-private func makeBook(in dir: URL, seconds: [Int] = [2, 3, 4]) throws -> [URL] {
+func makeBook(in dir: URL, seconds: [Int] = [2, 3, 4]) throws -> [URL] {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
     return try seconds.map { seconds in
@@ -46,7 +46,7 @@ private func makeBook(in dir: URL, seconds: [Int] = [2, 3, 4]) throws -> [URL] {
     #expect(!second.isPlaying)
 }
 
-private func temporaryDirectory() -> URL {
+func temporaryDirectory() -> URL {
     FileManager.default.temporaryDirectory.appending(path: "poc-\(UUID())")
 }
 
@@ -162,7 +162,7 @@ private func read(_ file: URL) throws -> SavedState {
 }
 
 /// The condition is checked again whenever an engine property it has read changes.
-@MainActor private func happens(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
+@MainActor func happens(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
     await finishes {
         while !condition() {
             await withCheckedContinuation { change in

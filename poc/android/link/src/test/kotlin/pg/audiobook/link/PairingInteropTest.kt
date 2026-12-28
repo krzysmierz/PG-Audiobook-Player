@@ -8,7 +8,6 @@ import mockwebserver3.RecordedRequest
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.junit.After
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
@@ -16,16 +15,12 @@ import pg.audiobook.domain.PairingCode
 import pg.audiobook.domain.PairingLink
 import pg.audiobook.domain.PairingRole
 import pg.audiobook.domain.parsePairingLink
-import java.io.BufferedReader
-import java.io.File
 import java.io.IOException
-import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyStore
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
@@ -41,37 +36,22 @@ import kotlin.test.assertTrue
 
 /** Runs this phone code against the real Mac server. `POC_PAIR_PROBE` is the path of the built `PairProbe`. */
 class PairingInteropTest {
-    private val macPort = ServerSocket(0).use { it.localPort }
-    private val saved = File.createTempFile("pair", ".json").apply { delete() }
-    private val local = listOf(MacAddress("127.0.0.1", macPort))
-    private lateinit var mac: Process
-    private lateinit var output: BufferedReader
+    private val mac = MacProbe()
+    private val macPort = mac.port
+    private val local = mac.addresses
     private var pair: PairedMac? = null
     private val link = MacLink(phone, "Pixel", System::currentTimeMillis)
     private val otherLink = MacLink(stranger, "Obcy", System::currentTimeMillis)
 
     @Before
     fun startMac() {
-        assumeTrue("Set POC_PAIR_PROBE", probe != null)
-        launch()
+        mac.launch()
     }
 
     @After
-    fun stopMac() {
-        if (::mac.isInitialized) mac.destroyForcibly().waitFor()
-        saved.delete()
-    }
+    fun stopMac() = mac.close()
 
-    private fun launch(vararg options: String) {
-        mac = ProcessBuilder(probe, "$macPort", saved.path, *options).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-        output = mac.inputStream.bufferedReader()
-        assertEquals("READY $macPort", output.readLine())
-    }
-
-    private fun tell(command: String): String {
-        mac.outputStream.apply { write("$command\n".toByteArray()) }.flush()
-        return output.readLine()
-    }
+    private fun tell(command: String) = mac.tell(command)
 
     private fun offer() = assertIs<PairingLink.Offer>(parsePairingLink(tell("offer").substringAfter("LINK ")))
 
@@ -118,9 +98,9 @@ class PairingInteropTest {
         val open = LinkConnection.open("127.0.0.1", macPort, phone) { true }
         tell("advance 120")
         assertFails(LinkFailure.REFUSED) { pair(offer) }
-        val request = LinkMessage("PAIR_REQUEST", mapOf("proof" to proof(offer, open)))
+        val request = LinkMessage("PAIR_REQUEST", LinkBody(proof = proof(offer, open)))
         open.send(request)
-        assertEquals("PAIR_REJECTED", open.receive(2_000).body["reason"])
+        assertEquals("PAIR_REJECTED", open.receive(2_000).body.reason)
         assertState("none offline")
     }
 
@@ -130,8 +110,8 @@ class PairingInteropTest {
         val waiting = LinkConnection.open("127.0.0.1", macPort, stranger) { true }
         pair(offer).first.close()
         assertFails(LinkFailure.REFUSED) { pair(offer, otherLink) }
-        waiting.send(LinkMessage("PAIR_REQUEST", mapOf("proof" to proof(offer, waiting, stranger))))
-        assertEquals("PAIR_REJECTED", waiting.receive(2_000).body["reason"])
+        waiting.send(LinkMessage("PAIR_REQUEST", LinkBody(proof = proof(offer, waiting, stranger))))
+        assertEquals("PAIR_REJECTED", waiting.receive(2_000).body.reason)
         assertState("paired Pixel offline")
     }
 
@@ -167,7 +147,7 @@ class PairingInteropTest {
         val answers = List(2) { attempt ->
             if (attempt == 1) tell("restart")
             val connection = LinkConnection.open("127.0.0.1", macPort, phone) { true }
-            connection.send(LinkMessage("PAIR_REQUEST", mapOf("proof" to proof(offer, connection))))
+            connection.send(LinkMessage("PAIR_REQUEST", LinkBody(proof = proof(offer, connection))))
             connection.receive(2_000).also { connection.close() }
         }
         assertEquals(listOf("PAIR_ACCEPT", "PAIR_ACCEPT"), answers.map { it.type })
@@ -214,7 +194,7 @@ class PairingInteropTest {
     @Test
     fun manualCodeSkipsAnotherAppThatAnswersFirst() {
         val offer = offer()
-        relay { fromPhone, _ -> LinkMessage("ERROR", mapOf("reason" to "PAIR_REJECTED"), fromPhone.id) }.use { relay ->
+        relay { fromPhone, _ -> LinkMessage("ERROR", LinkBody(reason = "PAIR_REJECTED"), fromPhone.id) }.use { relay ->
             val addresses = listOf(MacAddress("127.0.0.1", relay.port), MacAddress(":::", macPort)) + local
             link.pair(addresses, offer.code, null) { pair = it }.first.close()
         }
@@ -228,7 +208,7 @@ class PairingInteropTest {
         listOf("HELLO", "PAIR_DONE", "UNPAIR", "STATE").forEach { type ->
             val connection = LinkConnection.open("127.0.0.1", macPort, stranger) { true }
             connection.send(LinkMessage(type))
-            assertEquals("NOT_PAIRED", connection.receive(2_000).body["reason"], type)
+            assertEquals("NOT_PAIRED", connection.receive(2_000).body.reason, type)
             assertFails(LinkFailure.UNREACHABLE) { connection.receive(2_000) }
         }
         assertState("none offline")
@@ -270,10 +250,10 @@ class PairingInteropTest {
         val (connection, _) = pair()
         val unknown = LinkMessage("TELEPORT")
         connection.send(unknown)
-        val answer = connection.receive(2_000)
-        assertEquals(listOf("ERROR", unknown.id, "UNKNOWN_TYPE"), listOf(answer.type, answer.re, answer.body["reason"]))
-        connection.send(LinkMessage("STATE", mapOf("x" to "a".repeat(1 shl 20))))
-        assertFails(LinkFailure.UNREACHABLE) { connection.receive(3_000) }
+        val answer = generateSequence { connection.receive(2_000) }.first { it.type != "STATE" }
+        assertEquals(listOf("ERROR", unknown.id, "UNKNOWN_TYPE"), listOf(answer.type, answer.re, answer.body.reason))
+        connection.send(LinkMessage("STATE", LinkBody(name = "a".repeat(1 shl 20))))
+        assertFails(LinkFailure.UNREACHABLE) { while (connection.receive(3_000).type == "STATE") continue }
         assertState("paired Pixel offline")
         link.connect(assertNotNull(pair), local).first.close()
     }
@@ -292,7 +272,7 @@ class PairingInteropTest {
     fun unpairingOnTheMacClosesTheOpenConnection() {
         val (connection, mac) = pair()
         tell("unpair")
-        assertTrue(link.awaitUnpair(connection))
+        assertTrue(link.serve(connection, { it() }) { null })
         assertState("none offline")
         assertFails(LinkFailure.REFUSED) { link.connect(mac, local) }
         val offer = offer()
@@ -320,15 +300,15 @@ class PairingInteropTest {
     fun newerConnectionReplacesTheOldOne() {
         val (old, mac) = pair()
         val (new, _) = link.connect(mac, local)
-        assertFails(LinkFailure.UNREACHABLE) { old.receive(2_000) }
+        assertFails(LinkFailure.UNREACHABLE) { while (old.receive(2_000).type == "STATE") continue }
         assertState("paired Pixel connected")
         new.close()
     }
 
     @Test
     fun connectionFromOutsideTheSubnetIsClosedBeforeTls() {
-        stopMac()
-        launch("lan")
+        mac.stop()
+        mac.launch("lan")
         offer()
         assertFails(LinkFailure.UNREACHABLE) { LinkConnection.open("127.0.0.1", macPort, phone) { true } }
     }
@@ -336,7 +316,7 @@ class PairingInteropTest {
     @Test
     fun missingMacIsReportedAsUnreachable() {
         pair().first.close()
-        mac.destroyForcibly().waitFor()
+        mac.stop()
         assertFails(LinkFailure.UNREACHABLE) { link.connect(assertNotNull(pair), local) }
     }
 
@@ -374,8 +354,7 @@ class PairingInteropTest {
     }
 
     companion object {
-        private val PASSWORD = "test-only".toCharArray()
-        private val probe = System.getenv("POC_PAIR_PROBE")
+        private val PASSWORD = TestKeys.PASSWORD
         private lateinit var phone: PhoneIdentity
         private lateinit var stranger: PhoneIdentity
         private lateinit var strangerStore: KeyStore
@@ -395,24 +374,10 @@ class PairingInteropTest {
         @BeforeClass
         @JvmStatic
         fun makeKeys() {
-            phone = identity(makeStore())
-            strangerStore = makeStore()
-            stranger = identity(strangerStore)
-            imposter = makeStore("secp384r1")
-        }
-
-        private fun identity(store: KeyStore) =
-            PhoneIdentity(store.getKey("key", PASSWORD) as PrivateKey, store.getCertificate("key") as X509Certificate)
-
-        private fun makeStore(curve: String = "secp256r1"): KeyStore {
-            val file = File.createTempFile("key", ".p12").apply { delete() }
-            val made = ProcessBuilder(
-                "${System.getProperty("java.home")}/bin/keytool", "-genkeypair", "-alias", "key", "-keyalg", "EC",
-                "-groupname", curve, "-dname", "CN=PG Audiobook", "-storetype", "PKCS12", "-keystore", file.path,
-                "-storepass", String(PASSWORD),
-            ).inheritIO().start()
-            check(made.waitFor(20, TimeUnit.SECONDS) && made.exitValue() == 0)
-            return KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, PASSWORD) } }.also { file.delete() }
+            phone = TestKeys.identity(TestKeys.store())
+            strangerStore = TestKeys.store()
+            stranger = TestKeys.identity(strangerStore)
+            imposter = TestKeys.store("secp384r1")
         }
     }
 }

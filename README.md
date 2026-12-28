@@ -4,7 +4,7 @@
 
 Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-ME.md). [Słownik](GLOSSARY.md) wyjaśnia pojęcia. Użytkownik potwierdził G0 i zgodził się na PoC 25 grudnia 2026. Pozostałe bramki czekają na weryfikację. Wyniki prób zawiera [raport PoC](poc/RAPORT.md).
 
-**Najbliższy krok** to dokończenie POC-01 na Macu Pro z Intelem i na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR. Próbki syntetyczne sprawdzono na Pixelu 9 i MacBooku Pro. Równolegle następny jest POC-04 według [kontraktu komunikacji](poc/KONTRAKT.md). Parowanie i odłączanie z POC-03 działają między Pixelem 9 i MacBookiem Pro, bez prób na Macu Pro. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
+**Najbliższy krok** to dokończenie POC-01 na Macu Pro z Intelem i na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR. Próbki syntetyczne sprawdzono na Pixelu 9 i MacBooku Pro. Równolegle następny jest POC-05 według [kontraktu komunikacji](poc/KONTRAKT.md). Parowanie z POC-03 oraz uzgadnianie pozycji i **Synchronizuj** z POC-04 działają między Pixelem 9 i MacBookiem Pro, bez prób na Macu Pro. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
 
 ## Spis treści
 

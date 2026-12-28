@@ -1,6 +1,6 @@
 # Kontrakt komunikacji i model zagrożeń
 
-**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)). Pozostałych reguł nie sprawdzono.
+**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)), a stan, konflikty i **Synchronizuj** w [kroku 1.7](RAPORT.md#krok-17--stan-konflikty-i-synchronizuj--wykonany-na-pixelu-9-i-macbooku). K-3 i przenoszenia odtwarzania nie sprawdzono.
 
 ## Przyjęte reguły
 
@@ -57,6 +57,16 @@ Licznik należy do instalacji, a nie do telefonu lub Maca jako takiego. Nowa ins
 
 `STATE` zawiera wydanie, odcisk kopii, cykl, rewizję, skrót SHA-256 i numer ścieżki, czas w pliku, czas globalny (gdy znany), najdalszy postęp, punkt przerwania, czas od pauzy, prędkość z jej rewizją oraz informację, czy urządzenie gra. Odcisk kopii to skrót uporządkowanej listy skrótów wszystkich jej ścieżek. Nie ma go, dopóki brakuje choć jednego skrótu. Nie zawiera nazw plików ani ścieżek dostępu.
 
+**Ustalenia z kroku 1.7:**
+
+- PoC nie ma biblioteki, więc wydanie oznacza odcisk kopii: SHA-256 skrótów plików zapisanych szesnastkowo i rozdzielonych znakiem nowego wiersza. Pole `open` wskazuje książkę otwartą w odtwarzaczu. Po połączeniu urządzenia wymieniają stany wszystkich znanych książek, także zmienionych bez połączenia i już zamkniętych.
+- Pierwszy cykl ma na każdym urządzeniu ten sam identyfikator. Inaczej osobne rozpoczęcie książki na telefonie i Macu zawsze wymagałoby pytania. Kolejne cykle mają losowe identyfikatory.
+- Różnica do 100 ms w tym samym pliku nie jest zmianą, bo koniec pliku bywa podawany o ułamek milisekundy wcześniej.
+- Prędkość jest całkowitym procentem, na przykład 125.
+- Różnicę w jednym cyklu od 60 s uznaje się za istotną dla historii. Przegrane miejsce po konflikcie trafia tam zawsze.
+- `STATE_ACK` podaje książkę i przyjętą rewizję, a powstaje tylko wtedy, gdy zapis zawiera już wszystko z tego stanu. Na starszy albo niezależny `STATE` urządzenie odpowiada własnym. Mac nie potwierdza, dopóki trwa konflikt.
+- Przywróconą starszą kopię danych rozpoznaje znacznik zapisywany przy każdym uruchomieniu w stanie i w osobnym pliku. Niezgodność nadaje nowy identyfikator instalacji. Kopii przywróconej w trakcie działania aplikacji znacznik nie wykryje.
+
 - Miejsce wyznacza ścieżka i czas w pliku. Odbiorca sam wylicza czas globalny. Różnica powyżej 100 ms trafia do diagnostyki.
 - Najdalszy postęp porównuje się według numeru ścieżki, a potem czasu w pliku. Przy zgodnych kopiach nie wymaga to znanych długości.
 - Wysyłka co 15 s podczas słuchania oraz natychmiast po połączeniu, starcie, pauzie, przewinięciu, zmianie cyklu, rozdziału i prędkości. `STATE_ACK` oznacza trwały zapis u odbiorcy.
@@ -104,7 +114,9 @@ Licznik Maca równy numerowi z propozycji oznacza przyjęcie, także po ponownym
 2. Odbiorca sprawdza kopię i [konflikt](#konflikty). Gdy gra tę samą książkę, odpowiada `ACTIVE` z jednorazową zgodą ważną 60 s. Inna grająca książka nie przeszkadza.
 3. Nadawca prosi o potwierdzenie i wysyła nowe polecenie ze zgodą. Odbiorca wtedy pauzuje i ustawia miejsce bez porównywania rewizji, bo zmieniała się podczas słuchania. Pauza, przewinięcie lub zmiana książki u odbiorcy unieważnia zgodę.
 4. Bez zgody rewizja inna niż podana daje `STALE`, więc opóźnione polecenie nie nadpisze nowszego miejsca. Nadawca odświeża stan i ponawia.
-5. Odbiorca przenosi poprzednie miejsce do historii, łączy liczniki, zwiększa własny i zapisuje. Dopiero wtedy odpowiada `SYNC_APPLIED` z nowym stanem. Nadawca, który nie zmienił swojego, przyjmuje go bez zmian. Najdalszy postęp w cyklu nie maleje. Dźwięk się nie uruchamia. Powtórzone ID zwraca poprzedni wynik.
+5. Odbiorca przenosi poprzednie miejsce do historii, łączy liczniki, zwiększa własny i zapisuje. Dopiero wtedy odpowiada `SYNC_APPLIED` z nowym stanem. Nadawca, który nie zmienił swojego, przyjmuje go bez zmian. Najdalszy postęp w cyklu nie maleje, także po **Cofnij**. Dźwięk się nie uruchamia. Powtórzone ID zwraca poprzedni wynik.
+
+Odbiorca, który nigdy nie otworzył tej kopii, odpowiada `NO_COPY`, a gdy zna inny zestaw z tym samym plikiem, `COPY_DIFFERS`. Zapisuje też odmowy, żeby powtórzone polecenie nie zadziałało później, na przykład po otwarciu brakującej książki. Nieważna zgoda daje `GRANT_VOID` albo `GRANT_EXPIRED` i wymaga nowego naciśnięcia. Po `STALE` nadawca ponawia sam najwyżej dwa razy.
 
 Bez połączenia akcja jest niedostępna i nie trafia do kolejki. Trwały postęp uzgodni się po połączeniu.
 

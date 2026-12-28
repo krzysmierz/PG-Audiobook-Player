@@ -17,6 +17,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -29,6 +30,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import pg.audiobook.domain.BookRecord
+import pg.audiobook.domain.BookState
+import pg.audiobook.domain.FIRST_CYCLE
+import pg.audiobook.domain.PlayerChange
+import pg.audiobook.domain.Revision
+import pg.audiobook.domain.TrackPosition
 import pg.audiobook.domain.globalPosition
 
 /** Three silent WAV files of 2 s, 3 s and 4 s. The clock advances as fast as the player asks. */
@@ -250,6 +257,164 @@ class BookPlayerTest {
         assertNull(player.playerError)
     }
 
+    @Test
+    fun `adopted place moves the player without sound and survives a restart`() {
+        val player = recognized(restore(state(offsetMs = 1_000)))
+        val book = assertNotNull(player.openBook)
+        val target = TrackPosition(2, 1_500)
+        val revision = Revision(player.openRecord!!.revision.counters + ("mac" to 1))
+        assertTrue(player.commit { it.with(book, it.books.getValue(book).adopt(remote(target, revision), "phone", 0, emptyList())) })
+        assertEquals(target, player.trackPosition)
+        assertFalse(player.playWhenReady)
+        runUntil { player.playbackState == Player.STATE_READY }
+        assertEquals(target, player.trackPosition)
+        assertEquals(revision, saved().record?.revision)
+
+        val second = recognized(player())
+        assertEquals(target, second.trackPosition)
+        assertEquals(book, second.openBook)
+        assertEquals(player.library.installation, second.library.installation)
+    }
+
+    @Test
+    fun `refused save moves nothing`() {
+        val player = recognized(restore(state(offsetMs = 1_000)))
+        val book = assertNotNull(player.openBook)
+        val before = player.library
+        stateFile.delete()
+        stateFile.mkdir()
+        stateFile.resolve("x").writeText("")
+        assertFalse(player.commit { it.with(book, it.books.getValue(book).set(remote(TrackPosition(1, 0), Revision()), "phone", 0)) })
+        assertEquals(TrackPosition(0, 1_000), player.trackPosition)
+        assertEquals(before, player.library)
+        assertEquals(StorageProblem.NOT_SAVED, player.storageProblem)
+    }
+
+    @Test
+    fun `reopened book returns to its place and another book keeps its own`() {
+        val player = recognized(restore(state(track = 2, offsetMs = 500)))
+        player.setMediaItems(tracks.take(1).map { it.toMediaItem() })
+        player.prepare()
+        recognized(player)
+        assertEquals(TrackPosition.START, player.trackPosition)
+        player.setMediaItems(tracks.map { it.toMediaItem() })
+        player.prepare()
+        recognized(player)
+        assertEquals(TrackPosition(2, 500), player.trackPosition)
+    }
+
+    @Test
+    fun `only a seek replaces the saved place of a reopened book`() {
+        listOf(false, true).forEach { seeks ->
+            val player = recognized(restore(state(track = 2, offsetMs = 500)))
+            player.setMediaItems(tracks.take(1).map { it.toMediaItem() })
+            player.prepare()
+            recognized(player)
+            player.setMediaItems(tracks.map { it.toMediaItem() })
+            player.prepare()
+            if (seeks) player.seekTo(0, 700)
+            player.play()
+            assertNull(player.openBook)
+            recognized(player)
+            assertTrue(player.isActive)
+            assertEquals(if (seeks) 0 else 2, player.currentMediaItemIndex)
+            assertEquals(if (seeks) 0 else 2, saved().record?.place?.track)
+            player.pause()
+        }
+    }
+
+    @Test
+    fun `place chosen before recognition survives a restart`() {
+        val player = recognized(restore(state(track = 0, offsetMs = 500)))
+        player.setMediaItems(tracks.take(1).map { it.toMediaItem() })
+        recognized(player)
+        player.setMediaItems(tracks.map { it.toMediaItem() })
+        player.seekTo(2, 1_000)
+        assertNull(player.openBook)
+        player.release()
+        players.remove(player)
+        assertEquals(TrackPosition(2, 1_000), recognized(player()).trackPosition)
+    }
+
+    @Test
+    fun `place outside the opened files is ignored`() {
+        val player = recognized(restore(state()))
+        val book = player.openBook!!
+        player.setMediaItems(tracks.take(1).map { it.toMediaItem() })
+        recognized(player)
+        assertTrue(player.commit { it.with(book, BookRecord(0, TrackPosition(50, 0))) })
+        player.setMediaItems(tracks.map { it.toMediaItem() })
+        recognized(player)
+        assertEquals(book, player.openBook)
+        assertEquals(TrackPosition.START, player.trackPosition)
+        assertEquals(TrackPosition.START, saved().record?.place)
+    }
+
+    @Test
+    fun `speed from before synchronization gets a revision`() {
+        val player = recognized(restore(state().copy(rate = 1.5f)))
+        assertEquals(150, player.openRecord?.ratePercent)
+        assertEquals(Revision(mapOf(player.library.installation to 1)), player.openRecord?.rateRevision)
+    }
+
+    @Test
+    fun `playing after the end starts a new cycle that can be undone`() {
+        val player = recognized(playToEnd())
+        val changes = mutableListOf<PlayerChange>()
+        player.onChange = { changes += it }
+        runUntil { PlayerChange.PAUSED in changes }
+        changes.clear()
+        Util.handlePlayButtonAction(player)
+        runUntil { PlayerChange.STARTED in changes }
+        player.pause()
+        runUntil { PlayerChange.PAUSED in changes }
+        assertNotEquals(FIRST_CYCLE, player.openRecord?.cycle)
+        assertEquals(listOf(PlayerChange.MOVED, PlayerChange.STARTED, PlayerChange.PAUSED), changes.filter { it != PlayerChange.PROGRESS })
+        player.undo()
+        assertEquals(FIRST_CYCLE, player.openRecord?.cycle)
+        assertEquals(2, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun `older copy of the state becomes a new installation`() {
+        val first = recognized(restore(state(offsetMs = 1_000)))
+        val copy = stateFile.readBytes()
+        val second = recognized(player())
+        second.seekTo(1, 0)
+        assertEquals(first.library.installation, second.library.installation)
+        first.release()
+        players.remove(first)
+
+        stateFile.writeBytes(copy)
+        val restored = recognized(player())
+        assertNotEquals(first.library.installation, restored.library.installation)
+        restored.seekTo(1, 500)
+        assertEquals(1, restored.openRecord!!.revision[restored.library.installation])
+        assertEquals(1, restored.openRecord!!.revision[first.library.installation])
+    }
+
+    @Test
+    fun `pausing for synchronization saves at once`() {
+        val player = recognized(restore(state()))
+        player.play()
+        runUntil { player.currentPosition > 500 }
+        player.pauseForSync()
+        assertFalse(player.isActive)
+        assertEquals(player.trackPosition, player.library.books.getValue(player.openBook!!).place)
+    }
+
+    private fun remote(place: TrackPosition, revision: Revision) = BookState(place = place, furthest = place, revision = revision)
+
+    private fun recognized(player: BookPlayer): BookPlayer {
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (player.openBook == null) {
+            check(System.nanoTime() < deadline) { "Copy not recognized" }
+            Thread.sleep(5) // Files are hashed on a real thread.
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        return player
+    }
+
     private fun awaitDuration(player: BookPlayer): Long {
         runUntil { player.playbackState == Player.STATE_READY && player.duration != C.TIME_UNSET }
         return player.duration
@@ -294,7 +459,7 @@ class BookPlayerTest {
             .setSeekBackIncrementMs(15_000)
             .setSeekForwardIncrementMs(15_000)
             .build()
-        return BookPlayer(exo, StateStore(stateFile)).also { players += it }
+        return BookPlayer(exo, StateStore(stateFile), CopyReader(RuntimeEnvironment.getApplication())).also { players += it }
     }
 
     private fun saved() = assertNotNull(StateStore(stateFile).load())

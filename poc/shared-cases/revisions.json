@@ -1,0 +1,11 @@
+[
+  {"name": "bez zmian po obu stronach", "a": {}, "b": {}, "order": "equal", "joined": {}},
+  {"name": "te same liczniki", "a": {"mac": 2, "phone": 3}, "b": {"mac": 2, "phone": 3}, "order": "equal", "joined": {"mac": 2, "phone": 3}},
+  {"name": "brak identyfikatora oznacza zero", "a": {"mac": 2}, "b": {"mac": 2, "phone": 0}, "order": "equal", "joined": {"mac": 2}},
+  {"name": "zmiana tylko na telefonie", "a": {"mac": 2, "phone": 3}, "b": {"mac": 2, "phone": 4}, "order": "older", "joined": {"mac": 2, "phone": 4}},
+  {"name": "zmiana tylko na Macu", "a": {"mac": 3, "phone": 3}, "b": {"mac": 2, "phone": 3}, "order": "newer", "joined": {"mac": 3, "phone": 3}},
+  {"name": "niezależne zmiany", "a": {"mac": 3, "phone": 3}, "b": {"mac": 2, "phone": 4}, "order": "independent", "joined": {"mac": 3, "phone": 4}},
+  {"name": "nowa instalacja telefonu zna stare liczniki", "a": {"mac": 2, "phone": 9}, "b": {"mac": 2, "phone": 9, "phone-2": 1}, "order": "older", "joined": {"mac": 2, "phone": 9, "phone-2": 1}},
+  {"name": "nowa instalacja telefonu bez wspólnej historii", "a": {"mac": 2, "phone": 9}, "b": {"phone-2": 1}, "order": "independent", "joined": {"mac": 2, "phone": 9, "phone-2": 1}},
+  {"name": "pierwsze otwarcie książki na Macu", "a": {}, "b": {"phone": 7}, "order": "older", "joined": {"phone": 7}}
+]

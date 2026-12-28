@@ -404,3 +404,68 @@ Nieudanego zapisu na dysku telefonu, Maca bez IPv4 i zmian na ekranach nie odtwo
 **Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
 
 **Następny krok.** Krok 1.7 (POC-04). Próby na Macu Pro odłożono, bo komputer jest na razie niedostępny.
+
+## Krok 1.7 · stan, konflikty i Synchronizuj · wykonany na Pixelu 9 i MacBooku
+
+**POC-04, po POC-03. G2 i G4 pozostają otwarte.** 28 grudnia 2026, MacBook Pro M2 Pro z macOS 27.2.1 i Pixel 9 z Androidem 17 (CP4A.261205.008.B2), w tej samej sieci Wi-Fi, telefon zasilany przez USB.
+
+**Zmiana.** Oba urządzenia zapisują miejsce, cykl, najdalszy postęp, prędkość i historię z rewizją, a po połączeniu uzgadniają je według [kontraktu](KONTRAKT.md#stan-i-rewizje). Doszły **Synchronizuj** w obu kierunkach, pytanie o miejsce i **Cofnij**. Skróty plików powstają w tle, a słuchanie na nie nie czeka. Reguły sprawdza sześć nowych zestawów wspólnych przypadków. Ich oczekiwane wartości policzył osobny skrypt w Pythonie.
+
+### Między kodem telefonu i Maca
+
+43 testy łączą kod synchronizacji z telefonu z kodem Maca przez rzeczywisty TLS na jednym komputerze, z udawanymi odtwarzaczami. Obejmują wszystkie próby negatywne z wiersza 1.7 [kontraktu](KONTRAKT.md#próby-w-krokach-1618) i dwa grające urządzenia.
+
+- **Losowe ciągi działań.** 1201 ciągów ze zerwaniami, zgubionymi wiadomościami, pełnym dyskiem i odpowiedziami w dowolnej chwili zakończyło się zgodnym stanem. Na ostatecznym kodzie powtórzono 251, z kontrolą pytania na obu ekranach.
+- **Celowo zepsute reguły.** Stałe testy wykrywają wszystkie dziewięć sprawdzonych. Dwie początkowo uchodziły uwadze, więc testy uzupełniono.
+- **Błąd z kroku 1.6.** Serwer Maca mógł zamknąć nowe połączenie w trakcie zestawiania, bo po 10 s sprawdzał je po adresie w pamięci, przejętym po wcześniejszym. Poprawiono.
+
+### Pixel 9 i aplikacja Maca
+
+Osobna kopia aplikacji na telefonie, osobny katalog danych na Macu, trzy ciche pliki (MP3, M4A, WAV).
+
+| Próba | Wynik |
+| --- | --- |
+| Odcisk książki wyliczony osobno na obu urządzeniach | Ten sam |
+| Pierwsze połączenie, telefon bez postępu | Telefon przyjął trzeci plik, 0:45 i prędkość 1,25×, bez dźwięku |
+| Przewinięcie na jednym urządzeniu, w obu kierunkach | Drugie w tym samym miejscu |
+| Słuchanie na telefonie | Mac podąża bez dźwięku |
+| Odtwarzanie na Macu, gdy gra telefon | Mac pauzuje, telefon gra dalej |
+| **Synchronizuj**, gdy odbiorca gra, w obu kierunkach | Pytanie o zgodę, potem pauza i ustawienie miejsca. Poprzednie w historii |
+| Różne miejsca po zmianach bez połączenia, równy postęp | Pytanie na obu ekranach, także po obrocie ekranu i restarcie telefonu |
+| Wybór na telefonie i na Macu, także gdy gra niewybrany Mac | To samo miejsce, drugie w historii |
+| Nowy cykl na Macu bez połączenia | Pytanie z wyjaśnieniem, po wyborze ten sam cykl |
+| **Cofnij** na telefonie | Oba urządzenia wracają |
+| Inna kopia, z dodatkowym plikiem | Miejsce tylko pokazane, **Synchronizuj** odrzucone z przyczyną |
+| Zamknięcie aplikacji Maca, gdy gra telefon | Telefon gra dalej, po połączeniu Mac ma jego miejsce |
+| Wyłączone Wi-Fi podczas **Synchronizuj** na Macu | Brak potwierdzenia po 10 s, miejsca zgodne po połączeniu |
+| Odłączenie z telefonu | Para znika z obu, miejsca zostają |
+| Prawdziwy stan użytkownika w starym formacie, 551 plików, w kopii testowej | Miejsce zachowane. Pliki były dla kopii niedostępne, więc bez rozpoznania i odtwarzania |
+| Zapis książki z 551 plików podczas słuchania | Mediana 18 ms, najwięcej 30 ms, 213 kB |
+
+Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu. Na ostatecznej wersji powtórzono dwa grające urządzenia, wybór telefonu, **Synchronizuj** z telefonu, zanik Wi-Fi i odłączenie. Pozostałych nie powtórzono. Stan aplikacji użytkownika był po próbach identyczny z kopią sprzed prób, a kopię testową usunięto.
+
+### Przegląd
+
+Jeden niezależny przegląd w dwóch rundach znalazł dziewięć błędów, głównie w prawdziwych odtwarzaczach. Wszystkie poprawiono, w tym:
+
+- Drugie pytanie w tym samym połączeniu nie docierało do telefonu.
+- Naciśnięcie odtwarzania zaraz po ponownym otwarciu książki zastępowało zapisane miejsce początkiem.
+- Miejsce wybrane przed rozpoznaniem plików znikało po restarcie.
+- **Cofnij** podczas odtwarzania na Macu czasem nic nie robiło i gubiło miejsce.
+- Prędkość ze starego stanu nie synchronizowała się.
+- Miejsce spoza listy plików zamykało aplikację Maca.
+
+Poprawki po drugiej rundzie sprawdzono testami, bez kolejnej oceny. Wcześniej testy wykryły, że Android potwierdzał stan także po nieudanym zapisie, bo `AtomicFile` nie zgłasza błędu. Zastąpiono go.
+
+### Do decyzji przed krokiem 1.8
+
+Reguły działają zgodnie z kontraktem, ale na urządzeniach widać dwa uciążliwe skutki:
+
+- Gdy jedno urządzenie gra, przewinięcie tej samej książki na drugim od razu wraca do miejsca grającego (K-6). Nie da się więc wybrać miejsca na zatrzymanym telefonie i użyć **Synchronizuj**.
+- W już przesłuchanym fragmencie takie przewinięcie, a także naciśnięcie odtwarzania na Macu, gdy gra telefon, wywołuje pytanie o miejsce. To drugie powinno zniknąć w kroku 1.8, gdy naciśnięcie zacznie przejmować słuchanie.
+
+**Ograniczenia.** Telefon łączy się tylko przy otwartej aplikacji, więc przy zgaszonym ekranie nie wysyła postępu. Połączenie w tle należy do kroku 1.8. Nie sprawdzono telefonu bez zasilania, macOS 14, Maca z Intelem ani prawdziwej książki. Do czasu D-07 każdy skok poza najdalszy postęp wymaga 30 s słuchania. Historia nie synchronizuje się, każde urządzenie zapamiętuje własne miejsca.
+
+**Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
+
+**Następny krok.** Krok 1.8 (POC-05), od decyzji powyżej.

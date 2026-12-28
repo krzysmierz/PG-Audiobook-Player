@@ -13,7 +13,19 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import pg.audiobook.domain.BookRecord
+import pg.audiobook.domain.Library
+import pg.audiobook.domain.PlayerChange
+import pg.audiobook.domain.Revision
+import pg.audiobook.domain.SyncedPlayer
 import pg.audiobook.domain.TrackPosition
+import pg.audiobook.domain.copyFingerprint
+import pg.audiobook.domain.furthestProgress
 import pg.audiobook.domain.globalPosition
 import pg.audiobook.domain.resumeInBook
 import pg.audiobook.domain.skipTarget
@@ -35,16 +47,56 @@ val Player.trackPosition: TrackPosition
 private val Player.isInLastTrack: Boolean
     get() = currentMediaItemIndex == mediaItemCount - 1
 
+/** Listening this far into a book before its files are recognized counts like picking the place. */
+private val LISTENED_FROM_START = TrackPosition(0, 60_000)
+
 enum class StorageProblem { UNREADABLE, NOT_SAVED }
 
 /** Applies the shared book rules for every caller: app UI, lock screen and media keys. */
 @OptIn(UnstableApi::class)
-class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : ForwardingPlayer(exo) {
+class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, private val copies: CopyReader) :
+    ForwardingPlayer(exo), SyncedPlayer {
     private val handler = Handler(exo.applicationLooper)
     private var interruptionMs: Long? = null
     private var pausedAt = System.currentTimeMillis()
     private var rewinding = false
     private var resumeOnceOpened = false
+
+    override var library = Library(UUID.randomUUID().toString())
+        private set
+    override var openBook: String? = null
+        private set
+    private val records = MutableStateFlow<BookRecord?>(null)
+    val record: StateFlow<BookRecord?> = records
+    override var openRecord: BookRecord? by records::value
+        private set
+    override var onChange: (PlayerChange) -> Unit = {}
+    override val durations: List<Long?>
+        get() = durationsMs
+    override val isActive: Boolean
+        get() = exo.playWhenReady && (exo.playbackState == Player.STATE_READY || exo.playbackState == Player.STATE_BUFFERING)
+
+    private var reportedActive = false
+    private var furthest = TrackPosition.START
+
+    /** Where the current stretch of listening began. */
+    private var anchor = TrackPosition.START
+
+    /** Whether the user picked a place in this book since opening it. Pressing play alone picks nothing. */
+    private var hasChosenPlace = false
+    private var digests: List<FileDigest>? = null
+
+    /** The copy that the saved record belongs to, until its files are checked again. */
+    private var expectedBook: String? = null
+    private val reader = Executors.newSingleThreadExecutor { work ->
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            work.run()
+        }, "copies")
+    }
+    private var wasUnreadable = false
+    private var identification = 0
+    private var identifying = false
 
     var onStorageProblemChanged: () -> Unit = {}
     var storageProblem: StorageProblem? = null
@@ -57,6 +109,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
     private val periodicSave = object : Runnable {
         override fun run() {
             save()
+            onChange(PlayerChange.PROGRESS)
             // At most 5 s of the book may be lost in a crash, so faster playback saves more often.
             handler.postDelayed(this, (5_000 / maxOf(playbackParameters.speed, 1f)).toLong())
         }
@@ -86,28 +139,76 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
                 handler.removeCallbacks(periodicSave)
+                val isOwnChange = ratePercent != openRecord?.ratePercent
                 if (exo.isPlaying) periodicSave.run() else save()
+                if (isOwnChange) onChange(PlayerChange.RATE)
             }
 
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                 if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+                if (!rewinding) countProgress(TrackPosition(old.mediaItemIndex, old.positionMs))
+                anchor = TrackPosition(new.mediaItemIndex, new.positionMs)
                 // A seek from a listener can deliver this event after seekTo returns.
-                if (rewinding) rewinding = false else onPositionChosen()
+                if (rewinding) {
+                    rewinding = false
+                } else {
+                    hasChosenPlace = true
+                    onPositionChosen()
+                }
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+                startBook()
                 exo.pause()
-                onPositionChosen()
+                onPositionChosen(PlayerChange.OPENED)
+                identify()
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (isActive == reportedActive) return
+                reportedActive = isActive
+                save()
+                onChange(if (reportedActive) PlayerChange.STARTED else PlayerChange.PAUSED)
+                if (reportedActive && openBook == null) identify()
             }
         })
+        identify()
+    }
+
+    private fun startBook() {
+        identification++
+        identifying = false
+        openBook = null
+        expectedBook = null
+        openRecord = null
+        digests = null
+        hasChosenPlace = false
+        furthest = TrackPosition.START
+        anchor = TrackPosition.START
     }
 
     /** The pause counts from the last chosen place, so resuming never rewinds away from it. */
-    private fun onPositionChosen() {
+    private fun onPositionChosen(change: PlayerChange = PlayerChange.MOVED) {
         interruptionMs = null
         pausedAt = System.currentTimeMillis()
         save()
+        onChange(change)
+    }
+
+    override fun setMediaItems(mediaItems: List<MediaItem>) {
+        save()
+        super.setMediaItems(mediaItems)
+    }
+
+    override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
+        save()
+        super.setMediaItems(mediaItems, resetPosition)
+    }
+
+    override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+        save()
+        super.setMediaItems(mediaItems, startIndex, startPositionMs)
     }
 
     override fun play() {
@@ -126,34 +227,172 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
 
     /** Media3 calls this when play is requested after the end. Its default would restart only the last file. */
     override fun seekToDefaultPosition() {
-        if (exo.playbackState == Player.STATE_ENDED) seekToDefaultPosition(0) else super.seekToDefaultPosition()
+        if (exo.playbackState == Player.STATE_ENDED) startOver() else super.seekToDefaultPosition()
     }
 
     /** A leftover periodic save would overwrite the position kept by the next service instance. */
     override fun release() {
-        handler.removeCallbacks(periodicSave)
+        handler.removeCallbacksAndMessages(null)
+        identification++
+        reader.shutdownNow()
         super.release()
     }
 
     fun save() {
-        if (exo.mediaItemCount == 0) return
+        capture()
+    }
+
+    override fun capture(): Boolean {
+        if (exo.mediaItemCount == 0) return true
+        val position = exo.trackPosition
+        countProgress(position)
+        val record = (openRecord ?: BookRecord(pausedAt, position, furthest))
+            .move(position, furthest, interruptionPlace, if (exo.isPlaying) System.currentTimeMillis() else pausedAt, library.installation)
+            .withRate(ratePercent, library.installation)
+        return persist(library, record, position)
+    }
+
+    override fun commit(change: (Library) -> Library): Boolean {
+        val next = change(library)
+        return apply(next, next.books[openBook] ?: openRecord)
+    }
+
+    override fun pauseForSync() {
+        exo.pause()
+        pausedAt = System.currentTimeMillis()
+        save()
+    }
+
+    override fun checkAdvancing(answer: (Boolean) -> Unit) {
+        val first = exo.trackPosition
+        if (!exo.isPlaying) return answer(false)
+        handler.postDelayed({ answer(exo.isPlaying && exo.trackPosition > first) }, 200)
+    }
+
+    /** **Cofnij** returns to the place replaced last by the other device or by starting over. */
+    fun undo() {
+        if (capture() && edit { it.undo(library.installation, System.currentTimeMillis()) }) onChange(PlayerChange.MOVED)
+    }
+
+    private fun edit(change: (BookRecord) -> BookRecord): Boolean = openRecord?.let { apply(library, change(it)) } == true
+
+    /** Saves first, so the player never stands in a place that the disk refused. */
+    private fun apply(next: Library, record: BookRecord?): Boolean {
+        val old = openRecord
+        if (record == null || old == null || exo.mediaItemCount == 0) return persist(next, record, exo.trackPosition)
+        val moves = record.place != old.place || record.cycle != old.cycle
+        val end = durationsMs.getOrNull(record.place.track)
+        val place = if (moves) record.place.copy(offsetMs = minOf(record.place.offsetMs, end ?: Long.MAX_VALUE)) else exo.trackPosition
+        val before = Triple(interruptionMs, pausedAt, furthest)
+        furthest = if (record.cycle == old.cycle) maxOf(furthest, record.furthest) else record.furthest
+        if (moves) {
+            interruptionMs = record.interruption?.let { globalPosition(durationsMs, it) }
+            pausedAt = record.pausedAtMs
+        }
+        if (!persist(next, record, place, record.ratePercent / 100f)) {
+            interruptionMs = before.first
+            pausedAt = before.second
+            furthest = before.third
+            return false
+        }
+        if (moves) {
+            resumeOnceOpened = false
+            rewinding = true
+            exo.seekTo(place.track, place.offsetMs)
+        }
+        if (record.ratePercent != ratePercent) exo.setPlaybackSpeed(record.ratePercent / 100f)
+        return true
+    }
+
+    private val ratePercent: Int
+        get() = (exo.playbackParameters.speed * 100).roundToInt()
+
+    private val interruptionPlace: TrackPosition?
+        get() = interruptionMs?.let { trackPosition(durationsMs, it) }
+
+    private fun countProgress(position: TrackPosition) {
+        furthest = furthestProgress(furthest, anchor, position, durationsMs)
+    }
+
+    private fun persist(
+        next: Library, record: BookRecord?, position: TrackPosition, speed: Float = exo.playbackParameters.speed,
+    ): Boolean {
+        val book = openBook
+        val whole = if (book != null && record != null) next.with(book, record) else next
         val tracks = List(exo.mediaItemCount) {
             val item = exo.getMediaItemAt(it)
             SavedTrack(item.mediaId, item.mediaMetadata.title.toString(), item.mediaMetadata.durationMs)
         }
         val now = if (exo.isPlaying) System.currentTimeMillis() else pausedAt
-        val position = exo.trackPosition
         try {
             store.save(
                 SavedState(
-                    tracks, position.track, position.offsetMs, exo.playbackParameters.speed, interruptionMs, now,
+                    tracks, position.track, position.offsetMs, speed, interruptionMs, now, whole, book ?: expectedBook, record,
+                    digests, hasChosenPlace = hasChosenPlace,
                 ),
             )
-            storageProblem = null
         } catch (e: IOException) {
             Log.e("BookPlayer", "Position not saved", e)
             storageProblem = StorageProblem.NOT_SAVED
+            return false
         }
+        // Synchronization can save before the user opens anything, so the warning would vanish unseen.
+        storageProblem = StorageProblem.UNREADABLE.takeIf { wasUnreadable && tracks.isEmpty() }
+        library = whole
+        openRecord = record
+        return true
+    }
+
+    // Recognizing the copy
+
+    private fun identify() {
+        if (exo.mediaItemCount == 0 || identifying) return
+        identifying = true
+        val request = ++identification
+        val uris = List(exo.mediaItemCount) { exo.getMediaItemAt(it).mediaId }
+        val known = digests.orEmpty()
+        reader.execute {
+            val found = copies.digest(uris, known)
+            handler.post {
+                if (request != identification) return@post
+                identifying = false
+                if (found != null) identified(found)
+            }
+        }
+    }
+
+    private fun identified(found: List<FileDigest>) {
+        val hashes = found.map { it.hash }
+        val book = copyFingerprint(hashes) ?: return
+        if (!capture()) return
+        val me = library.installation
+        val now = System.currentTimeMillis()
+        val mine = openRecord ?: return
+        val known = library.books[book]?.takeIf { it.fits(exo.mediaItemCount) }
+        val restored = book == expectedBook
+        val order = known?.revision?.comparedTo(mine.revision)
+        val record = when {
+            known != null && (!restored || order == Revision.Order.NEWER || order == Revision.Order.INDEPENDENT) -> {
+                // Opening continues from the saved place, also when play was pressed before the files were recognized.
+                val keepsOwnPlace = if (restored) isActive || order == Revision.Order.INDEPENDENT
+                else hasChosenPlace || mine.place >= LISTENED_FROM_START
+                if (keepsOwnPlace) known.jump(mine.place, furthest, interruptionPlace, mine.pausedAtMs, me, now, durationsMs)
+                else known
+            }
+            // Replaced files are another copy, so the revisions of the previous one say nothing about it.
+            !restored && (expectedBook != null || mine.revision == Revision()) ->
+                BookRecord(mine.pausedAtMs, mine.place, furthest, interruptionPlace).withRate(ratePercent, me)
+                    .let { if (mine.place == TrackPosition.START) it else it.touch(me) }
+            else -> mine
+        }.copy(hashes = hashes)
+        val before = Triple(digests, openBook, expectedBook)
+        digests = found
+        openBook = book
+        expectedBook = book
+        if (apply(library, record)) return onChange(PlayerChange.OPENED)
+        digests = before.first
+        openBook = before.second
+        expectedBook = before.third
     }
 
     private fun restore() {
@@ -162,10 +401,23 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
         } catch (e: IOException) {
             Log.e("BookPlayer", "Position not restored", e)
             storageProblem = StorageProblem.UNREADABLE
+            wasUnreadable = true
             return
         }
+        state.library?.let { library = it }
+        if (state.tracks.isEmpty()) return
         interruptionMs = state.interruptionMs
         pausedAt = state.pausedAt
+        expectedBook = state.openBook
+        digests = state.digests
+        hasChosenPlace = state.hasChosenPlace
+        // Without a record the whole way to the saved position counts as listened, because nothing says otherwise.
+        val place = TrackPosition(state.track, state.offsetMs)
+        val record = (state.record ?: BookRecord(state.pausedAt, place))
+            .withRate((state.rate * 100).roundToInt(), library.installation)
+        openRecord = record
+        furthest = record.furthest
+        anchor = place
         exo.setMediaItems(state.tracks.map { it.toMediaItem() }, state.track, state.offsetMs)
         exo.setPlaybackSpeed(state.rate)
         exo.prepare()
@@ -191,10 +443,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
         val position = exo.trackPosition
         // ExoPlayer moves a seek to the very end back by a fraction of a millisecond.
         val atEnd = exo.isInLastTrack && exo.duration != C.TIME_UNSET && position.offsetMs >= exo.duration - 1
-        if (atEnd || exo.playbackState == Player.STATE_ENDED) {
-            exo.seekTo(0, 0)
-            return
-        }
+        if (atEnd || exo.playbackState == Player.STATE_ENDED) return startOver()
         val pauseMs = maxOf(0, System.currentTimeMillis() - pausedAt)
         val resumed = resumeInBook(durations, position, interruptionMs, pauseMs) ?: return
         interruptionMs = resumed.interruptionMs
@@ -203,6 +452,11 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore) : Fo
             rewinding = true
             exo.seekTo(target.track, target.offsetMs)
         }
+    }
+
+    private fun startOver() {
+        val started = edit { it.startCycle(UUID.randomUUID().toString(), library.installation, System.currentTimeMillis()) }
+        if (started) onChange(PlayerChange.MOVED) else exo.seekTo(0, 0)
     }
 
     private fun skip(deltaMs: Long) {
