@@ -487,15 +487,13 @@ Po ponownej ocenie Gemini Neon zatwierdziło zmianę. Astra potwierdziła te pop
 
 Wcześniej testy wykryły, że Android potwierdzał stan także po nieudanym zapisie, bo `AtomicFile` nie zgłasza błędu. Zastąpiono go.
 
-### Do decyzji przed krokiem 1.8
+### Skutki reguły K-6 na urządzeniach
 
-Reguły działają zgodnie z kontraktem, ale na urządzeniach widać dwa uciążliwe skutki:
-
-- Gdy jedno urządzenie gra, przewinięcie tej samej książki na drugim od razu wraca do miejsca grającego (K-6). Nie da się więc wybrać miejsca na zatrzymanym telefonie i użyć **Synchronizuj**.
+- Gdy jedno urządzenie gra, przewinięcie tej samej książki na drugim od razu wraca do miejsca grającego. Nie da się więc wybrać miejsca na zatrzymanym telefonie i użyć **Synchronizuj**. **28 grudnia 2026 użytkownik potwierdził, że tak ma zostać.**
 - W już przesłuchanym fragmencie takie przewinięcie, a także naciśnięcie odtwarzania na Macu, gdy gra telefon, wywołuje pytanie o miejsce. To drugie powinno zniknąć w kroku 1.8, gdy naciśnięcie zacznie przejmować słuchanie.
 
 **Ograniczenia.** Telefon łączy się tylko przy otwartej aplikacji, więc przy zgaszonym ekranie nie wysyła postępu. Połączenie w tle należy do kroku 1.8. Nie sprawdzono telefonu bez zasilania, macOS 14, Maca z Intelem ani prawdziwej książki. Do czasu D-07 każdy skok poza najdalszy postęp wymaga 30 s słuchania. Historia nie synchronizuje się, każde urządzenie zapamiętuje własne miejsca.
 
 **Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
 
-**Następny krok.** Krok 1.8 (POC-05), od decyzji powyżej.
+**Następny krok.** Krok 1.8 (POC-05).

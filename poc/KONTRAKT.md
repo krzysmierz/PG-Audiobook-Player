@@ -13,7 +13,7 @@ Użytkownik rozstrzygnął D-03, D-05 i D-08 w [rejestrze decyzji](../README.md#
 | K-3 | Zwykłe naciśnięcie odtwarzania, gdy gra drugie urządzenie, pauzuje tamto. Ta sama książka przechodzi przez `TAKE`, inna przez `CLAIM`. Po odmowie `TAKE` lub `PREPARE`, na przykład z powodu innej kopii, urządzenie, które może odtwarzać, wysyła `CLAIM`. Po odmowie `CLAIM` nie rusza i pokazuje przyczynę. Po `RELEASED`, po `NOT_PLAYING` albo bez odpowiedzi w 2 s rusza lokalnie, od własnego miejsca. | Jedna aktywna sesja bez dwóch dźwięków po odmowie, ale brak sieci nie blokuje lokalnego słuchania. Gdy telefon nadal gra i wróci połączenie, Mac zapauzuje zgodnie z D-08. |
 | K-4 | Prędkość książki ma osobną rewizję. Po niezależnych zmianach obowiązuje prędkość z telefonu. | Różnica samej prędkości nie uzasadnia pytania ani konfliktu pozycji. |
 | K-5 | Kod ręczny ma 12 znaków i nie wymaga porównywania kodów na ekranach. | Zob. [parowanie](#parowanie). |
-| K-6 | Po niezależnych zmianach w tym samym cyklu, gdy gra jedno urządzenie, jego bieżące miejsce zostaje, nawet jeśli drugie ma dalszy postęp. Drugie miejsce trafia do historii, a najdalszy postęp to większy z dwóch. | D-08 i README rozstrzygają tylko dwa zatrzymane albo dwa grające urządzenia. |
+| K-6 | Po niezależnych zmianach w tym samym cyklu, gdy gra jedno urządzenie, jego bieżące miejsce zostaje, nawet jeśli drugie ma dalszy postęp. Drugie miejsce trafia do historii, a najdalszy postęp to większy z dwóch. Dotyczy to także przewinięcia na drugim urządzeniu w trakcie słuchania. | D-08 i README rozstrzygają tylko dwa zatrzymane albo dwa grające urządzenia. |
 
 ## Połączenie i tożsamość
 
