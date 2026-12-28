@@ -442,7 +442,25 @@ Osobna kopia aplikacji na telefonie, osobny katalog danych na Macu, trzy ciche p
 | Prawdziwy stan użytkownika w starym formacie, 551 plików, w kopii testowej | Miejsce zachowane. Pliki były dla kopii niedostępne, więc bez rozpoznania i odtwarzania |
 | Zapis książki z 551 plików podczas słuchania | Mediana 18 ms, najwięcej 30 ms, 213 kB |
 
-Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu i powtórzono dwa grające urządzenia, wybór telefonu, **Synchronizuj** z telefonu, zanik Wi-Fi i odłączenie. Pozostałych nie powtórzono. **Poprawek po drugim przeglądzie nie sprawdzono na urządzeniach**, tylko testami. Stan aplikacji użytkownika był po próbach identyczny z kopią sprzed prób, a kopię testową usunięto.
+Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu i powtórzono dwa grające urządzenia, wybór telefonu, **Synchronizuj** z telefonu, zanik Wi-Fi i odłączenie. Pozostałych wtedy nie powtórzono.
+
+**Po drugim przeglądzie** wykonano drugą serię, z parowaniem kodem ręcznym. Mała książka to trzy ciche pliki, a duża 14 plików WAV po 1,9 GB, których rozpoznanie trwa 27 s na Pixelu 9 i 14 s na MacBooku Pro.
+
+| Próba | Wynik |
+| --- | --- |
+| Duża książka otwarta ponownie i grająca, **Synchronizuj** z drugiego urządzenia, w obu kierunkach | Odmowa z wyjaśnieniem, odbiorca gra dalej |
+| Ta sama książka po rozpoznaniu | Wraca do zapisanego miejsca i gra dalej, telefon po 26 s |
+| Przewinięcie i 1,5× przed rozpoznaniem, potem otwarcie innej książki na telefonie | Oba zapisane w tle, Mac je przyjął |
+| Gra Mac, telefon rusza 1–2 s po uruchomieniu aplikacji, trzy razy | Mac pauzuje po 1,1 s |
+| **Synchronizuj**, gdy odbiorca gra, w obu kierunkach | Pytanie o zgodę, pauza i to samo miejsce |
+| Remis po zmianach bez połączenia, wybór Maca na telefonie | To samo miejsce, drugie w historii |
+| Restart aplikacji na telefonie | **Synchronizuj** aktywne |
+| Zanik Wi-Fi podczas **Synchronizuj** na Macu | Brak potwierdzenia, miejsca zgodne po połączeniu |
+| **Cofnij** na Macu, odłączenie z telefonu | Bez zmian względem pierwszej serii |
+
+**Błąd znaleziony w tej serii.** Po pauzie ExoPlayer poprawia podaną pozycję, w próbie najwyżej o 233 ms. Przy następnym połączeniu telefon zapisywał tę korektę jako zmianę użytkownika, w 4 z 8 pauz. Zmiana na Macu przestawała wtedy być jednostronna i pojawiało się zbędne pytanie. Telefon zachowuje teraz miejsce z chwili pauzy. Po poprawce 14 pauz nie dało żadnej takiej zmiany, a cofnięcie na Macu bez połączenia przeszło bez pytania. Poprawki pilnuje tylko próba na urządzeniu, bo odtwarzacz w testach nie robi takiej korekty.
+
+Otwierania kolejnej książki na Macu przed rozpoznaniem poprzedniej, podmiany plików i pełnego dysku nie sprawdzono na urządzeniach, tylko testami. Stan aplikacji użytkownika był po obu seriach identyczny z kopią sprzed prób, a kopię testową usunięto.
 
 ### Przegląd
 
