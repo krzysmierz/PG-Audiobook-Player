@@ -3,6 +3,7 @@ package pg.audiobook.link
 import org.junit.Assume.assumeTrue
 import java.io.BufferedReader
 import java.io.File
+import java.io.IOException
 import java.net.ServerSocket
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -12,7 +13,8 @@ import kotlin.test.assertEquals
 
 /** The real Mac code in `PairProbe`. `POC_PAIR_PROBE` is the path of the built program. */
 class MacProbe {
-    val port = ServerSocket(0).use { it.localPort }
+    /** Below the range from which macOS takes ports for outgoing connections, which could take this one before the Mac. */
+    val port = generateSequence { (20_000..45_000).random() }.first { isFree(it) }
     val addresses = listOf(MacAddress("127.0.0.1", port))
     private val saved = File.createTempFile("pair", ".json").apply { delete() }
     private var process: Process? = null
@@ -30,6 +32,13 @@ class MacProbe {
     fun tell(command: String): String {
         process!!.outputStream.apply { write("$command\n".toByteArray()) }.flush()
         return output.readLine()
+    }
+
+    private fun isFree(port: Int) = try {
+        ServerSocket(port).close()
+        true
+    } catch (_: IOException) {
+        false
     }
 
     fun stop() {

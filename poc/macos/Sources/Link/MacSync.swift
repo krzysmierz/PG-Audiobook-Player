@@ -157,6 +157,8 @@ import OSLog
             sendOpenState()
         }
         if change == .started, phone?.playing == true { checkPhone() }
+        // The phone has closed these questions, and only the save on this Mac failed.
+        for (book, theirs) in states where hasTakenProposal(theirs) { settle(book) }
         updateQuestions()
     }
 
@@ -191,10 +193,7 @@ import OSLog
         if let book, isReply {
             awaiting[book] = nil
             // The Mac repeats an answer by itself only when the phone's state has changed.
-            let me = player.library.installation
-            if let proposal = player.library.books[book]?.proposal,
-               state.revision == proposal.basis || state.revision[me] == proposal.state.revision[me]
-            { choices[book] = nil }
+            if state.revision == player.library.books[book]?.proposal?.basis || hasTakenProposal(state) { choices[book] = nil }
         }
         if re != nil, re == liveCheck {
             liveCheck = nil
@@ -257,8 +256,7 @@ import OSLog
 
         var lostToPhone = false
         if let proposal = mine.proposal {
-            let wasTaken = theirs.revision[me] == proposal.state.revision[me]
-            if wasTaken {
+            if hasTakenProposal(theirs) {
                 let isListening = isPlaying(book)
                 let hasMoved = mine.revision != proposal.macRevision || isListening
                 let keepsPlace = theirs.revision == proposal.state.revision && proposal.winner == .mac && hasMoved
@@ -330,6 +328,12 @@ import OSLog
 
     // MARK: Conflicts
 
+    private func hasTakenProposal(_ theirs: BookState) -> Bool {
+        guard let proposal = theirs.book.flatMap({ player.library.books[$0]?.proposal }) else { return false }
+        let me = player.library.installation
+        return theirs.revision[me] == proposal.state.revision[me]
+    }
+
     private func propose(_ winner: Side, _ book: String, _ theirs: BookState, choice: Side? = nil) {
         if choice == .phone, isPlaying(book) { player.pause() }
         let mine = state(of: book)
@@ -352,7 +356,7 @@ import OSLog
 
     /// The first answer counts, from either device.
     public func answer(_ id: String, with choice: Side) {
-        guard isConnected, let question = questions.first(where: { $0.id == id }), choices[question.book] == nil else { return }
+        guard isConnected, let question = questions.first(where: { $0.id == id }), !question.isAnswered else { return }
         choices[question.book] = choice
         settle(question.book)
     }
@@ -360,7 +364,7 @@ import OSLog
     private func updateQuestions() {
         questions = !isConnected ? [] : player.library.books.compactMap { book, record in
             guard let id = record.question, let phone = states[book] else { return nil }
-            return Question(id: id, book: book, mac: state(of: book), phone: phone, isAnswered: choices[book] != nil)
+            return Question(id: id, book: book, mac: state(of: book), phone: phone, isAnswered: choices[book] != nil || hasTakenProposal(phone))
         }
         .sorted { ($0.book == player.openBook ? 0 : 1, $0.id) < ($1.book == player.openBook ? 0 : 1, $1.id) }
     }

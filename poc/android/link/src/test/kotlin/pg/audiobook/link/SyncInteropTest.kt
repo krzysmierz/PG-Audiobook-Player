@@ -939,11 +939,13 @@ class SyncInteropTest {
         beforeHandling = { if (it.type == "RESOLVED") tell("disk full") }
         sync.answer(question, Side.PHONE)
         await("problem") { mac().notice == "storage" }
+        tell("answer mac")
         quiet()
         assertTrue(sync.view.questions.isEmpty())
         tell("disk ok")
-        phone.seek(0, 30_000)
-        assertAgreed(0, 30_000, TrackPosition(1, 600_000))
+        // Any action on the Mac saves the result again.
+        tell("rate 110")
+        assertAgreed(0, 10_000, TrackPosition(1, 600_000))
     }
 
     @Test

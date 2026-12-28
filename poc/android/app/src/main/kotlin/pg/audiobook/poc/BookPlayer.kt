@@ -427,6 +427,9 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
         if (!capture()) return
         val record = resolved(draft() ?: return, book, hashes)
         val before = Triple(digests, openBook, expectedBook)
+        val counted = furthest
+        // The progress counted so far can belong to another copy, and the record already holds what is valid.
+        furthest = record.furthest
         digests = found
         openBook = book
         expectedBook = book
@@ -434,6 +437,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
         digests = before.first
         openBook = before.second
         expectedBook = before.third
+        furthest = counted
     }
 
     private fun restore() {

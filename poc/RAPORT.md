@@ -455,7 +455,7 @@ Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu i powtó
 - Prędkość ze starego stanu nie synchronizowała się.
 - Miejsce spoza listy plików zamykało aplikację Maca.
 
-**Drugi przegląd** przeprowadziły niezależnie Astra 6.3 i Gemini Neon, każde w dwóch rundach. Większość usterek dotyczyła czasu, zanim odtwarzacz rozpozna pliki. Synchronizacja uważała wtedy otwartą książkę za zamkniętą. Poprawiono między innymi:
+**Drugi przegląd** przeprowadziły niezależnie Astra 6.3 i Gemini Neon, co najmniej w dwóch rundach. Większość usterek dotyczyła czasu, zanim odtwarzacz rozpozna pliki. Synchronizacja uważała wtedy otwartą książkę za zamkniętą. Poprawiono między innymi:
 
 - **Synchronizuj** zmieniało miejsce grającej książki bez pytania o zgodę.
 - Niezależne zmiany rozstrzygały się bez pytania, a potwierdzona prędkość wracała do starej.
@@ -465,7 +465,7 @@ Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu i powtó
 - Po błędzie zapisu nie dało się ponownie odpowiedzieć na pytanie.
 - Na telefonie **Synchronizuj** mogło pozostać nieaktywne po restarcie.
 
-Po ponownej ocenie Gemini Neon zatwierdziło zmianę. Astra potwierdziła te poprawki, ale znalazła pięć kolejnych przypadków brzegowych, między innymi miejsce i prędkość przechodzące na inną kopię po podmianie plików oraz odpowiedź na pytanie powtarzaną mimo błędu zapisu. Poprawiono je i sprawdzono testami, ale nikt już tych zmian niezależnie nie oceniał.
+Po ponownej ocenie Gemini Neon zatwierdziło zmianę. Astra potwierdziła te poprawki, ale znalazła pięć kolejnych przypadków brzegowych, między innymi miejsce i prędkość przechodzące na inną kopię po podmianie plików oraz odpowiedź na pytanie powtarzaną mimo błędu zapisu. Po poprawkach Astra w dodatkowej rundzie znalazła jeszcze cztery: najdalszy postęp przechodzący na inną kopię, źle rozpoznany plik podmieniony bez daty zmiany albo brakujący na Androidzie oraz zamknięte pytanie wracające na telefon po błędzie zapisu na Macu. Poprawiono je i sprawdzono testami, ale tych ostatnich zmian nikt już niezależnie nie oceniał.
 
 Wcześniej testy wykryły, że Android potwierdzał stan także po nieudanym zapisie, bo `AtomicFile` nie zgłasza błędu. Zastąpiono go.
 

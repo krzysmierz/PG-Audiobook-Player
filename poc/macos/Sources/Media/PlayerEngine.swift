@@ -421,10 +421,11 @@ public final class PlayerEngine: SyncedPlayer {
         let hashes = found.map(\.hash)
         guard let book = copyFingerprint(hashes), capture(), let draft else { return }
         let record = resolved(draft, book, hashes)
-        let before = (digests, openBook, expectedBook)
-        (digests, openBook, expectedBook) = (found, book, book)
+        let before = (digests, openBook, expectedBook, furthest)
+        // The progress counted so far can belong to another copy, and the record already holds what is valid.
+        (digests, openBook, expectedBook, furthest) = (found, book, book, record.furthest)
         guard apply(library, record) else {
-            (digests, openBook, expectedBook) = before
+            (digests, openBook, expectedBook, furthest) = before
             return
         }
         onChange?(.recognized)
@@ -434,28 +435,24 @@ public final class PlayerEngine: SyncedPlayer {
     @concurrent private nonisolated static func digest(_ urls: [URL], known: [FileDigest]) async -> [FileDigest]? {
         var digests: [FileDigest] = []
         for (index, url) in urls.enumerated() {
-            guard let (size, modified) = sizeAndTime(url) else { return nil }
-            if known.indices.contains(index), known[index].size == size, known[index].modified == modified {
-                digests.append(known[index])
-                continue
-            }
-            guard let hash = hash(url) else { return nil }
-            digests.append(FileDigest(size: size, modified: modified, hash: hash))
+            guard let digest = digest(url, known: known.indices.contains(index) ? known[index] : nil) else { return nil }
+            digests.append(digest)
         }
         return digests
+    }
+
+    private nonisolated static func digest(_ url: URL, known: FileDigest?) -> FileDigest? {
+        guard let values = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = values[.size] as? Int, let modified = values[.modificationDate] as? Date else { return nil }
+        if let known, known.size == size, known.modified == modified { return known }
+        return hash(url).map { FileDigest(size: size, modified: modified, hash: $0) }
     }
 
     /// A missing file does not make another copy, a changed one does.
     @concurrent private nonisolated static func hasNoOtherFiles(_ urls: [URL], than known: [FileDigest]) async -> Bool {
         urls.count == known.count && zip(urls, known).allSatisfy { url, digest in
-            sizeAndTime(url).map { $0 == (digest.size, digest.modified) } ?? true
+            Self.digest(url, known: digest).map { $0.hash == digest.hash } ?? true
         }
-    }
-
-    private nonisolated static func sizeAndTime(_ url: URL) -> (Int, Date)? {
-        guard let values = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = values[.size] as? Int, let modified = values[.modificationDate] as? Date else { return nil }
-        return (size, modified)
     }
 
     private nonisolated static func hash(_ url: URL) -> String? {

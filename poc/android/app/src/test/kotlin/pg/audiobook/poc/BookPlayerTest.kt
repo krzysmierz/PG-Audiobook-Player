@@ -357,6 +357,54 @@ class BookPlayerTest {
     }
 
     @Test
+    fun `missing file still belongs to the same copy`() = assertEquals(1_200, placeAfterLosingAFile(changesAnother = false))
+
+    @Test
+    fun `changed file without a date makes another copy also when one is missing`() =
+        assertEquals(500, placeAfterLosingAFile(changesAnother = true))
+
+    /** The place saved for the old copy after choosing 1.2 s in its files and opening another book. */
+    private fun placeAfterLosingAFile(changesAnother: Boolean): Long {
+        file(0).setLastModified(0)
+        val book = closed(recognized(restore(state(offsetMs = 500)))).openBook!!
+        file(2).delete()
+        if (changesAnother) {
+            file(0).writeBytes(file(0).readBytes().also { it[100] = 1 })
+            file(0).setLastModified(0)
+        }
+        val player = player()
+        player.seekTo(0, 1_200)
+        player.setMediaItems(tracks.subList(1, 2).map { it.toMediaItem() })
+        return recognized(player).library.books.getValue(book).place.offsetMs
+    }
+
+    @Test
+    fun `files replaced with another known copy keep its own place and progress`() {
+        val player = recognized(restore(state(offsetMs = 300).copy(tracks = tracks.take(1))))
+        val book = player.openBook
+        player.setMediaItems(tracks.subList(1, 2).map { it.toMediaItem() })
+        player.prepare()
+        recognized(player).play()
+        runUntil { player.currentPosition > 1_000 }
+        player.pause()
+        closed(player)
+        file(1).writeBytes(file(0).readBytes())
+
+        val replaced = recognized(player())
+        assertEquals(book, replaced.openBook)
+        assertEquals(TrackPosition(0, 300), replaced.trackPosition)
+        replaced.seekTo(0, 700)
+        assertEquals(TrackPosition(0, 300), replaced.openRecord?.furthest)
+    }
+
+    private fun file(track: Int) = File(Uri.parse(tracks[track].uri).path!!)
+
+    private fun closed(player: BookPlayer) = player.also {
+        it.release()
+        players.remove(it)
+    }
+
+    @Test
     fun `start is reported again when the sound begins`() {
         val player = recognized(restore(state()))
         val soundAtStart = mutableListOf<Boolean>()

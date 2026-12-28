@@ -269,6 +269,9 @@ func choicesBeforeRecognitionSurviveOpeningAnotherBook(isFileMissing: Bool) asyn
     await engine.open(a)
     try await recognized(engine)
     engine.setRate(1.5)
+    await engine.play()
+    #expect(await happens { engine.position.offsetMs > 300 })
+    engine.pause()
     await engine.seek(toGlobal: 70_000)
     try FileManager.default.removeItem(at: a[0])
     try FileManager.default.copyItem(at: b[0], to: a[0])
@@ -278,6 +281,9 @@ func choicesBeforeRecognitionSurviveOpeningAnotherBook(isFileMissing: Bool) asyn
     try await recognized(second)
     #expect(second.globalMs == 1_000)
     #expect(second.rate == 1.25)
+    let furthest = try #require(second.openRecord?.furthest)
+    await second.seek(toGlobal: 2_000)
+    #expect(second.openRecord?.furthest == furthest)
 }
 
 @MainActor @Test func placeInAChangedFileStaysOutOfTheOldCopyWhenAnotherFileIsMissing() async throws {
