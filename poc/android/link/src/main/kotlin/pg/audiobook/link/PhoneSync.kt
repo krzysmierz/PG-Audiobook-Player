@@ -66,6 +66,9 @@ class PhoneSync(
 
     /** The newest state of every book the Mac reported on this connection. */
     private val states = mutableMapOf<String, BookState>()
+
+    /** Books to settle once the player recognizes its open files. Until then any of them may be the one playing. */
+    private val deferred = mutableSetOf<String>()
     private var command: Command? = null
     private var grant: Grant? = null
     private var sentAtMs: Long? = null
@@ -82,13 +85,13 @@ class PhoneSync(
         this.send = send
         view = view.copy(connected = true, notice = null)
         player.capture()
-        player.library.books.keys.filter { it != player.openBook }.forEach { sendState(it) }
-        sendOpenState()
+        sendAllStates()
     }
 
     fun disconnected() {
         send = null
         states.clear()
+        deferred.clear()
         grant = null
         sentAtMs = null
         if (command != null) finishCommand(Notice.NoAnswer)
@@ -103,7 +106,7 @@ class PhoneSync(
         if (state != null && !state.isValid(state.book?.let { player.library.books[it]?.hashes })) return false
         when (message.type) {
             "STATE" -> received(state ?: return false)
-            "STATE_ACK" -> acknowledged(body.book, body.basis)
+            "STATE_ACK" -> acknowledged(body.book ?: return false, body.basis ?: return false)
             "STATE_GET" -> player.checkAdvancing { advancing -> sendOpenState(message.id, advancing) }
             "CONFLICT" -> {
                 val question = Question(body.conflict ?: return false, state?.book ?: return false, state)
@@ -121,11 +124,16 @@ class PhoneSync(
 
     private fun playerChanged(change: PlayerChange) {
         if (change == PlayerChange.PAUSED || change == PlayerChange.MOVED || change == PlayerChange.OPENED) grant?.isVoid = true
-        if (change != PlayerChange.PROGRESS && change != PlayerChange.PAUSED) view = view.copy(notice = null)
+        if (change == PlayerChange.STARTED || change == PlayerChange.MOVED || change == PlayerChange.OPENED) view = view.copy(notice = null)
         if (send == null) return
         val sentAt = sentAtMs
         if (change == PlayerChange.PROGRESS && sentAt != null && clockMs() - sentAt < SEND_INTERVAL_MS) return
-        sendOpenState()
+        if (change != PlayerChange.RECOGNIZED) return sendOpenState()
+        // Recognition can also finish for a book closed before it, so all of them count as changed.
+        sendAllStates()
+        val books = deferred.toList()
+        deferred.clear()
+        books.forEach { book -> states[book]?.let(::received) }
     }
 
     private fun stateOf(book: String?): BookState {
@@ -136,6 +144,11 @@ class PhoneSync(
 
     private fun sendState(book: String?, re: String? = null) {
         send?.invoke(LinkMessage("STATE", LinkBody(state = stateOf(book)), re))
+    }
+
+    private fun sendAllStates() {
+        player.library.books.keys.filter { it != player.openBook }.forEach { sendState(it) }
+        sendOpenState()
     }
 
     private fun sendOpenState(re: String? = null, playing: Boolean = player.isActive) {
@@ -150,10 +163,10 @@ class PhoneSync(
     }
 
     /** The Mac took the phone's state, so it now stands in the same place. */
-    private fun acknowledged(book: String?, revision: Revision?) {
-        val old = states[book ?: return] ?: return
+    private fun acknowledged(book: String, revision: Revision) {
+        val old = states[book] ?: return
         val mine = stateOf(book)
-        if (revision == null || mine.revision.comparedTo(revision) != Revision.Order.EQUAL) return
+        if (mine.revision.comparedTo(revision) != Revision.Order.EQUAL) return
         if (old.revision.comparedTo(revision) != Revision.Order.OLDER) return
         val taken = old.copy(revision = mine.revision, cycle = mine.cycle, place = mine.place, furthest = mine.furthest)
         states[book] = taken
@@ -167,6 +180,10 @@ class PhoneSync(
         states[book] = theirs
         // Taking the Mac's place now would change what the user asked to send.
         if (command?.book == book) return
+        if (player.isRecognizing) {
+            deferred += book
+            return
+        }
         if (book == player.openBook && !player.capture()) return notify(Notice.Storage)
         val me = player.library.installation
         val mine = player.library.books[book]
@@ -175,21 +192,23 @@ class PhoneSync(
             val record = BookRecord(wallMs()).adopt(theirs, me, wallMs(), emptyList()).adoptRate(theirs)
             return acknowledge(theirs, player.commit { it.with(book, record) })
         }
-        val withRate = when (mine.rateRevision.comparedTo(theirs.rateRevision)) {
-            Revision.Order.OLDER -> mine.adoptRate(theirs)
-            else -> mine
-        }
-        when (mine.revision.comparedTo(theirs.revision)) {
+        val rateOrder = mine.rateRevision.comparedTo(theirs.rateRevision)
+        val withRate = if (rateOrder == Revision.Order.OLDER) mine.adoptRate(theirs) else mine
+        // Only the Mac joins independent speeds, so it needs the phone's one instead of an acknowledgement.
+        val waitsForRate = rateOrder == Revision.Order.INDEPENDENT
+        when (val order = mine.revision.comparedTo(theirs.revision)) {
             Revision.Order.EQUAL, Revision.Order.NEWER -> {
-                acknowledge(theirs, withRate == mine || change(book) { withRate })
-                if (mine.revision.comparedTo(theirs.revision) == Revision.Order.NEWER) sendState(book)
+                val saved = withRate == mine || change(book) { withRate }
+                if (!waitsForRate || !saved) acknowledge(theirs, saved)
+                if (waitsForRate || order == Revision.Order.NEWER) sendState(book)
             }
             Revision.Order.OLDER ->
                 if (isPlaying(book)) {
                     // Listening here is a change of its own, also before its first periodic save.
                     if (change(book) { withRate.touch(me) }) sendState(book) else notify(Notice.Storage)
                 } else {
-                    acknowledge(theirs, change(book) { withRate.adopt(theirs, me, wallMs(), durationsOf(book)) })
+                    val saved = change(book) { withRate.adopt(theirs, me, wallMs(), durationsOf(book)) }
+                    if (waitsForRate && saved) sendState(book) else acknowledge(theirs, saved)
                 }
             Revision.Order.INDEPENDENT -> {
                 if (withRate != mine) change(book) { withRate }
@@ -216,14 +235,23 @@ class PhoneSync(
         val me = player.library.installation
         val mine = player.library.books[book]
         // The saved revision decides. Saving first would change it on every message while the phone is playing.
-        if (mine != null && command?.book != book && mine.revision.comparedTo(basis) == Revision.Order.EQUAL) {
+        val isCurrent = mine != null && mine.revision.comparedTo(basis) == Revision.Order.EQUAL
+        var taken = false
+        if (isCurrent && !player.isRecognizing && command?.book != book) {
             if (isPlaying(book) && choice == Side.MAC) player.pauseForSync()
             val keepsPlace = isPlaying(book)
-            val taken = (!keepsPlace || player.capture()) && change(book) {
+            taken = (!keepsPlace || player.capture()) && change(book) {
                 if (keepsPlace) it.keepPlace(result, me) else it.adopt(result, me, wallMs(), durationsOf(book), joint = true)
             }
-            if (taken) view = view.copy(questions = view.questions.filter { it.id != question && it.book != book })
+            if (taken) view = view.copy(
+                questions = view.questions.filter { it.id != question && it.book != book },
+                notice = view.notice.takeIf { it != Notice.Refused(SyncRefusal.CONFLICT) },
+            )
             else notify(Notice.Storage)
+        }
+        // The Mac repeats an answer by itself only when the phone's state has changed.
+        if (isCurrent && !taken) {
+            view = view.copy(questions = view.questions.map { if (it.id == question) it.copy(isAnswered = false) else it })
         }
         sendState(book, id)
     }
@@ -314,19 +342,17 @@ class PhoneSync(
         player.library.results[id]?.let { return reply(it, id) }
         if (!player.capture()) return reply(SyncResult(wallMs(), SyncRefusal.STORAGE), id)
         val copy = player.library.match(theirs)
-        val book = theirs.book
-        val record = player.library.books[book]
-        if (copy != CopyMatch.SAME || book == null || record == null) {
-            val reason = if (copy == CopyMatch.NO_COPY) SyncRefusal.NO_COPY else SyncRefusal.COPY_DIFFERS
-            return refuse(reason, stateOf(player.openBook), id)
-        }
+        val book = if (copy == CopyMatch.SAME) theirs.book else player.openBook
         val mine = stateOf(book)
         val question = view.questions.any { it.book == book } ||
             (mine.revision.comparedTo(theirs.revision) == Revision.Order.INDEPENDENT && judge(theirs, mine) == Verdict.ASK)
         val refusal = syncRefusal(
-            copy, question, mine.playing, check(token, book), mine.revision.comparedTo(basis) == Revision.Order.EQUAL,
+            player.isRecognizing, copy, question, mine.playing, check(token, book),
+            mine.revision.comparedTo(basis) == Revision.Order.EQUAL,
         )
-        if (refusal != null) return refuse(refusal, mine, id, if (refusal == SyncRefusal.ACTIVE) makeGrant(book) else null)
+        if (refusal != null || book == null) {
+            return refuse(refusal ?: SyncRefusal.COPY_DIFFERS, mine, id, if (refusal == SyncRefusal.ACTIVE) book?.let(::makeGrant) else null)
+        }
         grant = null
         if (mine.playing) player.pauseForSync()
         val me = player.library.installation
@@ -343,7 +369,7 @@ class PhoneSync(
         reply(player.library.results.getValue(id), id)
     }
 
-    private fun check(token: String?, book: String): GrantCheck {
+    private fun check(token: String?, book: String?): GrantCheck {
         if (token == null) return GrantCheck.NONE
         val given = grant
         if (given == null || given.token != token || given.book != book || given.isVoid) return GrantCheck.VOID

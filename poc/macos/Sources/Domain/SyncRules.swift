@@ -13,15 +13,19 @@ public func judge(mac: BookState, phone: BookState) -> Verdict {
 public enum SyncRefusal: String, Codable, Sendable {
     case noCopy = "NO_COPY", copyDiffers = "COPY_DIFFERS", storage = "STORAGE", active = "ACTIVE", stale = "STALE"
     case conflict = "CONFLICT", grantExpired = "GRANT_EXPIRED", grantVoid = "GRANT_VOID"
+    /// The receiver is still recognizing its open files.
+    case checking = "CHECKING"
 }
 
 public enum CopyMatch: String, Sendable { case same, noCopy = "NO_COPY", copyDiffers = "COPY_DIFFERS" }
 public enum GrantCheck: String, Sendable { case none, valid, expired, void }
 
 /// Nil when the receiver of `SYNC_SET` may set the place. `question` covers an open one and changes that need one.
+/// While `recognizing` its open files, the receiver cannot tell whether it is playing this very book.
 public func syncRefusal(
-    copy: CopyMatch, question: Bool, playing: Bool, grant: GrantCheck, basisIsCurrent: Bool
+    recognizing: Bool, copy: CopyMatch, question: Bool, playing: Bool, grant: GrantCheck, basisIsCurrent: Bool
 ) -> SyncRefusal? {
+    if recognizing { return .checking }
     switch copy {
     case .noCopy: return .noCopy
     case .copyDiffers: return .copyDiffers

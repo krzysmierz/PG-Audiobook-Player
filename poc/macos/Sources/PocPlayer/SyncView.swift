@@ -90,6 +90,7 @@ struct SyncView: View {
             case .conflict: "Najpierw wybierz właściwe miejsce poniżej."
             case .grantExpired: "Minęła minuta na potwierdzenie. Spróbuj ponownie."
             case .grantVoid: "Na telefonie zmieniło się odtwarzanie. Spróbuj ponownie."
+            case .checking: "Telefon jeszcze sprawdza pliki otwartej książki. Spróbuj ponownie za chwilę."
             case nil: "Telefon odrzucił zmianę."
             }
         }

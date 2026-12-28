@@ -47,9 +47,6 @@ val Player.trackPosition: TrackPosition
 private val Player.isInLastTrack: Boolean
     get() = currentMediaItemIndex == mediaItemCount - 1
 
-/** Listening this far into a book before its files are recognized counts like picking the place. */
-private val LISTENED_FROM_START = TrackPosition(0, 60_000)
-
 enum class StorageProblem { UNREADABLE, NOT_SAVED }
 
 /** Applies the shared book rules for every caller: app UI, lock screen and media keys. */
@@ -64,8 +61,12 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
 
     override var library = Library(UUID.randomUUID().toString())
         private set
-    override var openBook: String? = null
+    private val openBooks = MutableStateFlow<String?>(null)
+    val book: StateFlow<String?> = openBooks
+    override var openBook: String? by openBooks::value
         private set
+    override val isRecognizing: Boolean
+        get() = exo.mediaItemCount > 0 && openBook == null
     private val records = MutableStateFlow<BookRecord?>(null)
     val record: StateFlow<BookRecord?> = records
     override var openRecord: BookRecord? by records::value
@@ -84,6 +85,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
 
     /** Whether the user picked a place in this book since opening it. Pressing play alone picks nothing. */
     private var hasChosenPlace = false
+    private var hasChosenRate = false
     private var digests: List<FileDigest>? = null
 
     /** The copy that the saved record belongs to, until its files are checked again. */
@@ -97,6 +99,17 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
     private var wasUnreadable = false
     private var identification = 0
     private var identifying = false
+
+    /** What happened to a book before its files were recognized. */
+    private class Draft(
+        val record: BookRecord,
+        /** The copy that the record belongs to, unless its files have changed since. */
+        val expectedBook: String?,
+        val hasChosenPlace: Boolean, val hasChosenRate: Boolean, val durationsMs: List<Long?>,
+    )
+
+    /** Books closed before they were recognized. The reader goes on with them before it starts the next one. */
+    private val closed = mutableMapOf<Int, Draft>()
 
     var onStorageProblemChanged: () -> Unit = {}
     var storageProblem: StorageProblem? = null
@@ -122,6 +135,8 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
                 handler.removeCallbacks(periodicSave)
                 if (isPlaying) {
                     handler.post(periodicSave)
+                    // Reported before the sound when the file had to load first. The Mac asks again only after a new report.
+                    if (reportedActive) onChange(PlayerChange.STARTED)
                 } else {
                     pausedAt = System.currentTimeMillis()
                     save()
@@ -140,6 +155,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
                 handler.removeCallbacks(periodicSave)
                 val isOwnChange = ratePercent != openRecord?.ratePercent
+                if (isOwnChange) hasChosenRate = true
                 if (exo.isPlaying) periodicSave.run() else save()
                 if (isOwnChange) onChange(PlayerChange.RATE)
             }
@@ -184,6 +200,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
         openRecord = null
         digests = null
         hasChosenPlace = false
+        hasChosenRate = false
         furthest = TrackPosition.START
         anchor = TrackPosition.START
     }
@@ -196,18 +213,31 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
         onChange(change)
     }
 
-    override fun setMediaItems(mediaItems: List<MediaItem>) {
+    /** Another book is about to open. What the user did to an unrecognized one is saved once its files are known. */
+    private fun closeBook() {
         save()
+        val draft = draft() ?: return
+        val isUntouched = draft.expectedBook == null && !draft.hasChosenPlace && !draft.hasChosenRate &&
+            draft.record.place == TrackPosition.START
+        if (openBook != null || isUntouched) return
+        identify()
+        closed[identification] = draft
+    }
+
+    private fun draft() = openRecord?.let { Draft(it, expectedBook, hasChosenPlace, hasChosenRate, durationsMs) }
+
+    override fun setMediaItems(mediaItems: List<MediaItem>) {
+        closeBook()
         super.setMediaItems(mediaItems)
     }
 
     override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
-        save()
+        closeBook()
         super.setMediaItems(mediaItems, resetPosition)
     }
 
     override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
-        save()
+        closeBook()
         super.setMediaItems(mediaItems, startIndex, startPositionMs)
     }
 
@@ -328,7 +358,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
             store.save(
                 SavedState(
                     tracks, position.track, position.offsetMs, speed, interruptionMs, now, whole, book ?: expectedBook, record,
-                    digests, hasChosenPlace = hasChosenPlace,
+                    digests, hasChosenPlace = hasChosenPlace, hasChosenRate = hasChosenRate,
                 ),
             )
         } catch (e: IOException) {
@@ -354,42 +384,49 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
         reader.execute {
             val found = copies.digest(uris, known)
             handler.post {
-                if (request != identification) return@post
-                identifying = false
-                if (found != null) identified(found)
+                val draft = closed.remove(request)
+                if (request == identification) {
+                    identifying = false
+                    if (found != null) identified(found)
+                } else if (draft != null) keep(draft, found)
             }
         }
+    }
+
+    /** Without all files the expected copy is still the best guess, for example when one of them is missing. */
+    private fun keep(draft: Draft, found: List<FileDigest>?) {
+        val hashes = found?.map { it.hash } ?: library.books[draft.expectedBook]?.hashes ?: return
+        val book = copyFingerprint(hashes) ?: return
+        persist(library.with(book, resolved(draft, book, hashes)), openRecord, exo.trackPosition)
+    }
+
+    private fun resolved(draft: Draft, book: String, hashes: List<String>): BookRecord {
+        val me = library.installation
+        val mine = draft.record
+        val known = library.books[book]?.takeIf { it.fits(hashes.size) }
+        return when {
+            book == draft.expectedBook -> mine
+            known != null -> known.reopened(
+                mine, draft.hasChosenPlace, draft.hasChosenRate, me, System.currentTimeMillis(), draft.durationsMs,
+            )
+            // Replaced files are another copy, so the revisions of the previous one say nothing about it.
+            draft.expectedBook != null || mine.revision == Revision() ->
+                BookRecord(mine.pausedAtMs, mine.place, mine.furthest, mine.interruption).withRate(mine.ratePercent, me)
+                    .let { if (mine.place == TrackPosition.START) it else it.touch(me) }
+            else -> mine
+        }.copy(hashes = hashes)
     }
 
     private fun identified(found: List<FileDigest>) {
         val hashes = found.map { it.hash }
         val book = copyFingerprint(hashes) ?: return
         if (!capture()) return
-        val me = library.installation
-        val now = System.currentTimeMillis()
-        val mine = openRecord ?: return
-        val known = library.books[book]?.takeIf { it.fits(exo.mediaItemCount) }
-        val restored = book == expectedBook
-        val order = known?.revision?.comparedTo(mine.revision)
-        val record = when {
-            known != null && (!restored || order == Revision.Order.NEWER || order == Revision.Order.INDEPENDENT) -> {
-                // Opening continues from the saved place, also when play was pressed before the files were recognized.
-                val keepsOwnPlace = if (restored) isActive || order == Revision.Order.INDEPENDENT
-                else hasChosenPlace || mine.place >= LISTENED_FROM_START
-                if (keepsOwnPlace) known.jump(mine.place, furthest, interruptionPlace, mine.pausedAtMs, me, now, durationsMs)
-                else known
-            }
-            // Replaced files are another copy, so the revisions of the previous one say nothing about it.
-            !restored && (expectedBook != null || mine.revision == Revision()) ->
-                BookRecord(mine.pausedAtMs, mine.place, furthest, interruptionPlace).withRate(ratePercent, me)
-                    .let { if (mine.place == TrackPosition.START) it else it.touch(me) }
-            else -> mine
-        }.copy(hashes = hashes)
+        val record = resolved(draft() ?: return, book, hashes)
         val before = Triple(digests, openBook, expectedBook)
         digests = found
         openBook = book
         expectedBook = book
-        if (apply(library, record)) return onChange(PlayerChange.OPENED)
+        if (apply(library, record)) return onChange(PlayerChange.RECOGNIZED)
         digests = before.first
         openBook = before.second
         expectedBook = before.third
@@ -411,6 +448,7 @@ class BookPlayer(private val exo: ExoPlayer, private val store: StateStore, priv
         expectedBook = state.openBook
         digests = state.digests
         hasChosenPlace = state.hasChosenPlace
+        hasChosenRate = state.hasChosenRate
         // Without a record the whole way to the saved position counts as listened, because nothing says otherwise.
         val place = TrackPosition(state.track, state.offsetMs)
         val record = (state.record ?: BookRecord(state.pausedAt, place))

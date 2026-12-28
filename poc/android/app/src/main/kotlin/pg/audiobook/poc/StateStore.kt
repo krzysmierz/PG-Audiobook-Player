@@ -29,6 +29,7 @@ data class SavedState(
     val digests: List<FileDigest>? = null,
     val stamp: String? = null,
     val hasChosenPlace: Boolean = false,
+    val hasChosenRate: Boolean = false,
 )
 
 class StateStore(private val file: File) {

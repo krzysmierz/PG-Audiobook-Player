@@ -10,6 +10,7 @@
 //   Synchronization, where a file hash is any text:
 //     open <h1,h2>   opens a book with these files, 1 h each
 //     seek <track> <ms>, listen <ms>, play, pause, rate <percent>, cycle, undo
+//     files <unknown|known>   as after a restart, while the files are checked again
 //     disk <ok|full>
 //     sync, confirm, cancel, answer <mac|phone>
 //     new            a new installation with the same data, as after restoring a copy
@@ -71,6 +72,9 @@ var server = try await makeServer()
     case "rate": player.setRate(Int(words[1])!); print("OK")
     case "cycle": player.edit { $0.startCycle(UUID().uuidString, by: $1, nowMs: 0) }; print("OK")
     case "undo": player.edit { $0.undo(by: $1, nowMs: 0) }; print("OK")
+    case "files":
+        if words[1] == "unknown" { player.startRecognizing() } else { player.recognize() }
+        print("OK")
     case "disk": player.isDiskFull = words[1] == "full"; print("OK")
     case "sync": sync.sync(); print("OK")
     case "confirm": sync.confirm(); print("OK")

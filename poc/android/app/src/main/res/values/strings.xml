@@ -71,6 +71,7 @@
     <string name="refused_conflict">Najpierw wybierz właściwe miejsce poniżej.</string>
     <string name="refused_grant_expired">Minęła minuta na potwierdzenie. Spróbuj ponownie.</string>
     <string name="refused_grant_void">Na Macu zmieniło się odtwarzanie. Spróbuj ponownie.</string>
+    <string name="refused_checking">Mac jeszcze sprawdza pliki otwartej książki. Spróbuj ponownie za chwilę.</string>
     <string name="refused_unknown">Mac odrzucił zmianę.</string>
     <string name="conflict_title">Które miejsce zachować?</string>
     <string name="conflict_places">Miejsce w książce zmieniło się na obu urządzeniach. Drugie trafi do historii.</string>

@@ -13,7 +13,10 @@ import java.security.MessageDigest
 @OptIn(ExperimentalStdlibApi::class)
 class SimulatedPlayer : SyncedPlayer {
     override var library = Library("phone")
-    override var openBook: String? = null
+    private var loadedBook: String? = null
+    override val openBook: String? get() = loadedBook.takeUnless { isRecognizing }
+    override var isRecognizing = false
+        private set
     override val openRecord: BookRecord? get() = library.books[openBook]
     var fileMs = 3_600_000L
     override val durations: List<Long?> get() = openRecord?.hashes?.map { fileMs }.orEmpty()
@@ -29,9 +32,20 @@ class SimulatedPlayer : SyncedPlayer {
         val hashes = files.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toHexString() }
         val book = copyFingerprint(hashes)!!
         commit { it.with(book, (it.books[book] ?: BookRecord(0)).copy(hashes = hashes)) }
-        openBook = book
+        loadedBook = book
         load()
         onChange(PlayerChange.OPENED)
+    }
+
+    /** As after a restart, while the files are checked again. */
+    fun startRecognizing() {
+        isRecognizing = true
+    }
+
+    fun recognize() {
+        isRecognizing = false
+        capture()
+        onChange(PlayerChange.RECOGNIZED)
     }
 
     fun seek(track: Int, offsetMs: Long) {

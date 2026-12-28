@@ -717,6 +717,69 @@ class SyncInteropTest {
         await("refusal") { mac().notice.orEmpty().contains("conflict") }
         assertEquals(TrackPosition(0, 10_000), mine.place)
         assertEquals(TrackPosition(0, 20_000), record().place)
+        sync.answer(sync.view.questions.single(), Side.PHONE)
+        assertAgreed(0, 10_000, TrackPosition(1, 600_000))
+        assertNull(sync.view.notice)
+        assertNull(mac().notice)
+    }
+
+    // The open files are still being checked, so the player may be playing the very book in question.
+
+    @Test
+    fun macPlayingAnUnrecognizedBookIsNotMoved() {
+        agree()
+        tell("files unknown")
+        tell("play")
+        tell("listen 20000")
+        phone.seek(0, 3_000)
+        sync.sync()
+        await("refusal") { sync.view.notice == PhoneSync.Notice.Refused(SyncRefusal.CHECKING) }
+        assertTrue(mac().playing)
+        tell("files known")
+        await("place") { mine.place == TrackPosition(1, 620_000) }
+        assertTrue(mac().playing)
+        assertEquals(TrackPosition(1, 620_000), record().place)
+        assertEquals(TrackPosition(0, 3_000), mine.history.last().place)
+    }
+
+    @Test
+    fun phonePlayingAnUnrecognizedBookIsNotMoved() {
+        agree()
+        phone.startRecognizing()
+        phone.play()
+        phone.listen(20_000)
+        tell("seek 0 3000")
+        tell("sync")
+        await("refusal") { mac().notice.orEmpty().contains("checking") }
+        assertTrue(phone.isActive)
+        phone.recognize()
+        await("place") { record().place == TrackPosition(1, 620_000) }
+        assertTrue(phone.isActive)
+        assertEquals(TrackPosition(1, 620_000), mine.place)
+        assertEquals(TrackPosition(0, 3_000), record().history.last().place)
+    }
+
+    @Test
+    fun independentChangesDuringRecognitionStillAsk() {
+        agree()
+        disconnect()
+        tell("files unknown")
+        tell("seek 0 20000")
+        phone.seek(0, 10_000)
+        connect()
+        quiet()
+        assertTrue(sync.view.questions.isEmpty())
+        tell("files known")
+        await("question") { sync.view.questions.isNotEmpty() && mac().questions == 1 }
+        assertEquals(TrackPosition(0, 10_000), mine.place)
+        phone.startRecognizing()
+        sync.answer(sync.view.questions.single(), Side.MAC)
+        await("answer to repeat") { !sync.view.questions.single().isAnswered }
+        phone.recognize()
+        quiet()
+        assertEquals(TrackPosition(0, 10_000), mine.place)
+        sync.answer(sync.view.questions.single(), Side.MAC)
+        assertAgreed(0, 20_000, TrackPosition(1, 600_000))
     }
 
     // Copies
@@ -832,6 +895,22 @@ class SyncInteropTest {
     }
 
     // Messages
+
+    @Test
+    fun answerThatWasNotSavedCanBeRepeated() {
+        val question = makeTie()
+        tell("disk full")
+        sync.answer(question, Side.MAC)
+        await("question again") { mac().notice == "storage" && !sync.view.questions.single().isAnswered }
+        tell("disk ok")
+        phone.isDiskFull = true
+        sync.answer(question, Side.MAC)
+        await("problem") { sync.view.notice == PhoneSync.Notice.Storage && !sync.view.questions.single().isAnswered }
+        quiet()
+        phone.isDiskFull = false
+        sync.answer(question, Side.MAC)
+        assertAgreed(0, 20_000, TrackPosition(1, 600_000))
+    }
 
     @Test
     fun damagedStateClosesTheConnection() {

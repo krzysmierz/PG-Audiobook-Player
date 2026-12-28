@@ -21,17 +21,21 @@ fun judge(mac: BookState, phone: BookState): Verdict = when {
     else -> Verdict.PHONE
 }
 
-/** Reasons in `REFUSED`. Step 1.8 adds those of a transfer. */
+/** Reasons in `REFUSED`. Step 1.8 adds those of a transfer. [CHECKING] means still recognizing the open files. */
 @Serializable
-enum class SyncRefusal { NO_COPY, COPY_DIFFERS, STORAGE, ACTIVE, STALE, CONFLICT, GRANT_EXPIRED, GRANT_VOID }
+enum class SyncRefusal { NO_COPY, COPY_DIFFERS, STORAGE, ACTIVE, STALE, CONFLICT, GRANT_EXPIRED, GRANT_VOID, CHECKING }
 
 enum class CopyMatch { SAME, NO_COPY, COPY_DIFFERS }
 enum class GrantCheck { NONE, VALID, EXPIRED, VOID }
 
-/** Null when the receiver of `SYNC_SET` may set the place. [question] covers an open one and changes that need one. */
+/**
+ * Null when the receiver of `SYNC_SET` may set the place. [question] covers an open one and changes that need one.
+ * While [recognizing] its open files, the receiver cannot tell whether it is playing this very book.
+ */
 fun syncRefusal(
-    copy: CopyMatch, question: Boolean, playing: Boolean, grant: GrantCheck, basisIsCurrent: Boolean,
+    recognizing: Boolean, copy: CopyMatch, question: Boolean, playing: Boolean, grant: GrantCheck, basisIsCurrent: Boolean,
 ): SyncRefusal? = when {
+    recognizing -> SyncRefusal.CHECKING
     copy == CopyMatch.NO_COPY -> SyncRefusal.NO_COPY
     copy == CopyMatch.COPY_DIFFERS -> SyncRefusal.COPY_DIFFERS
     question -> SyncRefusal.CONFLICT

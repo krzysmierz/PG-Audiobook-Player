@@ -337,6 +337,38 @@ class BookPlayerTest {
     }
 
     @Test
+    fun `choices before recognition survive opening another book`() {
+        val player = recognized(restore(state(track = 2, offsetMs = 500)))
+        val book = player.openBook!!
+        player.setMediaItems(tracks.map { it.toMediaItem() })
+        player.seekTo(1, 1_500)
+        player.setPlaybackSpeed(1.5f)
+        assertNull(player.openBook)
+        player.setMediaItems(tracks.take(1).map { it.toMediaItem() })
+        player.setPlaybackSpeed(1f)
+        recognized(player)
+        val left = player.library.books.getValue(book)
+        assertEquals(TrackPosition(1, 1_500) to 150, left.place to left.ratePercent)
+        assertEquals(TrackPosition.START, player.trackPosition)
+        player.setMediaItems(tracks.map { it.toMediaItem() })
+        recognized(player)
+        assertEquals(TrackPosition(1, 1_500), player.trackPosition)
+        assertEquals(1.5f, player.playbackParameters.speed)
+    }
+
+    @Test
+    fun `start is reported again when the sound begins`() {
+        val player = recognized(restore(state()))
+        val soundAtStart = mutableListOf<Boolean>()
+        player.onChange = { if (it == PlayerChange.STARTED) soundAtStart += player.isPlaying }
+        player.seekTo(2, 0)
+        assertEquals(Player.STATE_BUFFERING, player.playbackState)
+        player.play()
+        runUntil { player.currentPosition > 100 }
+        assertEquals(listOf(false, true), soundAtStart)
+    }
+
+    @Test
     fun `place outside the opened files is ignored`() {
         val player = recognized(restore(state()))
         val book = player.openBook!!

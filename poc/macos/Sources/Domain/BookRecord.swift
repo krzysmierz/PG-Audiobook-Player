@@ -88,13 +88,18 @@ public struct BookRecord: Codable, Equatable, Sendable {
         touch(by: me)
     }
 
-    /// Listening that began before the copy was recognized replaces the place saved earlier.
-    public mutating func jump(
-        to place: TrackPosition, furthest: TrackPosition, interruption: TrackPosition?, pausedAtMs: Int64, by me: String,
-        nowMs: Int64, durationsMs: [Int64?]
+    /// The files of a reopened book are recognized only after a while. `draft` holds what happened to it until then.
+    /// The saved place stays unless the user picked another one or listened for a minute.
+    public mutating func reopen(
+        _ draft: BookRecord, hasChosenPlace: Bool, hasChosenRate: Bool, by me: String, nowMs: Int64, durationsMs: [Int64?]
     ) {
-        if distanceMs(self.place, place, durationsMs).map({ $0 >= significantMs }) ?? true { remember(nowMs) }
-        move(to: place, furthest: max(self.furthest, furthest), interruption: interruption, pausedAtMs: pausedAtMs, by: me)
+        if hasChosenRate { setRate(draft.ratePercent, by: me) }
+        let listened = distanceMs(.start, draft.place, durationsMs) ?? draft.place.offsetMs
+        guard hasChosenPlace || listened >= significantMs else { return }
+        if distanceMs(place, draft.place, durationsMs).map({ $0 >= significantMs }) ?? true { remember(nowMs) }
+        move(
+            to: draft.place, furthest: max(furthest, draft.furthest), interruption: draft.interruption,
+            pausedAtMs: draft.pausedAtMs, by: me)
     }
 
     /// Marks the current place as a change of its own, for example when it wins over a newer one from the other device.
@@ -204,7 +209,7 @@ public struct BookRecord: Codable, Equatable, Sendable {
     }
 
     private mutating func remember(_ nowMs: Int64) {
-        guard place != .start || furthest != .start else { return }
+        guard cycle != firstCycle || place != .start || furthest != .start else { return }
         history.removeAll { nowMs - $0.atMs > historyMs }
         history.append(HistoryEntry(cycle: cycle, place: place, furthest: furthest, atMs: nowMs))
     }

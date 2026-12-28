@@ -17,6 +17,7 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var digests: [FileDigest]?
     public var stamp: String?
     public var hasChosenPlace: Bool?
+    public var hasChosenRate: Bool?
 }
 
 /// Lets a restart skip hashing files that have not changed.
@@ -28,8 +29,14 @@ public struct FileDigest: Codable, Equatable, Sendable {
 
 private struct InvalidState: Error {}
 
-/// Listening this far into a book before its files are recognized counts like picking the place.
-private let listenedFromStart = TrackPosition(track: 0, offsetMs: 60_000)
+/// What happened to a book before its files were recognized.
+private struct Draft {
+    let record: BookRecord
+    /// The copy that the record belongs to, unless its files have changed since.
+    let expectedBook: String?
+    let hasChosenPlace, hasChosenRate: Bool
+    let durationsMs: [Int64?]
+}
 
 @MainActor @Observable
 public final class PlayerEngine: SyncedPlayer {
@@ -66,10 +73,14 @@ public final class PlayerEngine: SyncedPlayer {
     @ObservationIgnored private var anchor = TrackPosition.start
     /// Whether the user picked a place in this book since opening it. Pressing play alone picks nothing.
     @ObservationIgnored private var hasChosenPlace = false
+    @ObservationIgnored private var hasChosenRate = false
     @ObservationIgnored private var digests: [FileDigest]?
     /// The copy that the saved record belongs to, until its files are checked again.
     @ObservationIgnored private var expectedBook: String?
     @ObservationIgnored private var identification: Task<Void, Never>?
+    /// Books closed before they were recognized. Their identification goes on, and the next one waits for it.
+    @ObservationIgnored private var closed: [Int: Draft] = [:]
+    @ObservationIgnored private var closedIdentification: Task<Void, Never>?
     /// Written to the state and beside it on the first save. A restored older state no longer matches the second file.
     @ObservationIgnored private var stamp: String?
 
@@ -90,6 +101,8 @@ public final class PlayerEngine: SyncedPlayer {
     isolated deinit {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
     }
+
+    public var isRecognizing: Bool { !files.isEmpty && openBook == nil }
 
     public var globalMs: Int64? { Domain.globalPosition(durationsMs: durationsMs, at: position) }
 
@@ -211,6 +224,7 @@ public final class PlayerEngine: SyncedPlayer {
 
     public func setRate(_ value: Float) {
         rate = value
+        hasChosenRate = true
         if isPlaying { player.rate = value }
         save()
         onChange?(.rate)
@@ -299,7 +313,7 @@ public final class PlayerEngine: SyncedPlayer {
                 files: files, track: position.track, offsetMs: position.offsetMs, rate: rate,
                 interruptionMs: interruptionMs, pausedAt: isPlaying ? .now : pausedAt, library: library,
                 openBook: openBook ?? expectedBook, record: record, digests: digests, stamp: try currentStamp(),
-                hasChosenPlace: hasChosenPlace)
+                hasChosenPlace: hasChosenPlace, hasChosenRate: hasChosenRate)
             try JSONEncoder().encode(state).write(to: stateFile, options: .atomic)
             // Synchronization can save before the user opens anything, so the warning would vanish unseen.
             stateError = wasUnreadable && files.isEmpty ? Self.unreadableMessage : nil
@@ -328,47 +342,85 @@ public final class PlayerEngine: SyncedPlayer {
 
     private func identify() {
         guard identification == nil else { return }
-        let (urls, known, book) = (files, digests ?? [], loadedBook)
+        let (urls, known, book, previous) = (files, digests ?? [], loadedBook, closedIdentification)
         identification = Task(priority: .utility) {
+            await previous?.value
             let found = await Self.digest(urls, known: known)
-            guard book == loadedBook, !Task.isCancelled else { return }
-            identification = nil
-            if let found { identified(found) }
+            if book == loadedBook {
+                identification = nil
+                if let found { identified(found) }
+            } else if let draft = closed.removeValue(forKey: book) {
+                keep(draft, found)
+            }
         }
+    }
+
+    private var draft: Draft? {
+        openRecord.map {
+            Draft(
+                record: $0, expectedBook: expectedBook, hasChosenPlace: hasChosenPlace, hasChosenRate: hasChosenRate,
+                durationsMs: durationsMs)
+        }
+    }
+
+    /// Another book is about to open. What the user did to an unrecognized one is saved once its files are known.
+    private func close() {
+        if openBook == nil, let draft, draft.expectedBook != nil || draft.hasChosenPlace || draft.hasChosenRate
+            || draft.record.place != .start
+        {
+            identify()
+            closed[loadedBook] = draft
+            closedIdentification = identification
+        } else {
+            identification?.cancel()
+        }
+        identification = nil
+    }
+
+    /// Without all files the expected copy is still the best guess, for example when one of them is missing.
+    private func keep(_ draft: Draft, _ found: [FileDigest]?) {
+        let hashes = found?.map(\.hash) ?? draft.expectedBook.flatMap { library.books[$0]?.hashes }
+        guard let hashes, let book = copyFingerprint(hashes) else { return }
+        var next = library
+        next.books[book] = resolved(draft, book, hashes)
+        _ = persist(next, openRecord)
+    }
+
+    private func resolved(_ draft: Draft, _ book: String, _ hashes: [String]) -> BookRecord {
+        let me = library.installation
+        var record = draft.record
+        if book == draft.expectedBook {
+            // Nothing else changes the library during recognition, except that unpairing closes the question.
+            record.proposal = library.books[book]?.proposal
+            record.question = library.books[book]?.question
+        } else if var known = library.books[book], known.fits(tracks: hashes.count) {
+            known.reopen(
+                record, hasChosenPlace: draft.hasChosenPlace, hasChosenRate: draft.hasChosenRate, by: me,
+                nowMs: milliseconds(.now), durationsMs: draft.durationsMs)
+            record = known
+        } else if draft.expectedBook != nil || record.revision == Revision() {
+            // Replaced files are another copy, so the revisions of the previous one say nothing about it.
+            record = BookRecord(
+                place: record.place, furthest: record.furthest, interruption: record.interruption,
+                pausedAtMs: record.pausedAtMs)
+            record.setRate(draft.record.ratePercent, by: me)
+            if record.place != .start { record.touch(by: me) }
+        }
+        record.hashes = hashes
+        return record
     }
 
     private func identified(_ found: [FileDigest]) {
         let hashes = found.map(\.hash)
-        guard let book = copyFingerprint(hashes), capture(), var record = openRecord else { return }
-        let me = library.installation
-        let known = library.books[book].flatMap { $0.fits(tracks: files.count) ? $0 : nil }
-        let isRestored = book == expectedBook
-        if var known, !isRestored || [.newer, .independent].contains(known.revision.compared(to: record.revision)) {
-            // Opening continues from the saved place, also when play was pressed before the files were recognized.
-            let keepsOwnPlace = isRestored
-                ? isPlaying || known.revision.compared(to: record.revision) == .independent
-                : hasChosenPlace || record.place >= listenedFromStart
-            if keepsOwnPlace {
-                known.jump(
-                    to: record.place, furthest: furthest, interruption: interruptionPlace, pausedAtMs: record.pausedAtMs,
-                    by: me, nowMs: milliseconds(.now), durationsMs: durationsMs)
-            }
-            record = known
-        } else if !isRestored, expectedBook != nil || record.revision == Revision() {
-            // Replaced files are another copy, so the revisions of the previous one say nothing about it.
-            record = BookRecord(
-                place: record.place, furthest: furthest, interruption: interruptionPlace, pausedAtMs: record.pausedAtMs)
-            record.setRate(ratePercent, by: me)
-            if record.place != .start { record.touch(by: me) }
-        }
-        record.hashes = hashes
+        guard let book = copyFingerprint(hashes), capture(), let draft else { return }
+        let record = resolved(draft, book, hashes)
         let before = (digests, openBook, expectedBook)
         (digests, openBook, expectedBook) = (found, book, book)
         guard apply(library, record) else {
             (digests, openBook, expectedBook) = before
             return
         }
-        onChange?(.opened)
+        onChange?(.recognized)
     }
 
     /// Nil when any file cannot be read.
@@ -469,6 +521,7 @@ public final class PlayerEngine: SyncedPlayer {
     @concurrent private nonisolated static func measureMp3(_ url: URL) async -> Int64? { mp3DurationMs(url) }
 
     private func show(_ state: SavedState, durationsMs: [Int64?]) {
+        close()
         loadedBook += 1
         player.pause()
         player.removeAllItems()
@@ -481,8 +534,6 @@ public final class PlayerEngine: SyncedPlayer {
         rate = state.rate
         interruptionMs = state.interruptionMs
         pausedAt = state.pausedAt
-        identification?.cancel()
-        identification = nil
         openBook = nil
         expectedBook = state.openBook
         digests = state.digests
@@ -492,6 +543,7 @@ public final class PlayerEngine: SyncedPlayer {
         openRecord = record
         furthest = record.furthest
         hasChosenPlace = state.hasChosenPlace ?? false
+        hasChosenRate = state.hasChosenRate ?? false
         anchor = position
     }
 

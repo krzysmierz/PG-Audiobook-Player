@@ -61,10 +61,12 @@ Licznik należy do instalacji, a nie do telefonu lub Maca jako takiego. Nowa ins
 
 - PoC nie ma biblioteki, więc wydanie oznacza odcisk kopii: SHA-256 skrótów plików zapisanych szesnastkowo i rozdzielonych znakiem nowego wiersza. Pole `open` wskazuje książkę otwartą w odtwarzaczu. Po połączeniu urządzenia wymieniają stany wszystkich znanych książek, także zmienionych bez połączenia i już zamkniętych.
 - Pierwszy cykl ma na każdym urządzeniu ten sam identyfikator. Inaczej osobne rozpoczęcie książki na telefonie i Macu zawsze wymagałoby pytania. Kolejne cykle mają losowe identyfikatory.
+- Dopóki urządzenie rozpoznaje pliki otwartej książki, nie wie, czy gra właśnie tę, której dotyczy komunikat. Słucha się wtedy normalnie, ale stany z drugiego urządzenia czekają, wyniku konfliktu telefon nie przyjmuje, a na `SYNC_SET` odpowiedzią jest `CHECKING`. Po rozpoznaniu urządzenie wysyła stany wszystkich książek i rozpatruje te, które czekały. Gdy brakuje pliku, trwa to do jego powrotu albo do otwarcia innej książki.
+- Ponownie otwarta książka wraca do zapisanego miejsca i prędkości, chyba że przed rozpoznaniem użytkownik przewinął ją, słuchał od początku co najmniej minutę albo zmienił prędkość. Otwarcie kolejnej książki nie usuwa tych zmian, ale zamknięcie aplikacji przed rozpoznaniem poprzedniej już tak.
 - Różnica do 100 ms w tym samym pliku nie jest zmianą, bo koniec pliku bywa podawany o ułamek milisekundy wcześniej.
 - Prędkość jest całkowitym procentem, na przykład 125.
-- Różnicę w jednym cyklu od 60 s uznaje się za istotną dla historii. Przegrane miejsce po konflikcie trafia tam zawsze.
-- `STATE_ACK` podaje książkę i przyjętą rewizję, a powstaje tylko wtedy, gdy zapis zawiera już wszystko z tego stanu. Na starszy albo niezależny `STATE` urządzenie odpowiada własnym. Mac nie potwierdza, dopóki trwa konflikt.
+- Różnicę w jednym cyklu od 60 s uznaje się za istotną dla historii. Przegrane miejsce po konflikcie trafia tam zawsze, także początek nowego cyklu. Pomija się tylko nietknięty początek pierwszego.
+- `STATE_ACK` podaje książkę i przyjętą rewizję, a powstaje tylko wtedy, gdy zapis zawiera już wszystko z tego stanu. Na starszy albo niezależny `STATE`, także z niezależną prędkością, urządzenie odpowiada własnym. Mac nie potwierdza, dopóki trwa konflikt.
 - Przywróconą starszą kopię danych rozpoznaje znacznik zapisywany przy każdym uruchomieniu w stanie i w osobnym pliku. Niezgodność nadaje nowy identyfikator instalacji. Kopii przywróconej w trakcie działania aplikacji znacznik nie wykryje.
 
 - Miejsce wyznacza ścieżka i czas w pliku. Odbiorca sam wylicza czas globalny. Różnica powyżej 100 ms trafia do diagnostyki.
@@ -103,7 +105,7 @@ Licznik Maca równy numerowi z propozycji oznacza przyjęcie, także po ponownym
 
 - Do odpowiedzi żadne dane się nie zmieniają, a reguły automatyczne dla tego wydania są wstrzymane. Każde urządzenie może słuchać od swojego miejsca, co nie zamyka pytania. Przeniesienie i **Synchronizuj** porównują najpierw stany obu urządzeń. Otwarte pytanie albo niezależne zmiany, które go wymagają, dają `CONFLICT` w `REFUSED` razem ze stanem odbiorcy. Nowe pytanie otwiera Mac.
 - Odpowiedź wymaga połączenia i wybiera telefon albo Maca. Telefon wysyła ją w `RESOLVE`. Mac przyjmuje pierwszą, a kolejne pomija. Jeśli gra niewybrane urządzenie, pauzuje i zapisuje miejsce.
-- Obowiązuje aktualne miejsce wybranego urządzenia. Mac przekazuje je w `RESOLVED` razem z wyborem, tak jak wynik automatyczny. Gdy telefon nie przyjął wyniku, bo zmienił w tym czasie stan, Mac liczy od nowa dla tego samego wyboru.
+- Obowiązuje aktualne miejsce wybranego urządzenia. Mac przekazuje je w `RESOLVED` razem z wyborem, tak jak wynik automatyczny. Gdy telefon nie przyjął wyniku, bo zmienił w tym czasie stan, Mac liczy od nowa dla tego samego wyboru. Gdy stan się nie zmienił, a wyniku nie udało się zapisać na którymś urządzeniu, odpowiedź przepada i oba pozwalają wybrać ponownie.
 - Pytanie zamyka dopiero przyjęcie wyniku przez telefon. Zerwane połączenie unieważnia niedokończoną odpowiedź. Po powrocie Mac ponownie wysyła `CONFLICT`, jeśli zmiany nadal są niezależne.
 - Gdy zmiany przestaną być niezależne, na przykład po `SYNC_APPLIED`, Mac zamyka pytanie przez `RESOLVED` z nowszym stanem i bez wyboru, tak jak wynik automatyczny, czyli z nowym numerem licznika.
 - Niewybrane miejsce trafia do historii.
@@ -168,7 +170,7 @@ Koperta zawiera `v`, `type`, `id`, `re` (ID komunikatu, na który odpowiada) i `
 | Synchronizuj | `SYNC_SET`, `SYNC_APPLIED`, `REFUSED` |
 | Przeniesienie | `TAKE`, `PREPARE`, `WAITING`, `READY`, `START`, `STARTED`, `FAILED`, `CANCEL`, `CANCELLED`, `REFUSED` |
 
-**Przyczyny `REFUSED`**, każda z własnym polskim tekstem: `NO_COPY`, `COPY_DIFFERS`, `FILE_UNAVAILABLE`, `STORAGE`, `NO_OUTPUT`, `AUDIO_BUSY`, `LID_CLOSED`, `NOT_PLAYING`, `ACTIVE`, `STALE`, `CONFLICT`, `BUSY`, `GRANT_EXPIRED`, `GRANT_VOID`, `TAP_EXPIRED`.
+**Przyczyny `REFUSED`**, każda z własnym polskim tekstem: `NO_COPY`, `COPY_DIFFERS`, `FILE_UNAVAILABLE`, `STORAGE`, `NO_OUTPUT`, `AUDIO_BUSY`, `LID_CLOSED`, `NOT_PLAYING`, `ACTIVE`, `STALE`, `CONFLICT`, `BUSY`, `GRANT_EXPIRED`, `GRANT_VOID`, `TAP_EXPIRED`, `CHECKING`.
 
 Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należy do MVP-04 i dostanie osobny opis w etapie 2.
 

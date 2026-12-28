@@ -30,19 +30,20 @@ fun SyncSection(model: MacViewModel) {
     val player by PlaybackService.player.collectAsState()
     val current = player ?: return
     val record by current.record.collectAsState()
+    val openBook by current.book.collectAsState()
     val mine = record ?: return
     val view = state.sync
 
     Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (view.connected) {
-            Text(macPlace(view.mac, current.openBook))
+            Text(macPlace(view.mac, openBook))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ model.synchronize() }, enabled = current.openBook != null && !view.syncing && view.questions.none { it.book == current.openBook }) {
+                OutlinedButton({ model.synchronize() }, enabled = openBook != null && !view.syncing && view.questions.none { it.book == openBook }) {
                     Text(stringResource(R.string.sync))
                 }
             }
             Text(
-                stringResource(if (current.openBook == null) R.string.sync_checking else R.string.sync_hint),
+                stringResource(if (openBook == null) R.string.sync_checking else R.string.sync_hint),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -51,9 +52,9 @@ fun SyncSection(model: MacViewModel) {
             val ok = it == PhoneSync.Notice.SetOnMac || it == PhoneSync.Notice.SetByMac
             Text(text(it), color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
         }
-        (view.questions.find { it.book == current.openBook } ?: view.questions.firstOrNull())?.let { question ->
-            val here = if (question.book == current.openBook) mine else current.library.books[question.book]
-            if (here != null) QuestionCard(question, here, question.book == current.openBook) { model.answer(question, it) }
+        (view.questions.find { it.book == openBook } ?: view.questions.firstOrNull())?.let { question ->
+            val here = if (question.book == openBook) mine else current.library.books[question.book]
+            if (here != null) QuestionCard(question, here, question.book == openBook) { model.answer(question, it) }
         }
         mine.history.lastOrNull()?.let { last ->
             Text(stringResource(R.string.previous_place, place(last.place)))
@@ -114,6 +115,7 @@ private fun text(notice: PhoneSync.Notice) = stringResource(
             SyncRefusal.CONFLICT -> R.string.refused_conflict
             SyncRefusal.GRANT_EXPIRED -> R.string.refused_grant_expired
             SyncRefusal.GRANT_VOID -> R.string.refused_grant_void
+            SyncRefusal.CHECKING -> R.string.refused_checking
             null -> R.string.refused_unknown
         }
     },

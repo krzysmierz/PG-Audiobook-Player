@@ -33,7 +33,7 @@ class BookSyncTest {
     @Serializable
     data class SyncSetCase(
         val name: String, val copy: String, val question: Boolean, val playing: Boolean, val grant: String,
-        val basisIsCurrent: Boolean, val refusal: SyncRefusal?,
+        val basisIsCurrent: Boolean, val refusal: SyncRefusal?, val recognizing: Boolean = false,
     )
 
     @Serializable
@@ -43,13 +43,15 @@ class BookSyncTest {
         @SerialName("set") SET,
         @SerialName("keep") KEEP,
         @SerialName("undo") UNDO,
+        @SerialName("reopen") REOPEN,
     }
 
     @Serializable
     data class OperationCase(
         val name: String, val operation: Operation, val by: String, val record: BookRecord, val expected: BookRecord,
         val place: TrackPosition? = null, val furthest: TrackPosition? = null, val state: BookState? = null,
-        val joint: Boolean = false, val nowMs: Long, val durations: List<Long?>,
+        val joint: Boolean = false, val draft: BookRecord? = null, val hasChosenPlace: Boolean = false,
+        val hasChosenRate: Boolean = false, val nowMs: Long, val durations: List<Long?>,
     )
 
     private inline fun <reified T> cases(file: String): List<T> =
@@ -78,8 +80,8 @@ class BookSyncTest {
     @Test
     fun `sync refusal matches shared cases`() = cases<SyncSetCase>("sync-set.json").forEach {
         val refusal = syncRefusal(
-            CopyMatch.valueOf(it.copy.uppercase()), it.question, it.playing, GrantCheck.valueOf(it.grant.uppercase()),
-            it.basisIsCurrent,
+            it.recognizing, CopyMatch.valueOf(it.copy.uppercase()), it.question, it.playing,
+            GrantCheck.valueOf(it.grant.uppercase()), it.basisIsCurrent,
         )
         assertEquals(it.refusal, refusal, it.name)
     }
@@ -92,6 +94,9 @@ class BookSyncTest {
             Operation.SET -> it.record.set(assertNotNull(it.state), it.by, it.nowMs)
             Operation.KEEP -> it.record.keepPlace(assertNotNull(it.state), it.by)
             Operation.UNDO -> it.record.undo(it.by, it.nowMs)
+            Operation.REOPEN -> it.record.reopened(
+                assertNotNull(it.draft), it.hasChosenPlace, it.hasChosenRate, it.by, it.nowMs, it.durations,
+            )
         }
         assertEquals(it.expected, record, it.name)
     }

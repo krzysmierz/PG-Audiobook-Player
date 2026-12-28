@@ -40,6 +40,8 @@ import OSLog
     /// Questions already sent on this connection.
     @ObservationIgnored private var asked: Set<String> = []
     @ObservationIgnored private var choices: [String: Side] = [:]
+    /// Books to settle once the player recognizes its open files. Until then any of them may be the one playing.
+    @ObservationIgnored private var deferred: Set<String> = []
     @ObservationIgnored private var liveCheck: String?
     @ObservationIgnored private var command: Command?
     @ObservationIgnored private var grant: Grant?
@@ -78,8 +80,7 @@ import OSLog
         isConnected = true
         notice = nil
         _ = player.capture()
-        for book in player.library.books.keys where book != player.openBook { sendState(of: book) }
-        sendOpenState()
+        sendAllStates()
         updateQuestions()
     }
 
@@ -87,7 +88,7 @@ import OSLog
         send = nil
         isConnected = false
         phone = nil
-        (states, awaiting, asked, choices) = ([:], [:], [], [:])
+        (states, awaiting, asked, choices, deferred) = ([:], [:], [], [:], [])
         (liveCheck, grant, lastSent) = (nil, nil, nil)
         if command != nil { finishCommand(.noAnswer) }
         updateQuestions()
@@ -120,7 +121,9 @@ import OSLog
         case LinkMessage.Kind.state:
             guard let state = message.body.state else { return false }
             received(state, re: message.re)
-        case LinkMessage.Kind.stateAck: acknowledged(message.body.book, message.body.basis)
+        case LinkMessage.Kind.stateAck:
+            guard let book = message.body.book, let basis = message.body.basis else { return false }
+            acknowledged(book, basis)
         case LinkMessage.Kind.stateGet: sendOpenState(re: message.id)
         case LinkMessage.Kind.resolve:
             guard let id = message.body.conflict, let choice = message.body.choice else { return false }
@@ -144,7 +147,15 @@ import OSLog
         if [.started, .moved, .opened].contains(change) { notice = nil }
         guard isConnected else { return }
         if change == .progress, let lastSent, now() - lastSent < Self.sendInterval { return }
-        sendOpenState()
+        if change == .recognized {
+            // Recognition can also finish for a book closed before it, so all of them count as changed.
+            sendAllStates()
+            let books = deferred
+            deferred = []
+            for book in books { settle(book) }
+        } else {
+            sendOpenState()
+        }
         if change == .started, phone?.playing == true { checkPhone() }
         updateQuestions()
     }
@@ -159,6 +170,11 @@ import OSLog
 
     private func sendState(of book: String?, re: String? = nil) {
         send?(LinkMessage(type: LinkMessage.Kind.state, re: re, body: .init(state: state(of: book))))
+    }
+
+    private func sendAllStates() {
+        for book in player.library.books.keys where book != player.openBook { sendState(of: book) }
+        sendOpenState()
     }
 
     private func sendOpenState(re: String? = nil) {
@@ -192,8 +208,8 @@ import OSLog
     }
 
     /// The phone took this Mac's state, so it now stands in the same place.
-    private func acknowledged(_ book: String?, _ revision: Revision?) {
-        guard let book, let revision, var taken = states[book], player.library.books[book]?.revision == revision,
+    private func acknowledged(_ book: String, _ revision: Revision) {
+        guard var taken = states[book], player.library.books[book]?.revision == revision,
               taken.revision.compared(to: revision) == .older else { return }
         let mine = state(of: book)
         (taken.revision, taken.cycle, taken.place, taken.furthest) = (mine.revision, mine.cycle, mine.place, mine.furthest)
@@ -212,7 +228,11 @@ import OSLog
     private func settle(_ book: String, isReply: Bool = false) {
         defer { updateQuestions() }
         guard let theirs = states[book], command?.book != book, awaiting[book] == nil else { return }
-        guard book != player.openBook || player.capture() else { return notice = .storage }
+        guard !player.isRecognizing else {
+            deferred.insert(book)
+            return
+        }
+        guard book != player.openBook || player.capture() else { return notSaved(book) }
         let me = player.library.installation
         guard var mine = player.library.books[book] else {
             // Kept for the day when the same files are opened here.
@@ -241,11 +261,15 @@ import OSLog
                     record.question = nil
                     if keepsPlace { record.keepPlace(after: theirs, by: me) }
                 }) else { return }
+                if notice == .refused(.conflict) { notice = nil }
                 if keepsPlace { return sendState(of: book) }
             } else {
                 guard change(book, { $0.proposal = nil }) else { return }
-                // The phone is busy or its disk refused. Its next state starts this again.
-                if isReply, theirs.revision == proposal.basis { return }
+                // The phone is busy or its disk refused. Its next state starts this again, but an answer has to be repeated.
+                if isReply, theirs.revision == proposal.basis {
+                    choices[book] = nil
+                    return
+                }
             }
             mine = player.library.books[book] ?? mine
         }
@@ -432,23 +456,22 @@ import OSLog
         // The disk decides last, so nothing is answered as applied before it is saved.
         guard player.capture() else { return reply(SyncResult(refusal: .storage, state: nil, atMs: wallMs), to: id) }
         let copy = player.library.match(theirs)
-        guard copy == .same, let book = theirs.book, let record = player.library.books[book] else {
-            return refuse(copy == .noCopy ? .noCopy : .copyDiffers, state(of: player.openBook), id)
-        }
+        let book = copy == .same ? theirs.book : player.openBook
         let mine = state(of: book)
-        let needsQuestion = record.question != nil
+        let needsQuestion = book.flatMap { player.library.books[$0]?.question } != nil
             || (mine.revision.compared(to: theirs.revision) == .independent && judge(mac: mine, phone: theirs) == .ask)
         let refusal = syncRefusal(
-            copy: copy, question: needsQuestion, playing: mine.playing, grant: check(token, book),
-            basisIsCurrent: basis == mine.revision)
+            recognizing: player.isRecognizing, copy: copy, question: needsQuestion, playing: mine.playing,
+            grant: check(token, book), basisIsCurrent: basis == mine.revision)
         if let refusal {
-            refuse(refusal, mine, id, grant: refusal == .active ? makeGrant(book) : nil)
-            if refusal == .conflict, awaiting[book] == nil {
+            refuse(refusal, mine, id, grant: refusal == .active ? book.map(makeGrant) : nil)
+            if refusal == .conflict, let book, awaiting[book] == nil {
                 states[book] = theirs
                 settle(book)
             }
             return
         }
+        guard let book else { return }
         self.grant = nil
         if mine.playing { player.pause() }
         let me = player.library.installation
@@ -468,7 +491,7 @@ import OSLog
         updateQuestions()
     }
 
-    private func check(_ token: String?, _ book: String) -> GrantCheck {
+    private func check(_ token: String?, _ book: String?) -> GrantCheck {
         guard let token else { return .none }
         guard let grant, grant.token == token, grant.book == book, !grant.isVoid else { return .void }
         return now() < grant.deadline ? .valid : .expired
@@ -507,8 +530,17 @@ import OSLog
             edit(&record)
             library.books[book] = record
         }
-        if !isSaved { notice = .storage }
+        if !isSaved { notSaved(book) }
         return isSaved
+    }
+
+    /// An answer that was not saved has to be given again, so the phone gets the question once more too.
+    private func notSaved(_ book: String) {
+        notice = .storage
+        guard choices.removeValue(forKey: book) != nil, let id = player.library.books[book]?.question,
+              let theirs = states[book] else { return }
+        asked.remove(id)
+        ask(book, theirs)
     }
 
     private func save(_ book: String, ack state: BookState, _ edit: (inout BookRecord?) -> Void) {

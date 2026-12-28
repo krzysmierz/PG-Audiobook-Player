@@ -219,3 +219,40 @@ func onlyASeekReplacesTheSavedPlaceOfAReopenedBook(seeks: Bool) async throws {
     #expect(second.position == TrackPosition(track: 1, offsetMs: 500))
     #expect(second.library.books[old]?.place == TrackPosition(track: 1, offsetMs: 500))
 }
+
+/// Opening another book must not wait for the files of the previous one, and must not lose what was done to it.
+@MainActor @Test(arguments: [false, true])
+func choicesBeforeRecognitionSurviveOpeningAnotherBook(isFileMissing: Bool) async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let files = try makeBook(in: dir)
+    let other = try makeBook(in: dir.appending(path: "other"), seconds: [6])
+    var engine = try await opened(dir, files)
+    await engine.seek(toGlobal: 5_500)
+    if isFileMissing {
+        // A restored book belongs to its copy also when one of its files is gone for good.
+        try FileManager.default.removeItem(at: files[1])
+        engine = PlayerEngine(stateFile: dir.appending(path: "state.json"), muted: true)
+        await engine.restore()
+    } else {
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: files[2].path)
+        await engine.open(files)
+    }
+    await engine.seek(toGlobal: 1_000)
+    engine.setRate(1.5)
+    #expect(engine.openBook == nil)
+    if !isFileMissing { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: files[2].path) }
+    let opening = engine.library.books.keys.first
+    await engine.open(other)
+    engine.setRate(1)
+    try await recognized(engine)
+    let left = try #require(opening.flatMap { engine.library.books[$0] })
+    #expect(left.place == TrackPosition(track: 0, offsetMs: 1_000))
+    #expect(left.ratePercent == 150)
+    #expect(engine.position == .start)
+    guard !isFileMissing else { return }
+    await engine.open(files)
+    try await recognized(engine)
+    #expect(engine.globalMs == 1_000)
+    #expect(engine.rate == 1.5)
+}

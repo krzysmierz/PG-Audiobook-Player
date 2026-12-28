@@ -66,13 +66,19 @@ data class BookRecord(
         return same.copy(place = to, furthest = furthest).touch(by)
     }
 
-    /** Listening that began before the copy was recognized replaces the place saved earlier. */
-    fun jump(
-        to: TrackPosition, furthest: TrackPosition, interruption: TrackPosition?, pausedAtMs: Long, by: String, nowMs: Long,
-        durationsMs: List<Long?>,
+    /**
+     * The files of a reopened book are recognized only after a while. [draft] holds what happened to it until then.
+     * The saved place stays unless the user picked another one or listened for a minute.
+     */
+    fun reopened(
+        draft: BookRecord, hasChosenPlace: Boolean, hasChosenRate: Boolean, by: String, nowMs: Long, durationsMs: List<Long?>,
     ): BookRecord {
-        val far = (distanceMs(place, to, durationsMs) ?: Long.MAX_VALUE) >= SIGNIFICANT_MS
-        return (if (far) remembering(nowMs) else this).move(to, maxOf(this.furthest, furthest), interruption, pausedAtMs, by)
+        val saved = if (hasChosenRate) withRate(draft.ratePercent, by) else this
+        val listened = distanceMs(TrackPosition.START, draft.place, durationsMs) ?: draft.place.offsetMs
+        if (!hasChosenPlace && listened < SIGNIFICANT_MS) return saved
+        val far = (distanceMs(place, draft.place, durationsMs) ?: Long.MAX_VALUE) >= SIGNIFICANT_MS
+        return (if (far) saved.remembering(nowMs) else saved)
+            .move(draft.place, maxOf(furthest, draft.furthest), draft.interruption, draft.pausedAtMs, by)
     }
 
     /** Marks the current place as a change of its own, for example when it wins over a newer one from the other device. */
@@ -131,8 +137,10 @@ data class BookRecord(
         return (distanceMs(place, state.place, durationsMs) ?: return true) >= SIGNIFICANT_MS
     }
 
-    private fun remembering(nowMs: Long) = if (furthest == TrackPosition.START && place == TrackPosition.START) this else
-        copy(history = history.filter { nowMs - it.atMs <= 90 * DAY_MS } + HistoryEntry(cycle, place, furthest, nowMs))
+    private fun remembering(nowMs: Long): BookRecord {
+        if (cycle == FIRST_CYCLE && furthest == TrackPosition.START && place == TrackPosition.START) return this
+        return copy(history = history.filter { nowMs - it.atMs <= 90 * DAY_MS } + HistoryEntry(cycle, place, furthest, nowMs))
+    }
 }
 
 /** Everything this device remembers for the other one. */

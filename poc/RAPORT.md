@@ -413,10 +413,10 @@ Nieudanego zapisu na dysku telefonu, Maca bez IPv4 i zmian na ekranach nie odtwo
 
 ### Między kodem telefonu i Maca
 
-43 testy łączą kod synchronizacji z telefonu z kodem Maca przez rzeczywisty TLS na jednym komputerze, z udawanymi odtwarzaczami. Obejmują wszystkie próby negatywne z wiersza 1.7 [kontraktu](KONTRAKT.md#próby-w-krokach-1618) i dwa grające urządzenia.
+47 testów łączy kod synchronizacji z telefonu z kodem Maca przez rzeczywisty TLS na jednym komputerze, z udawanymi odtwarzaczami. Obejmują wszystkie próby negatywne z wiersza 1.7 [kontraktu](KONTRAKT.md#próby-w-krokach-1618) i dwa grające urządzenia.
 
-- **Losowe ciągi działań.** 1201 ciągów ze zerwaniami, zgubionymi wiadomościami, pełnym dyskiem i odpowiedziami w dowolnej chwili zakończyło się zgodnym stanem. Na ostatecznym kodzie powtórzono 251, z kontrolą pytania na obu ekranach.
-- **Celowo zepsute reguły.** Stałe testy wykrywają wszystkie dziewięć sprawdzonych. Dwie początkowo uchodziły uwadze, więc testy uzupełniono.
+- **Losowe ciągi działań.** 1201 ciągów ze zerwaniami, zgubionymi wiadomościami, pełnym dyskiem i odpowiedziami w dowolnej chwili zakończyło się zgodnym stanem. Po pierwszym przeglądzie powtórzono 251, z kontrolą pytania na obu ekranach. Po drugim ich nie powtórzono.
+- **Celowo zepsute reguły.** Stałe testy wykryły wszystkie dziewięć sprawdzonych. Dwie początkowo uchodziły uwadze, więc testy uzupełniono.
 - **Błąd z kroku 1.6.** Serwer Maca mógł zamknąć nowe połączenie w trakcie zestawiania, bo po 10 s sprawdzał je po adresie w pamięci, przejętym po wcześniejszym. Poprawiono.
 
 ### Pixel 9 i aplikacja Maca
@@ -442,11 +442,11 @@ Osobna kopia aplikacji na telefonie, osobny katalog danych na Macu, trzy ciche p
 | Prawdziwy stan użytkownika w starym formacie, 551 plików, w kopii testowej | Miejsce zachowane. Pliki były dla kopii niedostępne, więc bez rozpoznania i odtwarzania |
 | Zapis książki z 551 plików podczas słuchania | Mediana 18 ms, najwięcej 30 ms, 213 kB |
 
-Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu. Na ostatecznej wersji powtórzono dwa grające urządzenia, wybór telefonu, **Synchronizuj** z telefonu, zanik Wi-Fi i odłączenie. Pozostałych nie powtórzono. Stan aplikacji użytkownika był po próbach identyczny z kopią sprzed prób, a kopię testową usunięto.
+Po tej serii zmieniono jeszcze czyszczenie komunikatu przy połączeniu i powtórzono dwa grające urządzenia, wybór telefonu, **Synchronizuj** z telefonu, zanik Wi-Fi i odłączenie. Pozostałych nie powtórzono. **Poprawek po drugim przeglądzie nie sprawdzono na urządzeniach**, tylko testami. Stan aplikacji użytkownika był po próbach identyczny z kopią sprzed prób, a kopię testową usunięto.
 
 ### Przegląd
 
-Jeden niezależny przegląd w dwóch rundach znalazł dziewięć błędów, głównie w prawdziwych odtwarzaczach. Wszystkie poprawiono, w tym:
+**Pierwszy przegląd**, w dwóch rundach, znalazł dziewięć błędów, głównie w prawdziwych odtwarzaczach. Wszystkie poprawiono, w tym:
 
 - Drugie pytanie w tym samym połączeniu nie docierało do telefonu.
 - Naciśnięcie odtwarzania zaraz po ponownym otwarciu książki zastępowało zapisane miejsce początkiem.
@@ -455,7 +455,17 @@ Jeden niezależny przegląd w dwóch rundach znalazł dziewięć błędów, gł�
 - Prędkość ze starego stanu nie synchronizowała się.
 - Miejsce spoza listy plików zamykało aplikację Maca.
 
-Poprawki po drugiej rundzie sprawdzono testami, bez kolejnej oceny. Wcześniej testy wykryły, że Android potwierdzał stan także po nieudanym zapisie, bo `AtomicFile` nie zgłasza błędu. Zastąpiono go.
+**Drugi przegląd** przeprowadziły niezależnie Astra 6.3 i Gemini Neon. Większość usterek dotyczyła czasu, zanim odtwarzacz rozpozna pliki. Synchronizacja uważała wtedy otwartą książkę za zamkniętą. Poprawiono między innymi:
+
+- **Synchronizuj** zmieniało miejsce grającej książki bez pytania o zgodę.
+- Niezależne zmiany rozstrzygały się bez pytania, a potwierdzona prędkość wracała do starej.
+- Wejście w drugi plik po krótkim wstępie liczyło się jak minuta słuchania i zastępowało zapisane miejsce.
+- Otwarcie kolejnej książki gubiło przewinięcie, a rozpoznanie także zmianę prędkości.
+- Oba urządzenia mogły grać do 15 s, gdy telefon ruszał z opóźnieniem, bo wczytywał plik.
+- Po błędzie zapisu nie dało się ponownie odpowiedzieć na pytanie.
+- Na telefonie **Synchronizuj** mogło pozostać nieaktywne po restarcie.
+
+Wcześniej testy wykryły, że Android potwierdzał stan także po nieudanym zapisie, bo `AtomicFile` nie zgłasza błędu. Zastąpiono go.
 
 ### Do decyzji przed krokiem 1.8
 

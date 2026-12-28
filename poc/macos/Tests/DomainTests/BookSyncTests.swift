@@ -38,6 +38,7 @@ private struct ConflictCase: Decodable {
 
 private struct SyncSetCase: Decodable {
     let name, copy, grant: String
+    let recognizing: Bool?
     let question, playing, basisIsCurrent: Bool
     let refusal: String?
 }
@@ -48,6 +49,8 @@ private struct OperationCase: Decodable {
     let place, furthest: TrackPosition?
     let state: BookState?
     let joint: Bool?
+    let draft: BookRecord?
+    let hasChosenPlace, hasChosenRate: Bool?
     let nowMs: Int64
     let durations: [Int64?]
 }
@@ -87,7 +90,8 @@ private struct OperationCase: Decodable {
     #expect(!cases.isEmpty)
     for c in cases {
         let refusal = syncRefusal(
-            copy: try #require(CopyMatch(rawValue: c.copy)), question: c.question, playing: c.playing,
+            recognizing: c.recognizing ?? false, copy: try #require(CopyMatch(rawValue: c.copy)), question: c.question,
+            playing: c.playing,
             grant: try #require(GrantCheck(rawValue: c.grant)), basisIsCurrent: c.basisIsCurrent)
         #expect(refusal?.rawValue == c.refusal, "\(c.name)")
     }
@@ -108,6 +112,10 @@ private struct OperationCase: Decodable {
         case "set": record.set(try #require(c.state), by: c.by, nowMs: c.nowMs)
         case "keep": record.keepPlace(after: try #require(c.state), by: c.by)
         case "undo": record.undo(by: c.by, nowMs: c.nowMs)
+        case "reopen":
+            record.reopen(
+                try #require(c.draft), hasChosenPlace: try #require(c.hasChosenPlace),
+                hasChosenRate: try #require(c.hasChosenRate), by: c.by, nowMs: c.nowMs, durationsMs: c.durations)
         default: Issue.record("\(c.operation)")
         }
         #expect(record == c.expected, "\(c.name)")

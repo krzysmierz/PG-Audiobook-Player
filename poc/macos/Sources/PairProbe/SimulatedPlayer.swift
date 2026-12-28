@@ -10,7 +10,9 @@ func simulatedHash(_ name: String) -> String {
 /// Follows the rules of the real player without sound. Time moves only by `listen`.
 @MainActor final class SimulatedPlayer: SyncedPlayer {
     private(set) var library = Library()
-    private(set) var openBook: String?
+    private var loadedBook: String?
+    var openBook: String? { isRecognizing ? nil : loadedBook }
+    private(set) var isRecognizing = false
     private(set) var isPlaying = false
     var onChange: ((PlayerChange) -> Void)?
     var isDiskFull = false
@@ -28,9 +30,18 @@ func simulatedHash(_ name: String) -> String {
             record.hashes = hashes
             library.books[book] = record
         }
-        openBook = book
+        loadedBook = book
         load()
         onChange?(.opened)
+    }
+
+    /// As after a restart, while the files are checked again.
+    func startRecognizing() { isRecognizing = true }
+
+    func recognize() {
+        isRecognizing = false
+        _ = capture()
+        onChange?(.recognized)
     }
 
     func seek(to place: TrackPosition) {
