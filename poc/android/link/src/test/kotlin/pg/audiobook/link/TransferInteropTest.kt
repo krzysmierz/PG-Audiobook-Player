@@ -344,10 +344,9 @@ class TransferInteropTest : InteropTest() {
         quiet()
         disconnect()
         connect()
-        quiet()
+        // There was no sound, which is certain although the checks still run.
+        assertOnly(source)
         receiver.checks("skip")
-        source.play()
-        quiet()
         source.loses(ofType("START", "CANCEL"))
         val before = receiver.begins
         source.handOver()
@@ -359,6 +358,32 @@ class TransferInteropTest : InteropTest() {
         source.loses { false }
         pass(10_000)
         assertFalse(source.isPlaying && receiver.isPlaying)
+        assertSettled()
+    }
+
+    @Test
+    fun grantThatExpiresDuringTheLastChecksHasOneResult() = eachDirection { source, receiver ->
+        startOn(source)
+        source.loses(ofType("START", "CANCEL"))
+        source.handOver()
+        quiet()
+        val toMac = source === onPhone
+        val start = (if (toMac) sent else received).last { it.type == "START" }
+        receiver.checks("hold")
+        if (toMac) connection!!.send(start) else assertTrue(sync.handle(start))
+        val before = receiver.begins
+        pass(10_000)
+        // A source still without the result asks for it before the checks end.
+        source.loses { false }
+        pass(5_000)
+        receiver.checks("skip")
+        receiver.checks("answer")
+        quiet()
+        val results = (if (toMac) received else sent)
+            .filter { it.body.transfer == start.body.transfer && it.type in setOf("STARTED", "FAILED", "REFUSED", "CANCELLED") }
+        assertEquals(listOf("GRANT_EXPIRED"), results.map { it.body.reason })
+        assertEquals(before, receiver.begins)
+        assertOnly(source)
         assertSettled()
     }
 

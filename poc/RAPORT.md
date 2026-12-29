@@ -506,15 +506,15 @@ Wcześniej testy wykryły, że Android potwierdzał stan także po nieudanym zap
 
 ### Między kodem telefonu i Maca
 
-38 testów łączy oba kody przez rzeczywisty TLS, z udawanymi odtwarzaczami, większość w obu kierunkach. Obejmują wiersz 1.8 [kontraktu](KONTRAKT.md#próby-w-krokach-1618) z wyjątkiem prób wymagających urządzenia: zamkniętą pokrywę, uśpienie i odłączenie słuchawek zastępuje tu sygnał z udawanego odtwarzacza.
+43 testy łączą oba kody przez rzeczywisty TLS, z udawanymi odtwarzaczami, większość w obu kierunkach. Obejmują wiersz 1.8 [kontraktu](KONTRAKT.md#próby-w-krokach-1618) z wyjątkiem prób wymagających urządzenia: zamkniętą pokrywę, uśpienie i odłączenie słuchawek zastępuje tu sygnał z udawanego odtwarzacza.
 
-- **Losowe ciągi działań.** 872 ciągi ze zerwaniami, zgubionymi wiadomościami, restartami aplikacji, pełnym dyskiem i działaniami między komunikatami, z tego 201 po poprawkach z pierwszego przeglądu. Żaden nie zostawił dwóch dźwięków, nierozstrzygniętego przeniesienia ani różnych miejsc.
+- **Losowe ciągi działań.** 872 ciągi ze zerwaniami, zgubionymi wiadomościami, restartami aplikacji, pełnym dyskiem i działaniami między komunikatami, z tego 201 po poprawkach z pierwszego przeglądu. Po następnych przeglądach ich nie powtórzono. Żaden nie zostawił dwóch dźwięków, nierozstrzygniętego przeniesienia ani różnych miejsc.
 - **Celowo zepsute reguły.** Stałe testy wykryły sześć z dziesięciu. Po uzupełnieniu testów wykrywają wszystkie.
 - **Błędy znalezione przez testy i własny przegląd.** Mac po błędzie zapisu zostawał w pauzie i nie wysyłał `CANCEL`. Odbiorca, który ruszał lokalnie po zatrzymaniu źródła, zaczynał od starszego miejsca. Oba poprawiono.
 
 ### Prawdziwa aplikacja Maca
 
-Osobny katalog danych, pięć cichych plików, książka w trzecim pliku (MP3 VBR bez Xing), 1,25×. Telefon zastępował kod z aplikacji na tym samym komputerze, bez dźwięku. Oknem sterowano przez dostępność macOS.
+Osobny katalog danych, pięć cichych plików, książka w trzecim pliku (MP3 VBR bez Xing), 1,25×. Telefon zastępował kod z aplikacji na tym samym komputerze, bez dźwięku. Oknem sterowano przez dostępność macOS. Próby wykonano przed poprawkami z drugiego i trzeciego przeglądu.
 
 | Próba | Wynik |
 | --- | --- |
@@ -535,6 +535,24 @@ Jeden niezależny przegląd nie znalazł błędów blokujących. Cztery wskazane
 - **Wybudź i przenieś** nie dawało się anulować tuż po połączeniu.
 
 Pierwszej i ostatniej poprawki nie sprawdza żaden test, bo dotyczą cyklu życia aplikacji na telefonie.
+
+### Drugi i trzeci przegląd
+
+Astra 6.3 i Gemini Neon oceniły zmianę niezależnie, w dwóch rundach. W pierwszej oba wymagały zmian. Najważniejsze potwierdzone i poprawione usterki:
+
+- Spóźniony wynik kontroli pliku mógł uruchomić następne przeniesienie, zanim źródło wysłało `START`. Oba urządzenia mogły wtedy grać naraz.
+- Odłączenie urządzenia nie przerywało startu, który jeszcze nie dał dźwięku.
+- Po wcześniejszym słuchaniu na telefonie Media3 zastępowało powiadomienie „Gra na Macu · Przejmij” własnym, a po 10 min od pauzy zdejmowało usługę z pierwszego planu. Android mógł wtedy odciąć sieć.
+- Mac uśpiony tuż po naciśnięciu odtwarzania mógł sam zagrać po wybudzeniu.
+- Powtórzone `PREPARE` podczas startu dawało fałszywy wynik `INTERRUPTED`.
+- Gdy Mac nie umiał otworzyć pliku, przeskakiwał do następnego i uznawał to za udany start.
+- **Wybudź i przenieś** mogło przenieść inną książkę niż ta, o którą poprosił użytkownik, albo nie przenieść żadnej po szybkim ponowieniu.
+
+W drugiej rundzie Gemini zatwierdziło zmianę, z dwiema drobnymi uwagami. Astra ponownie wymagała zmian: wskazała cztery istotne przypadki brzegowe, w tym start na głośniku po odłączeniu słuchawek w trakcie przejęcia i dwa sprzeczne wyniki po wygaśnięciu zgody w trakcie kontroli. Wszystkie uwagi potwierdzono i poprawiono, ale **tych ostatnich poprawek nikt już niezależnie nie oceniał**.
+
+Astra zakwestionowała też brak ponownego sprawdzenia terminu zgody tuż przed dźwiękiem. Kod zostawiono, bo uruchamianie ma osobny limit 3 s, a zasadę dopisano do [kontraktu](KONTRAKT.md#przenieś-odtwarzanie). Astra ją przyjęła.
+
+Nowe testy wykrywają próbne cofnięcie poprawek w regułach, komunikacji, odtwarzaczu Maca i powiadomieniu. Poprawek **Wybudź i przenieś**, ponawiania połączenia i końca sesji na Macu, wszystkich w `MacModel.kt`, nie sprawdza żaden test.
 
 **Ograniczenia.** Odbiorca przejmuje tylko otwartą książkę. Nie sprawdzono: telefonu w żadnej próbie, zamkniętej pokrywy, uśpienia, zmiany wyjścia audio, **Wybudź i przenieś**, rozmowy, zużycia energii przez stałe połączenie, Maca z Intelem ani macOS 14. W sesji na Macu telefon dostaje stan co 15 s, co może go zbyt często budzić.
 

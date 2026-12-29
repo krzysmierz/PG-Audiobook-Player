@@ -243,19 +243,29 @@ public final class PlayerEngine: SyncedPlayer {
         Task {
             await displace(to: place)
             guard request == playRequest, isBeginning else { return }
-            player.rate = Float(ratePercent) / 100
+            if !hasUnreadableFile(from: place.track) { player.rate = Float(ratePercent) / 100 }
             // `stopBegun` ends the wait when the time runs out.
             while request == playRequest, isBeginning {
+                // The queue silently jumps over files it cannot read and would play the next one.
+                if hasUnreadableFile(from: place.track) {
+                    player.pause()
+                    onChange?(.disturbed)
+                    return
+                }
                 if let track = currentTrack, let time = player.currentItem.flatMap({ milliseconds($0.currentTime()) }),
-                    TrackPosition(track: track, offsetMs: time) > TrackPosition(track: place.track, offsetMs: place.offsetMs + 50),
-                    // The queue silently jumps over files it cannot read, which looks like progress.
-                    !items.contains(where: { $0.track <= track && $0.item.status == .failed })
+                    TrackPosition(track: track, offsetMs: time) > TrackPosition(track: place.track, offsetMs: place.offsetMs + 50)
                 {
                     return grows()
                 }
                 try? await Task.sleep(for: .milliseconds(10))
             }
         }
+    }
+
+    /// Whether the queue has reached or passed a file that it cannot read.
+    private func hasUnreadableFile(from track: Int) -> Bool {
+        let reached = currentTrack ?? files.count
+        return items.contains { (track...max(track, reached)).contains($0.track) && $0.item.status == .failed }
     }
 
     public func keepBegun(_ change: (inout Library) -> Void) -> Bool {

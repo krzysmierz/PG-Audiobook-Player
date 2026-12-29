@@ -352,6 +352,7 @@ import Observation
         guard starting != id, !(incoming?.id == id && incoming?.phase == .starting) else { return }
         if let record = player.library.transfers[id] { return repeatAnswer(id, record) }
         guard incoming?.id == id, token == grant else { return refuse(id, .grantVoid) }
+        toReceiver(.tick)
         guard incoming?.phase == .ready else { return toReceiver(.start(nil)) }
         guard keep(.starting, id) else { return toReceiver(.start(.storage)) }
         offer = state
@@ -359,18 +360,13 @@ import Observation
         check(state, isSaved: true) { [weak self] refusal in
             guard let self, starting == id else { return }
             starting = nil
-            // Another transfer may be ready by now, and this answer is not about it.
-            guard incoming?.id == id else { return }
             toReceiver(.start(refusal))
             update()
         }
     }
 
     private func cancelled(_ id: String) {
-        if incoming?.id == id, incoming?.isActive == true {
-            starting = nil
-            return toReceiver(.cancel)
-        }
+        if incoming?.id == id, incoming?.isActive == true { return toReceiver(.cancel) }
         if let record = player.library.transfers[id] { return repeatAnswer(id, record) }
         keep(.cancelled, id)
         send(Kind.cancelled, id, .init(state: openState))
@@ -441,6 +437,11 @@ import Observation
 
     private func receiverEnded(_ end: TransferEnd) {
         let isTaken = incoming?.isTaken == true
+        // The last checks can still be running. Without this, `START` would later pass for one broken by a restart.
+        if starting != nil {
+            starting = nil
+            if end == .expired || end == .disconnected { toReceiver(.start(nil)) }
+        }
         switch end {
         case .started: notice = .startedHere
         case .storage: notice = .storage

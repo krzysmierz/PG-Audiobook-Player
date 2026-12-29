@@ -261,6 +261,9 @@ class IncomingTransfer private constructor(
         Event.Tick -> if (isDue(nowMs)) tapExpired() else emptyList()
         Event.Cancel -> end(TransferEnd.CANCELLED, TransferEffect.Do.CANCELLED)
         Event.Closed -> end(TransferEnd.CANCELLED, TransferEffect.Refuse(SyncRefusal.GRANT_VOID))
+        // A Mac woken for a transfer from the phone may change its output by itself, so only a start asked for here ends.
+        Event.Disturbed ->
+            if (isTaken) end(TransferEnd.FAILED, TransferEffect.Refuse(SyncRefusal.GRANT_VOID)) else emptyList()
         Event.Disconnected -> end(TransferEnd.DISCONNECTED)
         else -> emptyList()
     }

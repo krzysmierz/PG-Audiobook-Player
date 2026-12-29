@@ -245,6 +245,8 @@ public struct IncomingTransfer: Equatable, Sendable {
         case .tick where nowMs >= deadlineMs ?? .max: return [.refuse(.tapExpired)] + end(.tapExpired)
         case .cancel: return [.cancelled] + end(.cancelled)
         case .closed: return [.refuse(.grantVoid)] + end(.cancelled)
+        // A Mac woken for a transfer from the phone may change its output by itself, so only a start asked for here ends.
+        case .disturbed where isTaken: return [.refuse(.grantVoid)] + end(.failed)
         case .disconnected: return end(.disconnected)
         default: return []
         }

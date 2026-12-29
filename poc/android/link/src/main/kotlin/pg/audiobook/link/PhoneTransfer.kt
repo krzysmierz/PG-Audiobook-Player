@@ -409,6 +409,7 @@ class PhoneTransfer internal constructor(
         if (starting == id || (isMine && incoming?.phase == IncomingTransfer.Phase.STARTING)) return
         player.library.transfers[id]?.let { return repeatAnswer(id, it) }
         if (!isMine || token != grant) return refuse(id, SyncRefusal.GRANT_VOID)
+        feed(In.Tick)
         if (incoming?.phase != IncomingTransfer.Phase.READY) return feed(In.Start(null))
         if (!keep(Status.STARTING, id)) return feed(In.Start(SyncRefusal.STORAGE))
         offer = state
@@ -416,18 +417,14 @@ class PhoneTransfer internal constructor(
         check(state, isSaved = true) { refusal ->
             if (starting == id) {
                 starting = null
-                // Another transfer may be ready by now, and this answer is not about it.
-                if (incoming?.id == id) feed(In.Start(refusal))
+                feed(In.Start(refusal))
             }
             update()
         }
     }
 
     private fun cancelled(id: String) {
-        if (incoming?.id == id && incoming?.isActive == true) {
-            starting = null
-            return feed(In.Cancel)
-        }
+        if (incoming?.id == id && incoming?.isActive == true) return feed(In.Cancel)
         player.library.transfers[id]?.let { return repeatAnswer(id, it) }
         keep(Status.CANCELLED, id)
         send("CANCELLED", id, LinkBody(state = openState()))
@@ -500,6 +497,11 @@ class PhoneTransfer internal constructor(
 
     private fun receiverEnded(end: TransferEnd) {
         val isTaken = incoming?.isTaken == true
+        // The last checks can still be running. Without this, `START` would later pass for one broken by a restart.
+        if (starting != null) {
+            starting = null
+            if (end == TransferEnd.EXPIRED || end == TransferEnd.DISCONNECTED) feed(In.Start(null))
+        }
         when (end) {
             TransferEnd.STARTED -> notify(Notice.StartedHere)
             TransferEnd.STORAGE -> notify(Notice.Storage)

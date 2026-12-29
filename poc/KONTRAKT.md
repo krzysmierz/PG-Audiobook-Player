@@ -138,7 +138,8 @@ Bez połączenia akcja jest niedostępna i nie trafia do kolejki. Trwały postę
 - Prędkość źródła obowiązuje także wtedy, gdy odbiorca zmienił ją później. Zapisuje się ją jako nową zmianę odbiorcy.
 - Poprzednie miejsce odbiorcy trafia do historii od 60 s różnicy, a po niezależnych zmianach zawsze. Bez tego progu każde przeniesienie dodawałoby wpis.
 - Zgodę i jej termin odbiorca sprawdza przy przyjęciu `START`, po kontroli pliku. Samo uruchomienie dźwięku ma potem własny limit 3 s, a uśpienie i zmiana wyjścia je przerywają.
-- Uśpienie, zmiana wyjścia audio lub rozmowa przed odpowiedzią na `TAKE` albo `CLAIM` anuluje oczekujący start. Bez tego dźwięk ruszyłby sam po wybudzeniu albo z głośnika.
+- Uśpienie, zmiana wyjścia audio lub rozmowa po naciśnięciu odtwarzania, a przed `READY` albo `RELEASED`, anuluje oczekujący start. Bez tego dźwięk ruszyłby sam po wybudzeniu albo z głośnika. Przeniesienia rozpoczętego na źródle to nie dotyczy, bo wybudzany Mac może sam zmienić wyjście.
+- Gdy zgoda wygaśnie albo połączenie zerwie się podczas kontroli po `START`, odbiorca od razu zapisuje odmowę. Startu na pewno nie było, więc nie jest to `INTERRUPTED`.
 - Anulowanie lub otwarcie innej książki u odbiorcy po `READY` od razu wysyła `REFUSED` z przyczyną `GRANT_VOID`, więc nie blokuje lokalnego słuchania.
 - Odłączenie urządzenia zatrzymuje też odbiorcę, który nie potwierdził jeszcze dźwięku. Jego miejsce się nie zmienia.
 - `CANCEL` bez odpowiedzi powtarza się co 5 s, dopóki trwa połączenie.

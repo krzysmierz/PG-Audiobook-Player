@@ -121,8 +121,11 @@ private func offer(_ place: TrackPosition, rate: Int = 100) -> BookState {
     await engine.open(files)
     #expect(await happens { engine.openBook != nil })
     var hasGrown = false
+    let (changes, continuation) = AsyncStream.makeStream(of: PlayerChange.self)
+    engine.onChange = { continuation.yield($0) }
     engine.begin(at: TrackPosition(track: 1, offsetMs: 0), ratePercent: 100) { hasGrown = true }
-    try await Task.sleep(for: .milliseconds(1_000)) // The queue is by then in the third file.
+    // Without the end of the attempt the queue would play the third file until the time runs out.
+    #expect(await finishes { for await change in changes where change == .disturbed { break } })
     #expect(!hasGrown)
     engine.stopBegun()
 }
