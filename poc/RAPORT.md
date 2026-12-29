@@ -497,3 +497,67 @@ Wcześniej testy wykryły, że Android potwierdzał stan także po nieudanym zap
 **Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
 
 **Następny krok.** Krok 1.8 (POC-05).
+
+## Krok 1.8 · przeniesienie odtwarzania · kod gotowy, próby na Pixelu 9 czekają
+
+**POC-05, po POC-04. G2 i G4 pozostają otwarte.** 29 grudnia 2026, MacBook Pro M2 Pro z macOS 27.2.1. **Na telefonie niczego jeszcze nie uruchomiono**, więc kryterium POC-05 nie jest spełnione.
+
+**Zmiana.** **Przenieś na telefon**, **Przenieś na Maca** i **Przejmij** w jednym miejscu okna. Zwykłe naciśnięcie odtwarzania przejmuje słuchanie, gdy gra drugie urządzenie (K-3). Na telefonie doszły powiadomienia „Gra na Macu · Przejmij” i prośba o dotknięcie, połączenie przy zgaszonym ekranie oraz **Wybudź i przenieś**. Mac sprawdza wyjście audio i pokrywę, prosi o pełne wybudzenie, a przed uśpieniem pauzuje. Reguły to dwa automaty stanów w Swifcie i Kotlinie, sprawdzane tymi samymi scenariuszami z `transfer.json`.
+
+### Między kodem telefonu i Maca
+
+43 testy łączą oba kody przez rzeczywisty TLS, z udawanymi odtwarzaczami, większość w obu kierunkach. Obejmują wiersz 1.8 [kontraktu](KONTRAKT.md#próby-w-krokach-1618) z wyjątkiem prób wymagających urządzenia: zamkniętą pokrywę, uśpienie i odłączenie słuchawek zastępuje tu sygnał z udawanego odtwarzacza.
+
+- **Losowe ciągi działań.** 872 ciągi ze zerwaniami, zgubionymi wiadomościami, restartami aplikacji, pełnym dyskiem i działaniami między komunikatami, z tego 201 po poprawkach z pierwszego przeglądu. Po następnych przeglądach ich nie powtórzono. Żaden nie zostawił dwóch dźwięków, nierozstrzygniętego przeniesienia ani różnych miejsc.
+- **Celowo zepsute reguły.** Stałe testy wykryły sześć z dziesięciu. Po uzupełnieniu testów wykrywają wszystkie.
+- **Błędy znalezione przez testy i własny przegląd.** Mac po błędzie zapisu zostawał w pauzie i nie wysyłał `CANCEL`. Odbiorca, który ruszał lokalnie po zatrzymaniu źródła, zaczynał od starszego miejsca. Oba poprawiono.
+
+### Prawdziwa aplikacja Maca
+
+Osobny katalog danych, pięć cichych plików, książka w trzecim pliku (MP3 VBR bez Xing), 1,25×. Telefon zastępował kod z aplikacji na tym samym komputerze, bez dźwięku. Oknem sterowano przez dostępność macOS. Próby wykonano przed poprawkami z drugiego i trzeciego przeglądu.
+
+| Próba | Wynik |
+| --- | --- |
+| Przeniesienie na Maca i przejęcie przyciskiem **Odtwarzaj** | Dźwięk potwierdzony po 198 i 138 ms od `START`, w tym 50 ms na dowód ruchu. To samo miejsce i prędkość |
+| Przeniesienie z Maca i przejęcie z drugiej strony | Mac pauzuje, `START` ma dokładne miejsce pauzy |
+| Zerwanie w chwili startu na Macu | Mac gra dalej, po połączeniu `CANCEL` i `STARTED`, jeden dźwięk |
+| Zabicie aplikacji Maca podczas grania | Po ponownym otwarciu cisza i zgodne miejsca |
+
+**Przerwy w dźwięku nie zmierzono**, bo zależy od telefonu i Wi-Fi.
+
+### Pierwszy przegląd
+
+Jeden niezależny przegląd nie znalazł błędów blokujących. Cztery wskazane usterki potwierdzono w kodzie i poprawiono:
+
+- Po odtworzeniu usługi odtwarzania telefon zrywał połączenie i już go nie wznawiał.
+- Telefon po nieudanym przeniesieniu mógł wznowić książkę mimo dźwięku z innej aplikacji.
+- Otwarcie innej książki w trakcie uruchamiania zostawiało jej prędkość źródła.
+- **Wybudź i przenieś** nie dawało się anulować tuż po połączeniu.
+
+Pierwszej i ostatniej poprawki nie sprawdza żaden test, bo dotyczą cyklu życia aplikacji na telefonie.
+
+### Drugi i trzeci przegląd
+
+Astra 6.3 i Gemini Neon oceniły zmianę niezależnie, w dwóch rundach. W pierwszej oba wymagały zmian. Najważniejsze potwierdzone i poprawione usterki:
+
+- Spóźniony wynik kontroli pliku mógł uruchomić następne przeniesienie, zanim źródło wysłało `START`. Oba urządzenia mogły wtedy grać naraz.
+- Odłączenie urządzenia nie przerywało startu, który jeszcze nie dał dźwięku.
+- Po wcześniejszym słuchaniu na telefonie Media3 zastępowało powiadomienie „Gra na Macu · Przejmij” własnym, a po 10 min od pauzy zdejmowało usługę z pierwszego planu. Android mógł wtedy odciąć sieć.
+- Mac uśpiony tuż po naciśnięciu odtwarzania mógł sam zagrać po wybudzeniu.
+- Powtórzone `PREPARE` podczas startu dawało fałszywy wynik `INTERRUPTED`.
+- Gdy Mac nie umiał otworzyć pliku, przeskakiwał do następnego i uznawał to za udany start.
+- **Wybudź i przenieś** mogło przenieść inną książkę niż ta, o którą poprosił użytkownik, albo nie przenieść żadnej po szybkim ponowieniu.
+
+W drugiej rundzie Gemini zatwierdziło zmianę, z dwiema drobnymi uwagami. Astra ponownie wymagała zmian: wskazała cztery istotne przypadki brzegowe, w tym start na głośniku po odłączeniu słuchawek w trakcie przejęcia i dwa sprzeczne wyniki po wygaśnięciu zgody w trakcie kontroli. Wszystkie uwagi potwierdzono i poprawiono, ale **tych ostatnich poprawek nikt już niezależnie nie oceniał**.
+
+Astra zakwestionowała też brak ponownego sprawdzenia terminu zgody tuż przed dźwiękiem. Kod zostawiono, bo uruchamianie ma osobny limit 3 s, a zasadę dopisano do [kontraktu](KONTRAKT.md#przenieś-odtwarzanie). Astra ją przyjęła.
+
+Nowe testy wykrywają próbne cofnięcie poprawek w regułach, komunikacji, odtwarzaczu Maca i powiadomieniu. Poprawek **Wybudź i przenieś**, ponawiania połączenia i końca sesji na Macu, wszystkich w `MacModel.kt`, nie sprawdza żaden test.
+
+**Ograniczenia.** Odbiorca przejmuje tylko otwartą książkę. Nie sprawdzono: telefonu w żadnej próbie, zamkniętej pokrywy, uśpienia, zmiany wyjścia audio, **Wybudź i przenieś**, rozmowy, zużycia energii przez stałe połączenie, Maca z Intelem ani macOS 14. W sesji na Macu telefon dostaje stan co 15 s, co może go zbyt często budzić.
+
+**Do decyzji.** Propozycja K-7 o czasie połączenia po pauzie w [kontrakcie](KONTRAKT.md#przenieś-odtwarzanie).
+
+**Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
+
+**Następny krok.** Próby na Pixelu 9: oba kierunki z pomiarem przerwy, zablokowany ekran i Doze, późne dotknięcie powiadomienia, zanik Wi-Fi, słuchawki, pokrywa i uśpiony Mac.

@@ -35,6 +35,7 @@ import pg.audiobook.domain.BookState
 import pg.audiobook.domain.FIRST_CYCLE
 import pg.audiobook.domain.PlayerChange
 import pg.audiobook.domain.Revision
+import pg.audiobook.domain.SyncRefusal
 import pg.audiobook.domain.TrackPosition
 import pg.audiobook.domain.globalPosition
 
@@ -483,6 +484,137 @@ class BookPlayerTest {
         assertEquals(player.trackPosition, player.library.books.getValue(player.openBook!!).place)
     }
 
+    // Start after a transfer
+
+    private fun offer(place: TrackPosition, rate: Int = 100) = BookState(
+        place = place, furthest = place, revision = Revision(mapOf("mac" to 1)), ratePercent = rate, rateRevision = Revision(mapOf("mac" to 1)),
+    )
+
+    private fun begin(player: BookPlayer, place: TrackPosition, rate: Int = 100) {
+        var grows = false
+        player.begin(place, rate) { grows = true }
+        runUntil { grows }
+    }
+
+    private fun keep(player: BookPlayer, state: BookState) = player.keepBegun {
+        it.with(player.openBook!!, it.books.getValue(player.openBook!!).transferred(state, it.installation, 0, emptyList()))
+    }
+
+    @Test
+    fun `begun place is saved only after the sound and plays on`() {
+        val player = recognized(restore(state(offsetMs = 500)))
+        val changes = mutableListOf<PlayerChange>()
+        player.onChange = { changes += it }
+        val place = TrackPosition(2, 1_000)
+        begin(player, place, rate = 150)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(TrackPosition(0, 500), player.openRecord?.place)
+        assertEquals(500, saved().offsetMs)
+        assertFalse(player.isActive)
+        assertEquals(emptyList(), changes)
+
+        assertTrue(keep(player, offer(place, rate = 150)))
+        assertTrue(player.isActive)
+        assertEquals(PlayerChange.STARTED, changes.first())
+        assertEquals(150, player.openRecord?.ratePercent)
+        assertEquals(1.5f, saved().rate)
+        runUntil { player.trackPosition > TrackPosition(2, 1_800) }
+        player.pause()
+        runUntil { PlayerChange.PAUSED in changes }
+        assertEquals(1, changes.count { it == PlayerChange.STARTED })
+        assertFalse(PlayerChange.MOVED in changes)
+        assertEquals(2, saved().track)
+        assertEquals(player.openRecord?.place, player.openRecord?.furthest)
+    }
+
+    @Test
+    fun `abandoned start returns to the own place`() {
+        val player = recognized(restore(state(offsetMs = 500)))
+        val before = player.library
+        begin(player, TrackPosition(2, 1_000), rate = 150)
+        player.stopBegun()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(player.isActive)
+        assertEquals(TrackPosition(0, 500), player.trackPosition)
+        assertEquals(1f, player.playbackParameters.speed)
+        assertEquals(before.books, player.library.books)
+        player.save()
+        assertEquals(TrackPosition(0, 500), player.openRecord?.place)
+        assertEquals(before.books.values.single().revision, player.openRecord?.revision)
+    }
+
+    @Test
+    fun `start that cannot be saved keeps the own place`() {
+        val player = recognized(restore(state(offsetMs = 500)))
+        val before = player.library.books
+        begin(player, TrackPosition(2, 1_000))
+        folder.root.setWritable(false)
+        try {
+            assertFalse(keep(player, offer(TrackPosition(2, 1_000))))
+            player.stopBegun()
+        } finally {
+            folder.root.setWritable(true)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(player.isActive)
+        assertEquals(before, player.library.books)
+        assertEquals(TrackPosition(0, 500), player.trackPosition)
+    }
+
+    @Test
+    fun `pause during a begun start asks to give it up`() {
+        val player = recognized(restore(state(offsetMs = 500)))
+        begin(player, TrackPosition(2, 1_000))
+        player.onChange = { if (it == PlayerChange.PAUSED) player.stopBegun() }
+        player.pause()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(player.playWhenReady)
+        assertEquals(TrackPosition(0, 500), player.trackPosition)
+    }
+
+    @Test
+    fun `another book opened during a begun start keeps the own speed`() {
+        val player = recognized(restore(state(offsetMs = 500)))
+        begin(player, TrackPosition(2, 1_000), rate = 200)
+        player.setMediaItems(tracks.take(1).map { it.toMediaItem() })
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1f, player.playbackParameters.speed)
+        assertEquals(1f, saved().rate)
+        assertFalse(player.isActive)
+    }
+
+    @Test
+    fun `readiness notices a changed and a missing file`() {
+        val player = recognized(restore(state()))
+        fun refusal(track: Int): SyncRefusal? {
+            var answer: Pair<SyncRefusal?, Unit>? = null
+            player.checkReadiness(TrackPosition(track, 0)) { answer = it to Unit }
+            val deadline = System.nanoTime() + 10_000_000_000
+            while (answer == null) {
+                check(System.nanoTime() < deadline) { "No answer" }
+                Thread.sleep(5) // Files are checked on a real thread.
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            return answer.first
+        }
+        assertNull(refusal(1))
+        file(1).appendBytes(ByteArray(2))
+        assertEquals(SyncRefusal.COPY_DIFFERS, refusal(1))
+        file(1).delete()
+        assertEquals(SyncRefusal.FILE_UNAVAILABLE, refusal(1))
+    }
+
+    @Test
+    fun `play from any button waits when synchronization takes it over`() {
+        val player = recognized(restore(state()))
+        player.onPlayRequest = { true }
+        Util.handlePlayButtonAction(player)
+        player.setPlayWhenReady(true)
+        assertFalse(player.playWhenReady)
+        player.startListening()
+        assertTrue(player.playWhenReady)
+    }
+
     private fun remote(place: TrackPosition, revision: Revision) = BookState(place = place, furthest = place, revision = revision)
 
     private fun recognized(player: BookPlayer): BookPlayer {
@@ -539,7 +671,8 @@ class BookPlayerTest {
             .setSeekBackIncrementMs(15_000)
             .setSeekForwardIncrementMs(15_000)
             .build()
-        return BookPlayer(exo, StateStore(stateFile), CopyReader(RuntimeEnvironment.getApplication())).also { players += it }
+        val context = RuntimeEnvironment.getApplication()
+        return BookPlayer(exo, StateStore(stateFile), CopyReader(context), PhoneDevice(context)).also { players += it }
     }
 
     private fun saved() = assertNotNull(StateStore(stateFile).load())

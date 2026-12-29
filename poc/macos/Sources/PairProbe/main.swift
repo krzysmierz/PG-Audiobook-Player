@@ -1,4 +1,4 @@
-// Test tool for POC-03 and POC-04. Runs the Mac side of the link with a temporary key and a simulated player, for the
+// Test tool for POC-03 to POC-05. Runs the Mac side of the link with a temporary key and a simulated player, for the
 // Kotlin tests and for a phone.
 //
 //   PairProbe <port> <file> [lan]   "lan" refuses this Mac's loopback, as the app does. Commands, one per line:
@@ -13,6 +13,12 @@
 //     files <unknown|known>   as after a restart, while the files are checked again
 //     disk <ok|full>
 //     sync, confirm, cancel, answer <mac|phone>
+//   Transfer, where "play" above starts at once and "press" is the play button:
+//     press, transfer, stop-transfer, disturb
+//     refuse <reason|none>         what this Mac answers to PREPARE and START
+//     sound <ok|none|hold>, grow   whether the position advances after START
+//     checks <hold|skip|answer>    before PREPARE and START: new ones wait, new ones finish at once again, the waiting ones finish
+//     crash                        the app is killed and opened again
 //     new            a new installation with the same data, as after restoring a copy
 //     show           prints the record and the visible state as JSON
 import Domain
@@ -26,7 +32,7 @@ let file = CommandLine.arguments.dropFirst(2).first.map { URL(filePath: $0) }
 let identity = try MacIdentity.temporary()
 var shift = Duration.zero
 let player = SimulatedPlayer()
-let sync = MacSync(player: player) { .now + shift }
+var sync = MacSync(player: player) { .now + shift }
 
 @MainActor func makeServer() async throws -> LinkServer {
     let server = try LinkServer(identity: identity, file: file, name: "PairProbe", allowsLoopback: !CommandLine.arguments.contains("lan")) { .now + shift }
@@ -38,6 +44,7 @@ let sync = MacSync(player: player) { .now + shift }
 }
 
 var server = try await makeServer()
+var lateChecks: [@MainActor () -> Void] = []
 
 @MainActor func run(_ line: String) async throws {
     let words = line.split(separator: " ")
@@ -46,7 +53,8 @@ var server = try await makeServer()
         server.addPhone()
         print(server.offer.map { "CODE \($0.code.grouped) LINK \($0.link)" } ?? "REFUSED")
     case "advance":
-        shift += .seconds(Int(words[1])!)
+        shift += .milliseconds(Int(Double(words[1])! * 1000))
+        sync.transfer.tick()
         print("OK")
     case "unpair":
         server.unpair()
@@ -60,6 +68,25 @@ var server = try await makeServer()
         print("STATE \(server.phone.map { "paired \($0.name ?? "-")" } ?? "none") \(server.isConnected ? "connected" : "offline")")
     case "open":
         player.open(words[1].split(separator: ",").map { simulatedHash(String($0)) })
+        print("OK")
+    case "press": player.press(); print("OK")
+    case "transfer": sync.transfer.handOver(); print("OK")
+    case "stop-transfer": sync.transfer.cancel(); print("OK")
+    case "disturb": player.onChange?(.disturbed); print("OK")
+    case "refuse": player.refusal = SyncRefusal(rawValue: String(words[1])); print("OK")
+    case "sound": player.hasSound = ["ok": true, "none": false][words[1]]; print("OK")
+    case "grow": player.grow(); print("OK")
+    case "checks":
+        if words[1] == "hold" { player.holdChecks() }
+        if words[1] == "skip" { lateChecks = player.answerChecks() }
+        if words[1] == "answer" { for check in lateChecks { check() } }
+        print("OK")
+    case "crash":
+        server.stop()
+        player.crash()
+        sync = MacSync(player: player) { .now + shift }
+        try await Task.sleep(for: .milliseconds(200))
+        server = try await makeServer()
         print("OK")
     case "seek":
         player.seek(to: TrackPosition(track: Int(words[1])!, offsetMs: Int64(words[2])!))

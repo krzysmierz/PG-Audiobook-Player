@@ -21,9 +21,18 @@ fun judge(mac: BookState, phone: BookState): Verdict = when {
     else -> Verdict.PHONE
 }
 
-/** Reasons in `REFUSED`. Step 1.8 adds those of a transfer. [CHECKING] means still recognizing the open files. */
+/**
+ * Reasons in `REFUSED`. [CHECKING] means still recognizing the open files. [FILE_UNAVAILABLE] means that the file is
+ * missing or unreadable, or another book is open.
+ */
 @Serializable
-enum class SyncRefusal { NO_COPY, COPY_DIFFERS, STORAGE, ACTIVE, STALE, CONFLICT, GRANT_EXPIRED, GRANT_VOID, CHECKING }
+enum class SyncRefusal {
+    NO_COPY, COPY_DIFFERS, STORAGE, ACTIVE, STALE, CONFLICT, GRANT_EXPIRED, GRANT_VOID, CHECKING,
+    FILE_UNAVAILABLE, NO_OUTPUT, AUDIO_BUSY, LID_CLOSED, NOT_PLAYING, BUSY, TAP_EXPIRED;
+
+    /** The device cannot play even its own place. */
+    internal val preventsPlayback get() = this == FILE_UNAVAILABLE || this == NO_OUTPUT || this == AUDIO_BUSY || this == LID_CLOSED
+}
 
 enum class CopyMatch { SAME, NO_COPY, COPY_DIFFERS }
 enum class GrantCheck { NONE, VALID, EXPIRED, VOID }

@@ -13,6 +13,7 @@ private const val SAME_PLACE_MS = 100
 private const val SIGNIFICANT_MS = 60_000
 private const val LISTENED_AFTER_JUMP_MS = 30_000
 private const val DAY_MS = 24 * 3_600_000L
+private const val RESULTS_MS = 7 * DAY_MS
 
 /** Identity of a local copy: SHA-256 of its file hashes in order. Null until every file has been hashed. */
 @OptIn(ExperimentalStdlibApi::class)
@@ -117,6 +118,22 @@ data class BookRecord(
         (if (isSamePlace(state)) this else remembering(nowMs)).taking(state, nowMs)
             .copy(revision = revision.joinedWith(state.revision)).touch(by)
 
+    /** The source's place, once the sound has started here. The speed of the source holds too, whichever change was newer. */
+    fun transferred(state: BookState, by: String, nowMs: Long, durationsMs: List<Long?>): BookRecord {
+        val isIndependent = revision.comparedTo(state.revision) == Revision.Order.INDEPENDENT
+        val remembers = if (isIndependent) !isSamePlace(state) else isFar(state, durationsMs)
+        val moved = (if (remembers) remembering(nowMs) else this).taking(state, nowMs)
+            .copy(revision = revision.joinedWith(state.revision)).touch(by)
+        return when (rateRevision.comparedTo(state.rateRevision)) {
+            Revision.Order.EQUAL, Revision.Order.OLDER -> moved.adoptRate(state)
+            Revision.Order.NEWER, Revision.Order.INDEPENDENT -> {
+                if (ratePercent == state.ratePercent && rateRevision.comparedTo(state.rateRevision) == Revision.Order.NEWER) return moved
+                val both = rateRevision.joinedWith(state.rateRevision)
+                moved.copy(ratePercent = state.ratePercent, rateRevision = both.setting(by, both[by] + 1))
+            }
+        }
+    }
+
     /** Accepts a joint result without leaving the place where this device is listening. */
     fun keepPlace(after: BookState, by: String) = copy(
         furthest = if (after.cycle == cycle) maxOf(furthest, after.furthest) else furthest,
@@ -150,15 +167,22 @@ data class Library(
     val books: Map<String, BookRecord> = emptyMap(),
     /** Answers to `SYNC_SET`, so a repeated command cannot run again. */
     val results: Map<String, SyncResult> = emptyMap(),
+    /** Transfers received from the other device. */
+    val transfers: Map<String, TransferRecord> = emptyMap(),
+    /** The own transfer after the pause, until the other device tells whether it plays. */
+    val handedOver: String? = null,
 ) {
     fun with(book: String, record: BookRecord) = copy(books = books + (book to record))
 
     fun keeping(result: SyncResult, command: String) =
-        copy(results = results.filterValues { result.atMs - it.atMs < 7 * DAY_MS } + (command to result))
+        copy(results = results.filterValues { result.atMs - it.atMs < RESULTS_MS } + (command to result))
+
+    fun keeping(record: TransferRecord, transfer: String) =
+        copy(transfers = transfers.filterValues { record.atMs - it.atMs < RESULTS_MS } + (transfer to record))
 
     /** Counters of the previous installation stay in the revisions, so nothing already exchanged looks new. */
     fun asNewInstallation() =
-        copy(installation = UUID.randomUUID().toString(), books = books.mapValues { it.value.copy(spent = 0) })
+        copy(installation = UUID.randomUUID().toString(), books = books.mapValues { it.value.copy(spent = 0) }, handedOver = null)
 }
 
 @Serializable

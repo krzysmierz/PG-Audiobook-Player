@@ -146,7 +146,7 @@ private func read(_ file: URL) throws -> SavedState {
 }
 
 /// False when the operation takes longer than 10 s. A hung AVFoundation call cannot be cancelled, so it is left behind.
-@MainActor private func finishes(_ operation: @escaping @MainActor () async -> Void) async -> Bool {
+@MainActor func finishes(_ operation: @escaping @MainActor () async -> Void) async -> Bool {
     let (results, continuation) = AsyncStream.makeStream(of: Bool.self)
     Task { @MainActor in
         await operation()

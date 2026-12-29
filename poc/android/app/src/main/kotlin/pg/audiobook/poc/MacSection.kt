@@ -44,7 +44,7 @@ fun mayUseLocalNetwork(context: Context) =
     Build.VERSION.SDK_INT < 37 || context.checkSelfPermission(ACCESS_LOCAL_NETWORK) == PERMISSION_GRANTED
 
 @Composable
-fun MacSection(model: MacViewModel) {
+fun MacSection(model: MacModel) {
     val context = LocalContext.current
     val state by model.state.collectAsState()
     var typing by rememberSaveable { mutableStateOf(false) }
@@ -209,4 +209,5 @@ private val MacProblem.text
         MacProblem.UNPAIRED -> R.string.problem_unpaired
         MacProblem.NO_PERMISSION -> R.string.problem_no_permission
         MacProblem.MAC_STORAGE -> R.string.problem_mac_storage
+        MacProblem.NOT_WOKEN -> R.string.problem_not_woken
     }

@@ -19,12 +19,12 @@ import pg.audiobook.domain.toState
 import java.util.UUID
 import kotlin.math.abs
 
-/** The phone side of POC-04. The Mac decides conflicts, the phone reports its state and takes results. Main thread only. */
+/** The phone side of POC-04. Transfers of POC-05 live in [transfer]. The Mac decides conflicts, the phone reports its state and takes results. Main thread only. */
 class PhoneSync(
     private val player: SyncedPlayer,
     /** Counts sleep too. */
     private val clockMs: () -> Long,
-    private val wallMs: () -> Long,
+    internal val wallMs: () -> Long,
     private val after: (delayMs: Long, action: () -> Unit) -> Unit,
     private val log: (String) -> Unit = {},
     private val onViewChanged: (View) -> Unit,
@@ -49,6 +49,7 @@ class PhoneSync(
         /** The Mac is playing this book and waits for [confirm] or [cancel]. */
         val needsConfirmation: Boolean = false,
         val notice: Notice? = null,
+        val transfer: PhoneTransfer.View = PhoneTransfer.View(),
     )
 
     private class Command(val id: String, val book: String, val sent: BookState, val grant: String?, val attempts: Int)
@@ -61,6 +62,8 @@ class PhoneSync(
             field = value
             onViewChanged(value)
         }
+
+    val transfer = PhoneTransfer(this, player, clockMs, after) { view = view.copy(transfer = it) }
 
     private var send: ((LinkMessage) -> Unit)? = null
 
@@ -76,6 +79,7 @@ class PhoneSync(
 
     init {
         player.onChange = ::playerChanged
+        player.onPlayRequest = transfer::playRequested
     }
 
     fun connected(connection: LinkConnection) = connected(connection::send)
@@ -85,7 +89,8 @@ class PhoneSync(
         this.send = send
         view = view.copy(connected = true, notice = null)
         player.capture()
-        sendAllStates()
+        // An unresolved transfer comes first. Its end starts the exchange.
+        if (!transfer.connected(send)) sendAllStates()
     }
 
     fun disconnected() {
@@ -96,6 +101,14 @@ class PhoneSync(
         sentAtMs = null
         if (command != null) finishCommand(Notice.NoAnswer)
         view = view.copy(connected = false, mac = null, questions = emptyList())
+        transfer.disconnected()
+    }
+
+    /** Transfers belong to the pair. The places stay as they are. */
+    fun unpaired() {
+        send = null
+        transfer.unpaired()
+        disconnected()
     }
 
     /** `false` when the message is damaged, so the connection has to close. */
@@ -104,6 +117,7 @@ class PhoneSync(
         val body = message.body
         val state = body.state
         if (state != null && !state.isValid(state.book?.let { player.library.books[it]?.hashes })) return false
+        transfer.handle(message)?.let { return it }
         when (message.type) {
             "STATE" -> received(state ?: return false)
             "STATE_ACK" -> acknowledged(body.book ?: return false, body.basis ?: return false)
@@ -125,7 +139,8 @@ class PhoneSync(
     private fun playerChanged(change: PlayerChange) {
         if (change == PlayerChange.PAUSED || change == PlayerChange.MOVED || change == PlayerChange.OPENED) grant?.isVoid = true
         if (change == PlayerChange.STARTED || change == PlayerChange.MOVED || change == PlayerChange.OPENED) view = view.copy(notice = null)
-        if (send == null) return
+        transfer.playerChanged(change)
+        if (send == null || change == PlayerChange.DISTURBED || transfer.precedesExchange) return
         val sentAt = sentAtMs
         if (change == PlayerChange.PROGRESS && sentAt != null && clockMs() - sentAt < SEND_INTERVAL_MS) return
         if (change != PlayerChange.RECOGNIZED) return sendOpenState()
@@ -136,7 +151,7 @@ class PhoneSync(
         books.forEach { book -> states[book]?.let(::received) }
     }
 
-    private fun stateOf(book: String?): BookState {
+    internal fun stateOf(book: String?): BookState {
         val open = book == player.openBook
         val record = (if (open) player.openRecord else player.library.books[book]) ?: return BookState()
         return record.toState(book, open, open && player.isActive, wallMs(), if (open) player.durations else emptyList())
@@ -173,13 +188,33 @@ class PhoneSync(
         if (view.mac?.book == book) view = view.copy(mac = taken)
     }
 
-    private fun received(theirs: BookState) {
+    /** A state that came with a message of a transfer. */
+    internal fun remember(state: BookState) {
+        showOnMac(state)
+        state.book?.let { states[it] = state }
+    }
+
+    /** The transfer no longer holds the states of both devices apart. */
+    internal fun transferEnded(book: String?, startsExchange: Boolean) {
+        if (send == null) return
+        if (startsExchange) sendAllStates()
+        (if (startsExchange) states.values.toList() else listOfNotNull(states[book])).forEach(::received)
+    }
+
+    /** Something here already waits for the Mac. */
+    internal val isBusy get() = command != null
+
+    /** An open question, or changes that need one. */
+    internal fun needsQuestion(book: String?, mine: BookState, theirs: BookState) = view.questions.any { it.book == book } ||
+        (mine.revision.comparedTo(theirs.revision) == Revision.Order.INDEPENDENT && judge(theirs, mine) == Verdict.ASK)
+
+    internal fun received(theirs: BookState) {
         showOnMac(theirs)
         val book = theirs.book ?: return
         logTimeDifference(theirs)
         states[book] = theirs
         // Taking the Mac's place now would change what the user asked to send.
-        if (command?.book == book) return
+        if (command?.book == book || transfer.holds(book)) return
         if (player.isRecognizing) {
             deferred += book
             return
@@ -239,7 +274,7 @@ class PhoneSync(
         // The saved revision decides. Saving first would change it on every message while the phone is playing.
         val isCurrent = mine != null && mine.revision.comparedTo(basis) == Revision.Order.EQUAL
         var taken = false
-        if (isCurrent && !player.isRecognizing && command?.book != book) {
+        if (isCurrent && !player.isRecognizing && command?.book != book && !transfer.holds(book)) {
             if (isPlaying(book) && choice == Side.MAC) player.pauseForSync()
             val keepsPlace = isPlaying(book)
             taken = (!keepsPlace || player.capture()) && change(book) {
@@ -263,7 +298,7 @@ class PhoneSync(
     /** Sets the phone's place on the Mac. */
     fun sync() {
         val book = player.openBook ?: return
-        if (send == null || command != null) return
+        if (send == null || command != null || transfer.isActive) return
         if (!player.capture()) return notify(Notice.Storage)
         view = view.copy(notice = null)
         start(book, grant = null, attempts = 1)
@@ -346,10 +381,8 @@ class PhoneSync(
         val copy = player.library.match(theirs)
         val book = if (copy == CopyMatch.SAME) theirs.book else player.openBook
         val mine = stateOf(book)
-        val question = view.questions.any { it.book == book } ||
-            (mine.revision.comparedTo(theirs.revision) == Revision.Order.INDEPENDENT && judge(theirs, mine) == Verdict.ASK)
-        val refusal = syncRefusal(
-            player.isRecognizing, copy, question, mine.playing, check(token, book),
+        val refusal = if (transfer.isActive) SyncRefusal.BUSY else syncRefusal(
+            player.isRecognizing, copy, needsQuestion(book, mine, theirs), mine.playing, check(token, book),
             mine.revision.comparedTo(basis) == Revision.Order.EQUAL,
         )
         if (refusal != null || book == null) {
@@ -400,7 +433,7 @@ class PhoneSync(
 
     private fun isPlaying(book: String) = player.isActive && player.openBook == book
 
-    private fun durationsOf(book: String) = if (book == player.openBook) player.durations else emptyList()
+    internal fun durationsOf(book: String) = if (book == player.openBook) player.durations else emptyList()
 
     private fun change(book: String, edit: (BookRecord) -> BookRecord) =
         player.commit { library -> library.books[book]?.let { library.with(book, edit(it)) } ?: library }
@@ -416,7 +449,8 @@ class PhoneSync(
     }
 
     companion object {
-        internal val TYPES = setOf("STATE", "STATE_ACK", "STATE_GET", "CONFLICT", "RESOLVED", "SYNC_SET", "SYNC_APPLIED", "REFUSED")
+        internal val TYPES = setOf("STATE", "STATE_ACK", "STATE_GET", "CONFLICT", "RESOLVED", "SYNC_SET", "SYNC_APPLIED", "REFUSED") +
+            PhoneTransfer.TYPES
         private const val ANSWER_MS = 10_000L
         private const val GRANT_MS = 60_000L
         private const val SEND_INTERVAL_MS = 15_000L

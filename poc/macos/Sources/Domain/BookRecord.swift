@@ -9,6 +9,7 @@ private let samePlaceMs: Int64 = 100
 private let significantMs: Int64 = 60_000
 private let listenedAfterJumpMs: Int64 = 30_000
 private let historyMs: Int64 = 90 * 24 * 3_600_000
+private let resultsMs: Int64 = 7 * 24 * 3_600_000
 
 /// Identity of a local copy: SHA-256 of its file hashes in order. Nil until every file has been hashed.
 public func copyFingerprint(_ hashes: [String?]) -> String? {
@@ -164,6 +165,20 @@ public struct BookRecord: Codable, Equatable, Sendable {
         touch(by: me)
     }
 
+    /// The source's place, once the sound has started here. The speed of the source holds too, whichever change was newer.
+    public mutating func transfer(_ state: BookState, by me: String, nowMs: Int64, durationsMs: [Int64?]) {
+        let isIndependent = revision.compared(to: state.revision) == .independent
+        if isIndependent ? !isSamePlace(as: state) : isFar(from: state, durationsMs) { remember(nowMs) }
+        take(state, nowMs)
+        revision = revision.joined(with: state.revision)
+        touch(by: me)
+        switch rateRevision.compared(to: state.rateRevision) {
+        case .equal, .older: adoptRate(state)
+        case .newer where ratePercent == state.ratePercent: break
+        case .newer, .independent: joinRate(state, by: me)
+        }
+    }
+
     /// Accepts a joint result without leaving the place where this device is listening.
     public mutating func keepPlace(after state: BookState, by me: String) {
         if state.cycle == cycle { furthest = max(furthest, state.furthest) }
@@ -176,7 +191,7 @@ public struct BookRecord: Codable, Equatable, Sendable {
         rateRevision = state.rateRevision
     }
 
-    /// Only the Mac joins independent changes of the speed, so both devices end with the same number.
+    /// Outside a transfer only the Mac joins independent changes of the speed, so both devices end with the same number.
     public mutating func joinRate(_ state: BookState, by me: String) {
         ratePercent = state.ratePercent
         rateRevision = rateRevision.joined(with: state.rateRevision)
@@ -231,17 +246,37 @@ public struct Library: Codable, Equatable, Sendable {
     public var books: [String: BookRecord] = [:]
     /// Answers to `SYNC_SET`, so a repeated command cannot run again.
     public private(set) var results: [String: SyncResult] = [:]
+    /// Transfers received from the other device.
+    public private(set) var transfers: [String: TransferRecord] = [:]
+    /// The own transfer after the pause, until the other device tells whether it plays.
+    public var handedOver: String?
 
     public init(installation: String = UUID().uuidString) { self.installation = installation }
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        installation = try container.decode(String.self, forKey: .installation)
+        books = try container.decode([String: BookRecord].self, forKey: .books)
+        results = try container.decode([String: SyncResult].self, forKey: .results)
+        // Missing in files written before transfers existed.
+        transfers = try container.decodeIfPresent([String: TransferRecord].self, forKey: .transfers) ?? [:]
+        handedOver = try container.decodeIfPresent(String.self, forKey: .handedOver)
+    }
+
+    public mutating func keep(_ record: TransferRecord, for transfer: String) {
+        transfers = transfers.filter { record.atMs - $0.value.atMs < resultsMs }
+        transfers[transfer] = record
+    }
+
     public mutating func keep(_ result: SyncResult, for command: String) {
-        results = results.filter { result.atMs - $0.value.atMs < 7 * 24 * 3_600_000 }
+        results = results.filter { result.atMs - $0.value.atMs < resultsMs }
         results[command] = result
     }
 
     /// Counters of the previous installation stay in the revisions, so nothing already exchanged looks new.
     public mutating func becomeNewInstallation() {
         installation = UUID().uuidString
+        handedOver = nil
         for book in books.keys { books[book]?.forgetSpentCounters() }
     }
 }

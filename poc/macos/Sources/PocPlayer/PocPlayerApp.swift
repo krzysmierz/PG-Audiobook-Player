@@ -14,6 +14,9 @@ struct PocPlayerApp: App {
         Window("PG Audiobook PoC", id: "main") {
             VStack(alignment: .leading, spacing: 0) {
                 PlayerView(engine: engine)
+                if let sync = phone.sync, phone.server?.phone != nil {
+                    TransferView(sync: sync, engine: engine).padding([.horizontal, .bottom], 24)
+                }
                 Divider()
                 PhoneView(link: phone).padding(24)
                 if let sync = phone.sync { SyncView(sync: sync, engine: engine).padding([.horizontal, .bottom], 24) }

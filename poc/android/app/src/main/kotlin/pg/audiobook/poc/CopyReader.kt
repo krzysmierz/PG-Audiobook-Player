@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract.Document
 import kotlinx.serialization.Serializable
+import pg.audiobook.domain.SyncRefusal
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -30,6 +31,13 @@ class CopyReader(private val context: Context) {
                 e.isUnreadable() || throw e
             }
         }
+
+    /** Whether this one file is still the same. */
+    fun refusal(uri: String, known: FileDigest): SyncRefusal? = try {
+        SyncRefusal.COPY_DIFFERS.takeIf { digest(Uri.parse(uri), known).hash != known.hash }
+    } catch (e: Exception) {
+        if (e.isUnreadable()) SyncRefusal.FILE_UNAVAILABLE else throw e
+    }
 
     /** The last one means that the document no longer exists. */
     private fun Exception.isUnreadable() = this is IOException || this is SecurityException || this is IllegalArgumentException

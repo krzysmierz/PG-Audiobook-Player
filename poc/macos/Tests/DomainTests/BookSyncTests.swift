@@ -110,6 +110,8 @@ private struct OperationCase: Decodable {
             record.adopt(
                 try #require(c.state), joint: c.joint ?? false, by: c.by, nowMs: c.nowMs, durationsMs: c.durations)
         case "set": record.set(try #require(c.state), by: c.by, nowMs: c.nowMs)
+        case "transfer":
+            record.transfer(try #require(c.state), by: c.by, nowMs: c.nowMs, durationsMs: c.durations)
         case "keep": record.keepPlace(after: try #require(c.state), by: c.by)
         case "undo": record.undo(by: c.by, nowMs: c.nowMs)
         case "reopen":
