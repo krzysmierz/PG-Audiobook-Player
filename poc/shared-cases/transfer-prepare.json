@@ -1,0 +1,12 @@
+[
+  {"name": "otwarta książka gotowa do startu", "busy": false, "recognizing": false, "copy": "same", "isOpen": true, "question": false, "saved": true, "device": null, "refusal": null},
+  {"name": "trwa inne przeniesienie", "busy": true, "recognizing": false, "copy": "same", "isOpen": true, "question": false, "saved": true, "device": null, "refusal": "BUSY"},
+  {"name": "trwa inne przeniesienie, a pliki są jeszcze sprawdzane", "busy": true, "recognizing": true, "copy": "NO_COPY", "isOpen": false, "question": false, "saved": true, "device": null, "refusal": "BUSY"},
+  {"name": "pliki są jeszcze sprawdzane", "busy": false, "recognizing": true, "copy": "NO_COPY", "isOpen": false, "question": false, "saved": true, "device": null, "refusal": "CHECKING"},
+  {"name": "brak nagrania", "busy": false, "recognizing": false, "copy": "NO_COPY", "isOpen": false, "question": false, "saved": true, "device": null, "refusal": "NO_COPY"},
+  {"name": "inna kopia jest ważniejsza niż stan urządzenia", "busy": false, "recognizing": false, "copy": "COPY_DIFFERS", "isOpen": false, "question": false, "saved": true, "device": "LID_CLOSED", "refusal": "COPY_DIFFERS"},
+  {"name": "ta sama kopia, ale otwarta jest inna książka", "busy": false, "recognizing": false, "copy": "same", "isOpen": false, "question": false, "saved": true, "device": null, "refusal": "FILE_UNAVAILABLE"},
+  {"name": "otwarte pytanie albo niezależne zmiany, które go wymagają", "busy": false, "recognizing": false, "copy": "same", "isOpen": true, "question": true, "saved": true, "device": null, "refusal": "CONFLICT"},
+  {"name": "odbiorca nie może zapisać", "busy": false, "recognizing": false, "copy": "same", "isOpen": true, "question": false, "saved": false, "device": null, "refusal": "STORAGE"},
+  {"name": "zamknięta pokrywa", "busy": false, "recognizing": false, "copy": "same", "isOpen": true, "question": false, "saved": true, "device": "LID_CLOSED", "refusal": "LID_CLOSED"}
+]

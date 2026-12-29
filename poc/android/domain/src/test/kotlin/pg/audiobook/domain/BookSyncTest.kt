@@ -44,6 +44,7 @@ class BookSyncTest {
         @SerialName("keep") KEEP,
         @SerialName("undo") UNDO,
         @SerialName("reopen") REOPEN,
+        @SerialName("transfer") TRANSFER,
     }
 
     @Serializable
@@ -92,6 +93,7 @@ class BookSyncTest {
             Operation.MOVE -> it.record.move(assertNotNull(it.place), assertNotNull(it.furthest), null, it.nowMs, it.by)
             Operation.ADOPT -> it.record.adopt(assertNotNull(it.state), it.by, it.nowMs, it.durations, it.joint)
             Operation.SET -> it.record.set(assertNotNull(it.state), it.by, it.nowMs)
+            Operation.TRANSFER -> it.record.transferred(assertNotNull(it.state), it.by, it.nowMs, it.durations)
             Operation.KEEP -> it.record.keepPlace(assertNotNull(it.state), it.by)
             Operation.UNDO -> it.record.undo(it.by, it.nowMs)
             Operation.REOPEN -> it.record.reopened(

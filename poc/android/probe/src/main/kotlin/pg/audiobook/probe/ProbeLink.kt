@@ -6,12 +6,9 @@ import android.os.SystemClock
 import android.security.keystore.KeyInfo
 import pg.audiobook.link.LinkConnection
 import pg.audiobook.link.PhoneIdentity
+import pg.audiobook.link.sendMagicPacket
 import java.io.IOException
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.Socket
 import java.security.KeyFactory
 import java.util.concurrent.Executors
@@ -194,15 +191,5 @@ object ProbeLink {
             }
         }
         return null
-    }
-
-    private fun sendMagicPacket(host: String, mac: String) {
-        val address = mac.split(":", "-").map { it.toInt(16).toByte() }.toByteArray()
-        val payload = ByteArray(6) { -1 } + (1..16).flatMap { address.asList() }
-        val broadcasts = NetworkInterface.getNetworkInterfaces().asSequence()
-            .flatMap { it.interfaceAddresses }.mapNotNull { it.broadcast }
-        DatagramSocket().use { socket ->
-            (broadcasts + InetAddress.getByName(host)).forEach { socket.send(DatagramPacket(payload, payload.size, it, 9)) }
-        }
     }
 }

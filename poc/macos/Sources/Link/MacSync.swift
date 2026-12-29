@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import OSLog
 
-/// The Mac side of POC-04. It alone decides conflicts, so both devices never count different results.
+/// The Mac side of POC-04. Transfers of POC-05 live in `transfer`. This class alone decides conflicts, so both devices never count different results.
 @MainActor @Observable public final class MacSync {
     public struct Question: Equatable, Sendable {
         public let id, book: String
@@ -29,6 +29,8 @@ import OSLog
     public private(set) var isSyncing = false
     /// The phone is listening to this book and waits for `confirm` or `cancel`.
     public private(set) var needsConfirmation = false
+
+    public let transfer: MacTransfer
 
     @ObservationIgnored let player: any SyncedPlayer
     @ObservationIgnored private let now: () -> ContinuousClock.Instant
@@ -69,7 +71,10 @@ import OSLog
     public init(player: any SyncedPlayer, now: @escaping () -> ContinuousClock.Instant = { .now }) {
         self.player = player
         self.now = now
+        transfer = MacTransfer(player: player, now: now)
+        transfer.sync = self
         player.onChange = { [weak self] in self?.playerChanged($0) }
+        player.onPlayRequest = { [weak self] in self?.transfer.playRequested() ?? false }
     }
 
     // MARK: Connection
@@ -80,7 +85,8 @@ import OSLog
         isConnected = true
         notice = nil
         _ = player.capture()
-        sendAllStates()
+        // An unresolved transfer comes first. Its end starts the exchange.
+        if !transfer.connected(send: send) { sendAllStates() }
         updateQuestions()
     }
 
@@ -91,12 +97,14 @@ import OSLog
         (states, awaiting, asked, choices, deferred) = ([:], [:], [], [:], [])
         (liveCheck, grant, lastSent) = (nil, nil, nil)
         if command != nil { finishCommand(.noAnswer) }
+        transfer.disconnected()
         updateQuestions()
     }
 
-    /// Open questions belong to the pair. The places stay as they are.
+    /// Open questions and transfers belong to the pair. The places stay as they are.
     func unpaired() {
         disconnected()
+        transfer.unpaired()
         _ = player.commit { library in
             for book in library.books.keys {
                 library.books[book]?.question = nil
@@ -106,10 +114,10 @@ import OSLog
         updateQuestions()
     }
 
-    static let kinds: Set<String> = [
+    static let kinds = MacTransfer.kinds.union([
         LinkMessage.Kind.state, LinkMessage.Kind.stateAck, LinkMessage.Kind.stateGet, LinkMessage.Kind.resolve,
         LinkMessage.Kind.syncSet, LinkMessage.Kind.syncApplied, LinkMessage.Kind.refused,
-    ]
+    ])
 
     /// False when the message is damaged, so the connection has to close.
     func handle(_ message: LinkMessage) -> Bool {
@@ -117,6 +125,7 @@ import OSLog
         if let state = message.body.state {
             guard state.isValid(hashes: state.book.flatMap { player.library.books[$0]?.hashes }) else { return false }
         }
+        if let isValid = transfer.handle(message) { return isValid }
         switch message.type {
         case LinkMessage.Kind.state:
             guard let state = message.body.state else { return false }
@@ -145,7 +154,8 @@ import OSLog
     private func playerChanged(_ change: PlayerChange) {
         if [.paused, .moved, .opened].contains(change) { grant?.isVoid = true }
         if [.started, .moved, .opened].contains(change) { notice = nil }
-        guard isConnected else { return }
+        transfer.playerChanged(change)
+        guard isConnected, change != .disturbed, !transfer.precedesExchange else { return }
         if change == .progress, let lastSent, now() - lastSent < Self.sendInterval { return }
         if change == .recognized {
             // Recognition can also finish for a book closed before it, so all of them count as changed.
@@ -162,7 +172,7 @@ import OSLog
         updateQuestions()
     }
 
-    private func state(of book: String?) -> BookState {
+    func state(of book: String?) -> BookState {
         let isOpen = book == player.openBook
         guard let record = isOpen ? player.openRecord : book.flatMap({ player.library.books[$0] }) else { return BookState() }
         return BookState(
@@ -184,7 +194,29 @@ import OSLog
         sendState(of: player.openBook, re: re)
     }
 
-    private func received(_ state: BookState, re: String?) {
+    /// A state that came with a message of a transfer.
+    func remember(_ state: BookState) {
+        if state.open { phone = state }
+        if let book = state.book { states[book] = state }
+    }
+
+    /// The transfer no longer holds the states of both devices apart.
+    func transferEnded(of book: String?, startsExchange: Bool) {
+        guard isConnected else { return }
+        if startsExchange { sendAllStates() }
+        for book in startsExchange ? Array(states.keys) : book.map({ [$0] }) ?? [] { settle(book) }
+    }
+
+    /// Something about this book already waits for the phone.
+    func isBusy(with book: String) -> Bool { command != nil || awaiting[book] != nil }
+
+    /// An open question, or changes that need one.
+    func needsQuestion(_ book: String?, _ mine: BookState, _ theirs: BookState) -> Bool {
+        book.flatMap { player.library.books[$0]?.question } != nil
+            || (mine.revision.compared(to: theirs.revision) == .independent && judge(mac: mine, phone: theirs) == .ask)
+    }
+
+    func received(_ state: BookState, re: String?) {
         if state.open { phone = state }
         else if let book = state.book, phone?.book == book { phone = nil }
         if notice == .pausedForPhone, phone?.playing != true { notice = nil }
@@ -233,7 +265,7 @@ import OSLog
     /// Compares the saved state with the phone's and applies the rules of `KONTRAKT.md`.
     private func settle(_ book: String, isReply: Bool = false) {
         defer { updateQuestions() }
-        guard let theirs = states[book], command?.book != book, awaiting[book] == nil else { return }
+        guard let theirs = states[book], command?.book != book, awaiting[book] == nil, !transfer.holds(book) else { return }
         guard !player.isRecognizing else {
             deferred.insert(book)
             return
@@ -373,7 +405,7 @@ import OSLog
 
     /// Sets this Mac's place on the phone.
     public func sync() {
-        guard isConnected, !isSyncing, let book = player.openBook else { return }
+        guard isConnected, !isSyncing, !transfer.isActive, let book = player.openBook else { return }
         guard awaiting[book] == nil else { return notice = .busy }
         guard player.capture() else { return notice = .storage }
         notice = nil
@@ -468,10 +500,8 @@ import OSLog
         let copy = player.library.match(theirs)
         let book = copy == .same ? theirs.book : player.openBook
         let mine = state(of: book)
-        let needsQuestion = book.flatMap { player.library.books[$0]?.question } != nil
-            || (mine.revision.compared(to: theirs.revision) == .independent && judge(mac: mine, phone: theirs) == .ask)
-        let refusal = syncRefusal(
-            recognizing: player.isRecognizing, copy: copy, question: needsQuestion, playing: mine.playing,
+        let refusal = transfer.isActive ? .busy : syncRefusal(
+            recognizing: player.isRecognizing, copy: copy, question: needsQuestion(book, mine, theirs), playing: mine.playing,
             grant: check(token, book), basisIsCurrent: basis == mine.revision)
         if let refusal {
             refuse(refusal, mine, id, grant: refusal == .active ? book.map(makeGrant) : nil)
@@ -528,11 +558,11 @@ import OSLog
 
     // MARK: Helpers
 
-    private var wallMs: Int64 { Int64((Date.now.timeIntervalSince1970 * 1000).rounded()) }
+    var wallMs: Int64 { Int64((Date.now.timeIntervalSince1970 * 1000).rounded()) }
 
     private func isPlaying(_ book: String) -> Bool { player.isPlaying && player.openBook == book }
 
-    private func durations(of book: String) -> [Int64?] { book == player.openBook ? player.durationsMs : [] }
+    func durations(of book: String) -> [Int64?] { book == player.openBook ? player.durationsMs : [] }
 
     private func change(_ book: String, _ edit: (inout BookRecord) -> Void) -> Bool {
         let isSaved = player.commit { library in

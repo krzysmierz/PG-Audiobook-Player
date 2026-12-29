@@ -70,6 +70,8 @@ internal data class LinkBody(
     /** In `STATE_ACK`, beside the acknowledged revision in [basis]. */
     val book: String? = null,
     val choice: Side? = null,
+    /** One ID for all messages of a transfer. */
+    val transfer: String? = null,
 )
 
 /** The defaults are only for sending. A received message without these fields is damaged. */

@@ -8,6 +8,9 @@ struct LinkMessage: Codable, Equatable {
         static let state = "STATE", stateAck = "STATE_ACK", stateGet = "STATE_GET"
         static let conflict = "CONFLICT", resolve = "RESOLVE", resolved = "RESOLVED"
         static let syncSet = "SYNC_SET", syncApplied = "SYNC_APPLIED", refused = "REFUSED"
+        static let claim = "CLAIM", released = "RELEASED"
+        static let take = "TAKE", prepare = "PREPARE", waiting = "WAITING", ready = "READY", start = "START"
+        static let started = "STARTED", failed = "FAILED", cancel = "CANCEL", cancelled = "CANCELLED"
     }
 
     /// Fields of all messages. Those missing from a message stay out of its JSON.
@@ -22,6 +25,8 @@ struct LinkMessage: Codable, Equatable {
         /// In `STATE_ACK`, beside the acknowledged revision in `basis`.
         var book: String?
         var choice: Side?
+        /// One ID for all messages of a transfer.
+        var transfer: String?
     }
 
     var v = protocolVersion

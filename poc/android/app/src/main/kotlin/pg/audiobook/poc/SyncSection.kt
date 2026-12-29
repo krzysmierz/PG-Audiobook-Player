@@ -25,7 +25,7 @@ import pg.audiobook.link.PhoneSync
 
 /** The same book on both devices: its place on the Mac, **Synchronizuj**, conflicts and **Cofnij**. */
 @Composable
-fun SyncSection(model: MacViewModel) {
+fun SyncSection(model: MacModel) {
     val state by model.state.collectAsState()
     val player by PlaybackService.player.collectAsState()
     val current = player ?: return
@@ -38,7 +38,7 @@ fun SyncSection(model: MacViewModel) {
         if (view.connected) {
             Text(macPlace(view.mac, openBook))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ model.synchronize() }, enabled = openBook != null && !view.syncing && view.questions.none { it.book == openBook }) {
+                OutlinedButton({ model.synchronize() }, enabled = openBook != null && !view.syncing && view.transfer.progress == null && view.questions.none { it.book == openBook }) {
                     Text(stringResource(R.string.sync))
                 }
             }
@@ -106,17 +106,26 @@ private fun text(notice: PhoneSync.Notice) = stringResource(
         PhoneSync.Notice.SetByMac -> R.string.sync_set_by_mac
         PhoneSync.Notice.NoAnswer -> R.string.sync_no_answer
         PhoneSync.Notice.Storage -> R.string.sync_storage
-        is PhoneSync.Notice.Refused -> when (notice.reason) {
-            SyncRefusal.NO_COPY -> R.string.refused_no_copy
-            SyncRefusal.COPY_DIFFERS -> R.string.refused_copy_differs
-            SyncRefusal.STORAGE -> R.string.refused_storage
-            SyncRefusal.ACTIVE -> R.string.refused_active
-            SyncRefusal.STALE -> R.string.refused_stale
-            SyncRefusal.CONFLICT -> R.string.refused_conflict
-            SyncRefusal.GRANT_EXPIRED -> R.string.refused_grant_expired
-            SyncRefusal.GRANT_VOID -> R.string.refused_grant_void
-            SyncRefusal.CHECKING -> R.string.refused_checking
-            null -> R.string.refused_unknown
-        }
+        is PhoneSync.Notice.Refused -> notice.reason?.let(::refusalText) ?: R.string.refused_unknown
     },
 )
+
+/** Why the Mac refused. */
+internal fun refusalText(reason: SyncRefusal) = when (reason) {
+    SyncRefusal.NO_COPY -> R.string.refused_no_copy
+    SyncRefusal.COPY_DIFFERS -> R.string.refused_copy_differs
+    SyncRefusal.STORAGE -> R.string.refused_storage
+    SyncRefusal.ACTIVE -> R.string.refused_active
+    SyncRefusal.STALE -> R.string.refused_stale
+    SyncRefusal.CONFLICT -> R.string.refused_conflict
+    SyncRefusal.GRANT_EXPIRED -> R.string.refused_grant_expired
+    SyncRefusal.GRANT_VOID -> R.string.refused_grant_void
+    SyncRefusal.CHECKING -> R.string.refused_checking
+    SyncRefusal.FILE_UNAVAILABLE -> R.string.refused_file_unavailable
+    SyncRefusal.NO_OUTPUT -> R.string.refused_no_output
+    SyncRefusal.AUDIO_BUSY -> R.string.refused_audio_busy
+    SyncRefusal.LID_CLOSED -> R.string.refused_lid_closed
+    SyncRefusal.NOT_PLAYING -> R.string.refused_not_playing
+    SyncRefusal.BUSY -> R.string.refused_busy
+    SyncRefusal.TAP_EXPIRED -> R.string.refused_tap_expired
+}

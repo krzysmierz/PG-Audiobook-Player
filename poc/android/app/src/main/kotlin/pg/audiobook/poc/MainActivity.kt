@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
-import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,11 +54,12 @@ import pg.audiobook.domain.globalPosition
 
 class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
-    private val mac: MacViewModel by viewModels()
+    private val mac by lazy { MacModel.get(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) takeTouch(intent)
         setContent {
             LaunchedEffect(Unit) {
                 val token = SessionToken(this@MainActivity, ComponentName(this@MainActivity, PlaybackService::class.java))
@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding()) {
                         controller?.let { PlayerScreen(it) }
+                        TransferSection(mac)
                         HorizontalDivider()
                         MacSection(mac)
                         SyncSection(mac)
@@ -78,13 +79,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeTouch(intent)
+    }
+
+    /** A touch that comes too late only opens the player. */
+    private fun takeTouch(intent: Intent) {
+        intent.getStringExtra(TakeoverNotification.TRANSFER)?.let(mac::tapped)
+    }
+
     override fun onStart() {
         super.onStart()
-        if (mayUseLocalNetwork(this)) mac.connect()
+        mac.appShown()
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations) mac.disconnect()
+        if (!isChangingConfigurations) mac.appHidden()
         super.onStop()
     }
 

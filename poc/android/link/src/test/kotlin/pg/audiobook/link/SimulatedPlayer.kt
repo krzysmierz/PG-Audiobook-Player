@@ -3,6 +3,7 @@ package pg.audiobook.link
 import pg.audiobook.domain.BookRecord
 import pg.audiobook.domain.Library
 import pg.audiobook.domain.PlayerChange
+import pg.audiobook.domain.SyncRefusal
 import pg.audiobook.domain.SyncedPlayer
 import pg.audiobook.domain.TrackPosition
 import pg.audiobook.domain.copyFingerprint
@@ -22,6 +23,18 @@ class SimulatedPlayer : SyncedPlayer {
     override val durations: List<Long?> get() = openRecord?.hashes?.map { fileMs }.orEmpty()
     override var isActive = false
     override var onChange: (PlayerChange) -> Unit = {}
+    override var onPlayRequest: () -> Boolean = { false }
+    override var needsTap = false
+    override var hasOtherSound = false
+
+    /** What [checkReadiness] answers. */
+    var refusal: SyncRefusal? = null
+
+    /** Whether the position advances after [begin]. */
+    var startsSound = true
+    var begins = 0
+        private set
+    private var begun: (() -> Unit)? = null
     var isDiskFull = false
     var hasSound = true
     private var position = TrackPosition.START
@@ -68,6 +81,47 @@ class SimulatedPlayer : SyncedPlayer {
         anchor = position
         isActive = true
         onChange(PlayerChange.STARTED)
+    }
+
+    /** The play button. */
+    fun press() {
+        if (!isActive && !onPlayRequest()) play()
+    }
+
+    override fun startListening() = play()
+
+    override fun checkReadiness(place: TrackPosition, answer: (SyncRefusal?) -> Unit) = answer(refusal)
+
+    override fun begin(place: TrackPosition, ratePercent: Int, grows: () -> Unit) {
+        begins++
+        begun = grows
+        if (startsSound) grows()
+    }
+
+    fun grow() = begun?.invoke()
+
+    override fun keepBegun(change: (Library) -> Library): Boolean {
+        if (begun == null || !commit(change)) return false
+        begun = null
+        play()
+        return true
+    }
+
+    override fun stopBegun() {
+        begun = null
+    }
+
+    /** As after the app was killed. */
+    fun crash() {
+        begun = null
+        isActive = false
+        load()
+    }
+
+    /** The pause button. */
+    fun pause() {
+        if (begun != null) onChange(PlayerChange.PAUSED)
+        pauseForSync()
     }
 
     override fun pauseForSync() {

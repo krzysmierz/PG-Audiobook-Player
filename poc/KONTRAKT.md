@@ -1,6 +1,6 @@
 # Kontrakt komunikacji i model zagrożeń
 
-**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)), a stan, konflikty i **Synchronizuj** w [kroku 1.7](RAPORT.md#krok-17--stan-konflikty-i-synchronizuj--wykonany-na-pixelu-9-i-macbooku). K-3 i przenoszenia odtwarzania nie sprawdzono.
+**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)), a stan, konflikty i **Synchronizuj** w [kroku 1.7](RAPORT.md#krok-17--stan-konflikty-i-synchronizuj--wykonany-na-pixelu-9-i-macbooku). K-3 i przenoszenie odtwarzania sprawdzono w testach i z prawdziwą aplikacją Maca ([krok 1.8](RAPORT.md#krok-18--przeniesienie-odtwarzania--kod-gotowy-próby-na-pixelu-9-czekają)), a na Pixelu 9 jeszcze nie.
 
 ## Przyjęte reguły
 
@@ -125,6 +125,23 @@ Bez połączenia akcja jest niedostępna i nie trafia do kolejki. Trwały postę
 ## Przenieś odtwarzanie
 
 Źródłem jest urządzenie, które gra. Odbiorca może zainicjować przejęcie komunikatem `TAKE`, po którym przebieg jest taki sam. Jedno ID obowiązuje przez całe przeniesienie. Drugie w tym samym czasie dostaje `BUSY`. Gdy odbiorca w 2 s nie dostanie `PREPARE` (K-3), trwale anuluje ID i odrzuca późniejsze `PREPARE`. Po `PREPARE` limit 2 s już nie obowiązuje, bo źródło mogło zapauzować. Do końca przejęcia, czyli najdłużej do wygaśnięcia zgody, kolejne naciśnięcie odtwarzania tej samej książki nie uruchamia dźwięku ani nie unieważnia zgody. Bez `START` aplikacja pokazuje potem wynik, a użytkownik może ruszyć lokalnie.
+
+**Ustalenia z kroku 1.8:**
+
+- ID przeniesienia jest w polu `transfer` każdego komunikatu. `CLAIM` go nie ma, a odpowiedź na niego wskazuje `re`.
+- PoC nie ma biblioteki, więc odbiorca przejmuje tylko otwartą książkę. Gdy otwarta jest inna, odpowiada `FILE_UNAVAILABLE`. Samo przełączenie książki należy do MVP-02.
+- `BUSY` dostaje też źródło, gdy odbiorca sam gra albo czeka na wynik `RESOLVED` lub **Synchronizuj**. `SYNC_SET` w trakcie przeniesienia dostaje `BUSY`.
+- Gdy odbiorca czeka na odpowiedź na `TAKE`, a źródło w tej samej chwili wysłało własne `PREPARE`, przyjmuje je zamiast odmawiać, a swoje ID anuluje.
+- W trakcie przeniesienia stany tej książki czekają po obu stronach i rozpatruje się je po jego zakończeniu.
+- Do potwierdzenia dźwięku odbiorca pokazuje i zapisuje swoje dotychczasowe miejsce. Dowodem dźwięku jest pozycja większa o ponad 50 ms.
+- Gdy użytkownik zatrzyma odbiorcę podczas uruchamiania, odpowiedzią jest `FAILED` z przyczyną `INTERRUPTED`. Inaczej źródło wznowiłoby dźwięk tuż po prośbie o ciszę.
+- Prędkość źródła obowiązuje także wtedy, gdy odbiorca zmienił ją później. Zapisuje się ją jako nową zmianę odbiorcy.
+- Poprzednie miejsce odbiorcy trafia do historii od 60 s różnicy, a po niezależnych zmianach zawsze. Bez tego progu każde przeniesienie dodawałoby wpis.
+- `CANCEL` bez odpowiedzi powtarza się co 5 s, dopóki trwa połączenie.
+- Naciśnięcie odtwarzania na telefonie, gdy czeka powiadomienie, działa jak jego dotknięcie.
+- Dotknięcie powiadomienia jest potrzebne tylko wtedy, gdy telefon nie ma ani widocznego ekranu, ani usługi pierwszoplanowej.
+
+**Czas połączenia (propozycja K-7, czeka na decyzję użytkownika).** D-11 nie określa, kiedy kończy się sesja po pauzie. PoC utrzymuje połączenie telefonu przy otwartej aplikacji, a poza nią podczas słuchania na telefonie albo, po przeniesieniu, na Macu, i jeszcze 10 min po pauzie. Tyle samo Media3 utrzymuje usługę odtwarzania. Zerwane połączenie telefon ponawia przez około 11 min, coraz rzadziej, najczęściej co minutę.
 
 | Krok | Źródło | Odbiorca |
 | --- | --- | --- |

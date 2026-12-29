@@ -50,6 +50,7 @@ public final class PlayerEngine: SyncedPlayer {
     public private(set) var openBook: String?
     public private(set) var openRecord: BookRecord?
     @ObservationIgnored public var onChange: ((PlayerChange) -> Void)?
+    @ObservationIgnored public var onPlayRequest: (() -> Bool)?
     private var stateError: String?
     private var playbackError: String?
 
@@ -66,6 +67,11 @@ public final class PlayerEngine: SyncedPlayer {
     @ObservationIgnored private var loadedBook = 0
     @ObservationIgnored private var playRequest = 0
     @ObservationIgnored private var pendingSeeks = 0
+    /// Sound from another place that nothing has saved yet. `position` still tells the own place.
+    @ObservationIgnored private var isBeginning = false
+    /// The queue stands elsewhere than `position`.
+    @ObservationIgnored private var isDisplaced = false
+    @ObservationIgnored private let deviceRefusal: () -> SyncRefusal?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var itemObserver: NSKeyValueObservation?
     @ObservationIgnored private var furthest = TrackPosition.start
@@ -84,8 +90,10 @@ public final class PlayerEngine: SyncedPlayer {
     /// Written to the state and beside it on the first save. A restored older state no longer matches the second file.
     @ObservationIgnored private var stamp: String?
 
-    public init(stateFile: URL, muted: Bool = false) {
+    /// Tests replace `deviceRefusal`, which by default asks the Mac about its output and lid.
+    public init(stateFile: URL, muted: Bool = false, deviceRefusal: (() -> SyncRefusal?)? = nil) {
         self.stateFile = stateFile
+        self.deviceRefusal = deviceRefusal ?? MacDevice.refusal
         player.isMuted = muted
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 4), queue: .main
@@ -95,6 +103,13 @@ public final class PlayerEngine: SyncedPlayer {
         // The time observer goes silent once the queue runs out, so the end is only visible here.
         itemObserver = player.observe(\.currentItem) { [weak self] _, _ in
             Task { @MainActor in self?.update() }
+        }
+        MacDevice.observe { [weak self] in
+            self?.onChange?(.disturbed)
+        } willSleep: { [weak self] in
+            self?.onChange?(.disturbed)
+            // Otherwise the sound would come back by itself after waking.
+            self?.pause()
         }
     }
 
@@ -152,7 +167,14 @@ public final class PlayerEngine: SyncedPlayer {
     }
 
     public func play() async {
-        guard !files.isEmpty, !isPlaying else { return }
+        guard !files.isEmpty, !isPlaying, onPlayRequest?() != true else { return }
+        await start()
+    }
+
+    public func startListening() { Task { await start() } }
+
+    private func start() async {
+        guard !files.isEmpty, !isPlaying, !isBeginning else { return }
         playRequest += 1
         let request = playRequest
         let book = loadedBook
@@ -179,7 +201,7 @@ public final class PlayerEngine: SyncedPlayer {
             }
         }
         // The queue drops files it cannot read, so a retry has to put them back.
-        if book == loadedBook, needsNewQueue(for: position.track) { await move(to: position) }
+        if book == loadedBook, isDisplaced || needsNewQueue(for: position.track) { await move(to: position) }
         guard book == loadedBook, request == playRequest else { return }
         player.rate = rate
         isPlaying = true
@@ -193,9 +215,87 @@ public final class PlayerEngine: SyncedPlayer {
     public func pause() {
         // Also cancels a start that still waits for its files.
         playRequest += 1
+        if isBeginning { onChange?(.paused) }
         player.pause()
         update()
         if isPlaying { stop() }
+    }
+
+    // MARK: Start after a transfer
+
+    public func checkReadiness(at place: TrackPosition, _ answer: @escaping @MainActor (SyncRefusal?) -> Void) {
+        MacDevice.requestFullWake()
+        guard files.indices.contains(place.track), let digest = digests?[place.track] else { return answer(.fileUnavailable) }
+        let url = files[place.track]
+        Task {
+            if let refusal = await Self.refusal(url, digest) ?? deviceRefusal() { return answer(refusal) }
+            answer(nil)
+            // The source plays on until it gets the answer, so opening the file now shortens the silence.
+            if !isPlaying, !isBeginning { await displace(to: place) }
+        }
+    }
+
+    public func begin(at place: TrackPosition, ratePercent: Int, grows: @escaping @MainActor () -> Void) {
+        playRequest += 1
+        let request = playRequest
+        isBeginning = true
+        playbackError = nil
+        Task {
+            await displace(to: place)
+            guard request == playRequest, isBeginning else { return }
+            player.rate = Float(ratePercent) / 100
+            // `stopBegun` ends the wait when the time runs out.
+            while request == playRequest, isBeginning {
+                if let track = currentTrack, let time = player.currentItem.flatMap({ milliseconds($0.currentTime()) }),
+                    TrackPosition(track: track, offsetMs: time) > TrackPosition(track: place.track, offsetMs: place.offsetMs + 50)
+                {
+                    return grows()
+                }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+    }
+
+    public func keepBegun(_ change: (inout Library) -> Void) -> Bool {
+        var next = library
+        change(&next)
+        guard isBeginning, let openBook, let record = next.books[openBook] else { return false }
+        let before = (position, furthest, anchor, interruptionMs, pausedAt, rate)
+        position = record.place
+        anchor = record.place
+        furthest = record.furthest
+        rate = Float(record.ratePercent) / 100
+        interruptionMs = record.interruption.flatMap { globalPosition(durationsMs: durationsMs, at: $0) }
+        pausedAt = .now
+        guard persist(next, record) else {
+            (position, furthest, anchor, interruptionMs, pausedAt, rate) = before
+            return false
+        }
+        isBeginning = false
+        isDisplaced = false
+        isPlaying = true
+        lastSave = .now
+        update()
+        onChange?(.started)
+        return true
+    }
+
+    public func stopBegun() {
+        guard isBeginning else { return }
+        isBeginning = false
+        playRequest += 1
+        player.pause()
+    }
+
+    /// Moves only the queue. The next start from the own place moves it back.
+    private func displace(to place: TrackPosition) async {
+        isDisplaced = true
+        await seekQueue(to: place)
+    }
+
+    @concurrent private nonisolated static func refusal(_ url: URL, _ digest: FileDigest) async -> SyncRefusal? {
+        guard FileManager.default.isReadableFile(atPath: url.path) else { return .fileUnavailable }
+        return Self.digest(url, known: digest)?.hash == digest.hash ? nil : .copyDiffers
     }
 
     public func skip(byMs delta: Int64) async {
@@ -543,6 +643,8 @@ public final class PlayerEngine: SyncedPlayer {
         player.removeAllItems()
         items = []
         isPlaying = false
+        isBeginning = false
+        isDisplaced = false
         playbackError = nil
         files = state.files
         self.durationsMs = durationsMs
@@ -565,6 +667,11 @@ public final class PlayerEngine: SyncedPlayer {
 
     private func move(to destination: TrackPosition) async {
         position = destination
+        isDisplaced = false
+        await seekQueue(to: destination)
+    }
+
+    private func seekQueue(to destination: TrackPosition) async {
         pendingSeeks += 1
         defer { pendingSeeks -= 1 }
         if needsNewQueue(for: destination.track) { queue(from: destination.track) }

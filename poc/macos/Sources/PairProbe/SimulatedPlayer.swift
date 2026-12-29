@@ -15,7 +15,14 @@ func simulatedHash(_ name: String) -> String {
     private(set) var isRecognizing = false
     private(set) var isPlaying = false
     var onChange: ((PlayerChange) -> Void)?
+    var onPlayRequest: (() -> Bool)?
     var isDiskFull = false
+    /// What `checkReadiness` answers.
+    var refusal: SyncRefusal?
+    /// Whether the position advances after `begin`. Nil leaves it to `grow`.
+    var hasSound: Bool? = true
+    private(set) var begins = 0
+    private var begun: (place: TrackPosition, grows: @MainActor () -> Void)?
     private var position = TrackPosition.start
     private var furthest = TrackPosition.start
     private var anchor = TrackPosition.start
@@ -66,7 +73,41 @@ func simulatedHash(_ name: String) -> String {
         onChange?(.started)
     }
 
+    /// The play button.
+    func press() {
+        if !isPlaying, onPlayRequest?() != true { play() }
+    }
+
+    func startListening() { play() }
+
+    func checkReadiness(at place: TrackPosition, _ answer: @escaping @MainActor (SyncRefusal?) -> Void) { answer(refusal) }
+
+    func begin(at place: TrackPosition, ratePercent: Int, grows: @escaping @MainActor () -> Void) {
+        begins += 1
+        begun = (place, grows)
+        if hasSound == true { grows() }
+    }
+
+    func grow() { begun?.grows() }
+
+    func keepBegun(_ change: (inout Library) -> Void) -> Bool {
+        guard begun != nil, commit(change) else { return false }
+        begun = nil
+        play()
+        return true
+    }
+
+    func stopBegun() { begun = nil }
+
+    /// As after the app was killed. The rest of the memory lives in `MacSync`.
+    func crash() {
+        begun = nil
+        isPlaying = false
+        load()
+    }
+
     func pause() {
+        if begun != nil { onChange?(.paused) }
         guard isPlaying else { return }
         isPlaying = false
         _ = capture()
@@ -125,6 +166,8 @@ struct Shown: Encodable {
     let questions: Int
     let phonePlace: TrackPosition?
     let phoneIsSameBook: Bool
+    let transfer, transferNotice, handedOver: String?
+    let begins: Int
 
     @MainActor init(_ player: SimulatedPlayer, _ sync: MacSync) {
         record = player.openRecord
@@ -135,6 +178,10 @@ struct Shown: Encodable {
         notice = sync.notice.map { "\($0)" }
         questions = sync.questions.count
         phonePlace = sync.phone?.place
+        transfer = sync.transfer.progress.map { "\($0)" }
+        transferNotice = sync.transfer.notice.map { "\($0)" }
+        handedOver = player.library.handedOver
+        begins = player.begins
         phoneIsSameBook = sync.phone?.book != nil && sync.phone?.book == player.openBook
     }
 }

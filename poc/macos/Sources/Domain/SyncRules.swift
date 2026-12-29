@@ -9,12 +9,19 @@ public func judge(mac: BookState, phone: BookState) -> Verdict {
     return mac.furthest > phone.furthest ? .mac : .phone
 }
 
-/// Reasons in `REFUSED`. Step 1.8 adds those of a transfer.
+/// Reasons in `REFUSED`.
 public enum SyncRefusal: String, Codable, Sendable {
     case noCopy = "NO_COPY", copyDiffers = "COPY_DIFFERS", storage = "STORAGE", active = "ACTIVE", stale = "STALE"
     case conflict = "CONFLICT", grantExpired = "GRANT_EXPIRED", grantVoid = "GRANT_VOID"
     /// The receiver is still recognizing its open files.
     case checking = "CHECKING"
+    /// The file is missing or unreadable, or another book is open.
+    case fileUnavailable = "FILE_UNAVAILABLE"
+    case noOutput = "NO_OUTPUT", audioBusy = "AUDIO_BUSY", lidClosed = "LID_CLOSED", notPlaying = "NOT_PLAYING"
+    case busy = "BUSY", tapExpired = "TAP_EXPIRED"
+
+    /// The device cannot play even its own place.
+    var preventsPlayback: Bool { [.fileUnavailable, .noOutput, .audioBusy, .lidClosed].contains(self) }
 }
 
 public enum CopyMatch: String, Sendable { case same, noCopy = "NO_COPY", copyDiffers = "COPY_DIFFERS" }
