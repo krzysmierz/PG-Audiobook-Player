@@ -135,8 +135,14 @@ import Observation
         update()
     }
 
+    /// A start without its result ends too, because nothing of this pair may change the place any more.
     func unpaired() {
+        send = nil
+        claim = nil
+        toSource(.disconnected)
+        toReceiver(.closed)
         outgoing = nil
+        precedesExchange = false
         if player.library.handedOver != nil { _ = player.commit { $0.handedOver = nil } }
         update()
     }
@@ -165,6 +171,10 @@ import Observation
         case .started, .paused, .moved, .rate: toReceiver(.acted)
         case .disturbed: toReceiver(.disturbed)
         case .progress, .recognized: break
+        }
+        if change == .disturbed, claim != nil {
+            claim = nil
+            notice = .failedHere(nil)
         }
         update()
     }
@@ -312,9 +322,10 @@ import Observation
     // MARK: Receiver
 
     private func offered(_ id: String, _ theirs: BookState) {
+        // Its record says `starting` during the start, which would pass for one broken by a restart.
+        if let incoming, incoming.isActive, incoming.id == id, incoming.phase != .taking { return }
         if let record = player.library.transfers[id] { return repeatAnswer(id, record) }
         if let incoming, incoming.isActive {
-            if incoming.id == id, incoming.phase != .taking { return }
             guard incoming.phase == .taking else { return refuse(id, .busy) }
             if incoming.id != id {
                 // The phone offers what the user has just asked for.
@@ -341,12 +352,15 @@ import Observation
         guard starting != id, !(incoming?.id == id && incoming?.phase == .starting) else { return }
         if let record = player.library.transfers[id] { return repeatAnswer(id, record) }
         guard incoming?.id == id, token == grant else { return refuse(id, .grantVoid) }
+        guard incoming?.phase == .ready else { return toReceiver(.start(nil)) }
         guard keep(.starting, id) else { return toReceiver(.start(.storage)) }
         offer = state
         starting = id
         check(state, isSaved: true) { [weak self] refusal in
             guard let self, starting == id else { return }
             starting = nil
+            // Another transfer may be ready by now, and this answer is not about it.
+            guard incoming?.id == id else { return }
             toReceiver(.start(refusal))
             update()
         }

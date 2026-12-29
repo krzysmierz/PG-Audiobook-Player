@@ -36,6 +36,11 @@ class TransferInteropTest : InteropTest() {
         abstract fun crash()
         abstract fun refuse(reason: SyncRefusal?)
         abstract fun soundStarts(starts: Boolean)
+        abstract fun grow()
+
+        /** "hold" makes the next checks wait, "skip" only the held ones, and "answer" finishes them. */
+        abstract fun checks(what: String)
+        abstract fun unpair()
         abstract fun rate(percent: Int)
         abstract fun open(vararg files: String)
 
@@ -70,6 +75,19 @@ class TransferInteropTest : InteropTest() {
         override fun soundStarts(starts: Boolean) {
             phone.startsSound = starts
         }
+        override fun grow() {
+            phone.grow()
+        }
+        private var late = listOf<() -> Unit>()
+        override fun checks(what: String) = when (what) {
+            "hold" -> phone.heldChecks = mutableListOf()
+            "skip" -> {
+                late = phone.heldChecks.orEmpty()
+                phone.heldChecks = null
+            }
+            else -> late.forEach { it() }
+        }
+        override fun unpair() = sync.unpaired()
         override fun rate(percent: Int) = phone.edit { it.withRate(percent, "phone") }
         override fun open(vararg files: String) = phone.open(*files)
         override fun loses(which: (LinkMessage) -> Boolean) {
@@ -100,6 +118,9 @@ class TransferInteropTest : InteropTest() {
         }
         override fun refuse(reason: SyncRefusal?) = tell("refuse ${reason ?: "none"}")
         override fun soundStarts(starts: Boolean) = tell(if (starts) "sound ok" else "sound none")
+        override fun grow() = tell("grow")
+        override fun checks(what: String) = tell("checks $what")
+        override fun unpair() = tell("unpair")
         override fun rate(percent: Int) = tell("rate $percent")
         override fun open(vararg files: String) = tell("open ${files.joinToString(",")}")
         override fun loses(which: (LinkMessage) -> Boolean) {
@@ -291,6 +312,53 @@ class TransferInteropTest : InteropTest() {
         quiet()
         assertOnly(null)
         assertEquals(before, receiver.begins)
+        assertSettled()
+    }
+
+    @Test
+    fun repeatedPrepareDuringTheStartDoesNotEndIt() = eachDirection { source, receiver ->
+        startOn(source)
+        receiver.soundStarts(false)
+        source.handOver()
+        quiet()
+        val toMac = source === onPhone
+        val prepare = (if (toMac) sent else received).last { it.type == "PREPARE" }
+        if (toMac) connection!!.send(prepare) else assertTrue(sync.handle(prepare))
+        quiet()
+        assertEquals("startingthere", source.progress)
+        receiver.grow()
+        assertOnly(receiver)
+        assertEquals("startedThere", source.notice)
+        assertSettled()
+    }
+
+    @Test
+    fun lateCheckOfOneTransferDoesNotStartTheNext() = eachDirection { source, receiver ->
+        startOn(source)
+        source.loses(ofType("START"))
+        source.handOver()
+        quiet()
+        val start = (if (source === onPhone) sent else received).last { it.type == "START" }
+        receiver.checks("hold")
+        if (source === onPhone) connection!!.send(start) else assertTrue(sync.handle(start))
+        quiet()
+        disconnect()
+        connect()
+        quiet()
+        receiver.checks("skip")
+        source.play()
+        quiet()
+        source.loses(ofType("START", "CANCEL"))
+        val before = receiver.begins
+        source.handOver()
+        quiet()
+        assertEquals("startinghere", receiver.progress)
+        receiver.checks("answer")
+        quiet()
+        assertEquals(before, receiver.begins)
+        source.loses { false }
+        pass(10_000)
+        assertFalse(source.isPlaying && receiver.isPlaying)
         assertSettled()
     }
 
@@ -687,15 +755,34 @@ class TransferInteropTest : InteropTest() {
         quiet()
         val claim = (if (receiver === onPhone) sent else received).last { it.type == "CLAIM" }
         assertOnly(source)
-        receiver.loses { false }
+        // Otherwise the Mac would pause on its own, because the phone plays too.
+        receiver.loses(ofType("STATE"))
         pass(2_000)
         assertTrue(receiver.isPlaying)
         source.loses { false }
+        receiver.pause()
         if (receiver === onPhone) connection!!.send(claim) else assertTrue(sync.handle(claim))
         quiet()
-        assertFalse(source.isPlaying && receiver.isPlaying)
         // The late RELEASED starts nothing.
-        assertEquals(0, receiver.begins - receiver.begins)
+        assertEquals("RELEASED", (if (receiver === onPhone) received else sent).last { it.re == claim.id }.type)
+        assertOnly(null)
+    }
+
+    @Test
+    fun sleepBeforeTheAnswerCancelsTheStart() = eachDirection { source, receiver ->
+        for (type in listOf("TAKE", "CLAIM")) {
+            reset()
+            if (type == "CLAIM") receiver.open("other")
+            startOn(source)
+            receiver.loses(ofType(type))
+            receiver.press()
+            quiet()
+            receiver.disturb()
+            pass(3_600_000)
+            assertOnly(source)
+            assertNull(receiver.progress)
+            assertTrue(receiver.notice!!.startsWith("failedHere"), receiver.notice)
+        }
     }
 
     @Test
@@ -851,5 +938,24 @@ class TransferInteropTest : InteropTest() {
         tell("unpair")
         assertFalse(onMac.isPending)
         assertNull(onMac.progress)
+    }
+
+    @Test
+    fun unpairingStopsAStartWithoutAResult() {
+        // The Mac last, because it really forgets the phone.
+        for (receiver in listOf(onPhone, onMac)) {
+            reset()
+            startOn(receiver.other)
+            val before = receiver.place
+            receiver.soundStarts(false)
+            receiver.other.handOver()
+            quiet()
+            assertEquals("startinghere", receiver.progress)
+            receiver.unpair()
+            assertNull(receiver.progress)
+            receiver.grow()
+            assertFalse(receiver.isPlaying)
+            assertEquals(before, receiver.place)
+        }
     }
 }

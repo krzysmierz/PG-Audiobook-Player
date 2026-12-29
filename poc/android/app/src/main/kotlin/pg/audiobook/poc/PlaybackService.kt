@@ -90,7 +90,7 @@ class PlaybackService : MediaSessionService() {
 
     // The phone stays reachable while the Mac plays (D-11)
 
-    private fun showMacSession(plays: Boolean, isMacSession: Boolean) {
+    internal fun showMacSession(plays: Boolean, isMacSession: Boolean) {
         macNotification = if (isMacSession) MacSessionNotification.build(this, plays) else null
         try {
             // A service that is only bound would end together with the app's screen.
@@ -102,12 +102,17 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-        val notification = macNotification ?: return super.onUpdateNotification(session, startInForegroundRequired)
+    /**
+     * Not `onUpdateNotification`: once its default has run, Media3 follows every later call with its own notification
+     * and leaves the foreground 10 min after the pause.
+     */
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void?> {
+        val notification = macNotification ?: return super.onUpdateNotificationAsync(session, startInForegroundRequired)
         // The same ID, so it replaces the player's notification and keeps the service in the foreground.
         startForeground(
             DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
+        return Futures.immediateVoidFuture()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

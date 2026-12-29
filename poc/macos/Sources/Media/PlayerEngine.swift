@@ -226,12 +226,12 @@ public final class PlayerEngine: SyncedPlayer {
     public func checkReadiness(at place: TrackPosition, _ answer: @escaping @MainActor (SyncRefusal?) -> Void) {
         MacDevice.requestFullWake()
         guard files.indices.contains(place.track), let digest = digests?[place.track] else { return answer(.fileUnavailable) }
-        let url = files[place.track]
+        let (url, book) = (files[place.track], loadedBook)
         Task {
             if let refusal = await Self.refusal(url, digest) ?? deviceRefusal() { return answer(refusal) }
             answer(nil)
             // The source plays on until it gets the answer, so opening the file now shortens the silence.
-            if !isPlaying, !isBeginning { await displace(to: place) }
+            if book == loadedBook, !isPlaying, !isBeginning { await displace(to: place) }
         }
     }
 
@@ -247,7 +247,9 @@ public final class PlayerEngine: SyncedPlayer {
             // `stopBegun` ends the wait when the time runs out.
             while request == playRequest, isBeginning {
                 if let track = currentTrack, let time = player.currentItem.flatMap({ milliseconds($0.currentTime()) }),
-                    TrackPosition(track: track, offsetMs: time) > TrackPosition(track: place.track, offsetMs: place.offsetMs + 50)
+                    TrackPosition(track: track, offsetMs: time) > TrackPosition(track: place.track, offsetMs: place.offsetMs + 50),
+                    // The queue silently jumps over files it cannot read, which looks like progress.
+                    !items.contains(where: { $0.track <= track && $0.item.status == .failed })
                 {
                     return grows()
                 }

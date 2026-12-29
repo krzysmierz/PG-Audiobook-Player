@@ -19,6 +19,8 @@ func simulatedHash(_ name: String) -> String {
     var isDiskFull = false
     /// What `checkReadiness` answers.
     var refusal: SyncRefusal?
+    /// Checks that wait for `answerChecks`. Nil answers at once.
+    private var heldChecks: [@MainActor () -> Void]?
     /// Whether the position advances after `begin`. Nil leaves it to `grow`.
     var hasSound: Bool? = true
     private(set) var begins = 0
@@ -80,7 +82,18 @@ func simulatedHash(_ name: String) -> String {
 
     func startListening() { play() }
 
-    func checkReadiness(at place: TrackPosition, _ answer: @escaping @MainActor (SyncRefusal?) -> Void) { answer(refusal) }
+    func checkReadiness(at place: TrackPosition, _ answer: @escaping @MainActor (SyncRefusal?) -> Void) {
+        let result = refusal
+        if heldChecks == nil { answer(result) } else { heldChecks?.append { answer(result) } }
+    }
+
+    func holdChecks() { heldChecks = [] }
+
+    /// Returns the checks held so far. The next ones are answered at once.
+    func answerChecks() -> [@MainActor () -> Void] {
+        defer { heldChecks = nil }
+        return heldChecks ?? []
+    }
 
     func begin(at place: TrackPosition, ratePercent: Int, grows: @escaping @MainActor () -> Void) {
         begins += 1

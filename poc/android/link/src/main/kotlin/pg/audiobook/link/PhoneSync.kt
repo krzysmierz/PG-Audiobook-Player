@@ -106,8 +106,9 @@ class PhoneSync(
 
     /** Transfers belong to the pair. The places stay as they are. */
     fun unpaired() {
-        disconnected()
+        send = null
         transfer.unpaired()
+        disconnected()
     }
 
     /** `false` when the message is damaged, so the connection has to close. */

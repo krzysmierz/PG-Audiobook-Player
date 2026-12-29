@@ -74,6 +74,11 @@ class MacModel private constructor(private val context: Context) {
     private var quietSinceMs: Long? = null
     private var isListening = false
     private var handsOverOnceConnected = false
+    private val handOverAfterWaking = Runnable {
+        if (!handsOverOnceConnected) return@Runnable
+        stopWaking()
+        sync?.transfer?.handOver()
+    }
 
     private var link: MacLink? = null
     @Volatile private var connection: LinkConnection? = null
@@ -115,6 +120,8 @@ class MacModel private constructor(private val context: Context) {
         val asks = view.transfer.progress == PhoneTransfer.Progress.ASKING
         val asked = current.value.sync.transfer.progress == PhoneTransfer.Progress.ASKING
         current.update { it.copy(sync = view, isMacSession = it.isMacSession || started) }
+        // The result can come long after the pause, from a Mac that has stopped since. The session must still end.
+        if (started && !isListening) startHold()
         if (asks && !asked) TakeoverNotification.show(context, sync?.transfer?.askingId.orEmpty())
         if (asked && !asks) TakeoverNotification.hide(context)
         listeningChanged()
@@ -142,6 +149,8 @@ class MacModel private constructor(private val context: Context) {
     fun listeningChanged() {
         val here = PlaybackService.player.value?.isActive == true
         if (here) current.update { it.copy(isMacSession = false) }
+        // The user asked to move this listening, not one started later.
+        else if (handsOverOnceConnected) stopWaking()
         val listens = here || (current.value.isMacSession && current.value.sync.mac?.playing == true)
         if (listens == isListening) return
         isListening = listens
@@ -150,6 +159,10 @@ class MacModel private constructor(private val context: Context) {
             if (here && !current.value.connected) connect()
             return
         }
+        startHold()
+    }
+
+    private fun startHold() {
         quietSinceMs = SystemClock.elapsedRealtime()
         main.postDelayed(::endHold, HOLD_MS)
     }
@@ -163,6 +176,7 @@ class MacModel private constructor(private val context: Context) {
     // Transfer
 
     fun handOver() {
+        if (current.value.waking) return
         if (current.value.connected) sync?.transfer?.handOver() else wakeAndHandOver()
     }
 
@@ -172,14 +186,18 @@ class MacModel private constructor(private val context: Context) {
 
     fun cancelTransfer() {
         if (!current.value.waking) return sync?.transfer?.cancel() ?: Unit
+        stopWaking()
+        if (!current.value.connected) disconnect()
+    }
+
+    private fun stopWaking() {
         handsOverOnceConnected = false
-        if (current.value.connected) current.update { it.copy(waking = false) } else disconnect()
+        current.update { it.copy(waking = false) }
     }
 
     /** The phone plays on until the Mac answers `PREPARE`. */
     private fun wakeAndHandOver() {
         if (current.value.mac == null || !mayUseLocalNetwork(context)) return
-        handsOverOnceConnected = true
         run(waking = true) { link ->
             var opened: Pair<LinkConnection, PairedMac>? = null
             // The time limit interrupts it.
@@ -195,13 +213,6 @@ class MacModel private constructor(private val context: Context) {
             }
             opened
         }
-    }
-
-    private fun handOverAfterWaking() {
-        if (!handsOverOnceConnected) return
-        handsOverOnceConnected = false
-        current.update { it.copy(waking = false) }
-        sync?.transfer?.handOver()
     }
 
     fun synchronize() = sync?.sync()
@@ -278,7 +289,7 @@ class MacModel private constructor(private val context: Context) {
         job?.cancel()
         job = scope.launch {
             val wasConnected = turn.withLock { hold(pairing, waking, open) }
-            if (wasConnected || (!pairing && isHeld)) reconnect()
+            if (canRetry && (wasConnected || isHeld)) reconnect()
         }
     }
 
@@ -288,15 +299,22 @@ class MacModel private constructor(private val context: Context) {
         while (delays.hasNext()) {
             delay(delays.next() * 1_000L)
             if (!isWanted || current.value.mac == null || current.value.forgotten) return
-            if (turn.withLock { hold(pairing = false, waking = false, ::openPaired) }) delays = RETRIES_S.iterator()
+            val wasConnected = turn.withLock { hold(pairing = false, waking = false, ::openPaired) }
+            if (!canRetry) return
+            if (wasConnected) delays = RETRIES_S.iterator()
         }
     }
+
+    /** Trying again would not help with other problems, and it would hide the message about them. */
+    private val canRetry get() = current.value.problem == MacProblem.UNREACHABLE
 
     /** Connects and stays until the connection ends. `false` when there was none. */
     private suspend fun hold(pairing: Boolean, waking: Boolean, open: (MacLink) -> Pair<LinkConnection, PairedMac>): Boolean {
         // An unpairing may have just ended. Connecting now would bring the removed Mac back.
         if (!pairing && current.value.mac == null) return false
-        current.update { it.copy(busy = true, waking = waking, connected = false, problem = null) }
+        // Set only here, because the end of the previous connection clears it.
+        handsOverOnceConnected = waking && PlaybackService.player.value?.isActive == true
+        current.update { it.copy(busy = true, waking = handsOverOnceConnected, connected = false, problem = null) }
         var problem: MacProblem? = null
         var wasConnected = false
         try {
@@ -314,7 +332,7 @@ class MacModel private constructor(private val context: Context) {
             current.update { it.copy(busy = false, connected = true) }
             sync?.connected(connection!!)
             // The Mac first settles the places changed while it slept, and refuses a transfer until then.
-            if (handsOverOnceConnected) main.postDelayed(::handOverAfterWaking, 500)
+            if (handsOverOnceConnected) main.postDelayed(handOverAfterWaking, 500)
             val unpaired = runInterruptible(Dispatchers.IO) { link!!.serve(connection!!, { main.post(it) }) { sync } }
             if (unpaired) {
                 forget()
@@ -334,6 +352,7 @@ class MacModel private constructor(private val context: Context) {
             connection = null
             sync?.disconnected()
             handsOverOnceConnected = false
+            main.removeCallbacks(handOverAfterWaking)
             current.update { it.copy(busy = false, waking = false, connected = false, problem = problem) }
         }
         return wasConnected && problem == MacProblem.UNREACHABLE

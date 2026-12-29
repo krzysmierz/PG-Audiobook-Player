@@ -103,8 +103,10 @@ import OSLog
 
     /// Open questions and transfers belong to the pair. The places stay as they are.
     func unpaired() {
-        disconnected()
+        send = nil
+        isConnected = false
         transfer.unpaired()
+        disconnected()
         _ = player.commit { library in
             for book in library.books.keys {
                 library.books[book]?.question = nil

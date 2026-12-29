@@ -112,6 +112,21 @@ private func offer(_ place: TrackPosition, rate: Int = 100) -> BookState {
     }
 }
 
+@MainActor @Test func jumpOverAnUnreadableFileIsNoSound() async throws {
+    let dir = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let files = try makeBook(in: dir)
+    try Data("damaged".utf8).write(to: files[1])
+    let engine = PlayerEngine(stateFile: dir.appending(path: "state.json"), muted: true) { nil }
+    await engine.open(files)
+    #expect(await happens { engine.openBook != nil })
+    var hasGrown = false
+    engine.begin(at: TrackPosition(track: 1, offsetMs: 0), ratePercent: 100) { hasGrown = true }
+    try await Task.sleep(for: .milliseconds(1_000)) // The queue is by then in the third file.
+    #expect(!hasGrown)
+    engine.stopBegun()
+}
+
 @MainActor @Test func playWaitsWhenSynchronizationTakesItOver() async throws {
     try await withBook { engine, _, _, _ in
         engine.onPlayRequest = { true }

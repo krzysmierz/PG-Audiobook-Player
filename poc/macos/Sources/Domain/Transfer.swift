@@ -226,6 +226,8 @@ public struct IncomingTransfer: Equatable, Sendable {
         case .tick where nowMs < deadlineMs ?? .max: return []
         case .tick, .disconnected: return [.abandon] + end(.playedHere) + [.playHere]
         case .closed: return [.abandon] + end(.cancelled)
+        // The sound would otherwise start by itself after waking, or through the speaker.
+        case .disturbed: return [.abandon] + end(.failed)
         default: return []
         }
     }
@@ -250,7 +252,8 @@ public struct IncomingTransfer: Equatable, Sendable {
 
     private mutating func ready(_ event: Event, _ nowMs: Int64) -> [TransferEffect] {
         switch event {
-        case .disturbed, .acted, .closed: isVoid = true
+        case .disturbed, .acted: isVoid = true
+        case .closed: return [.refuse(.grantVoid)] + end(.cancelled)
         case .cancel: return [.cancelled] + end(.cancelled)
         case .disconnected: return end(.disconnected)
         case .tick where nowMs >= deadlineMs ?? .max:

@@ -51,7 +51,7 @@ fun TransferSection(model: MacModel) {
                 view.progress == Progress.ASKING -> Button({ model.tapped() }) { Text(stringResource(R.string.take_over)) }
                 !plays && macPlays ->
                     Button({ model.takeOver() }, enabled = isSameBook && view.progress == null) { Text(stringResource(R.string.take_over)) }
-                else -> Button(::handOver, enabled = plays && openBook != null && view.progress == null && !state.busy) {
+                else -> Button(::handOver, enabled = plays && openBook != null && view.progress == null && !state.busy && !state.waking) {
                     Text(stringResource(if (state.connected) R.string.hand_over else R.string.wake_and_hand_over))
                 }
             }

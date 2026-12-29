@@ -234,6 +234,8 @@ class IncomingTransfer private constructor(
         Event.Tick -> if (isDue(nowMs)) playInstead() else emptyList()
         Event.Disconnected -> playInstead()
         Event.Closed -> end(TransferEnd.CANCELLED, TransferEffect.Do.ABANDON)
+        // The sound would otherwise start by itself after waking, or through the speaker.
+        Event.Disturbed -> end(TransferEnd.FAILED, TransferEffect.Do.ABANDON)
         else -> emptyList()
     }
 
@@ -266,10 +268,11 @@ class IncomingTransfer private constructor(
     private fun tapExpired() = end(TransferEnd.TAP_EXPIRED, TransferEffect.Refuse(SyncRefusal.TAP_EXPIRED))
 
     private fun ready(event: Event, nowMs: Long): List<TransferEffect> = when (event) {
-        Event.Disturbed, Event.Acted, Event.Closed -> {
+        Event.Disturbed, Event.Acted -> {
             isVoid = true
             emptyList()
         }
+        Event.Closed -> end(TransferEnd.CANCELLED, TransferEffect.Refuse(SyncRefusal.GRANT_VOID))
         Event.Cancel -> end(TransferEnd.CANCELLED, TransferEffect.Do.CANCELLED)
         Event.Disconnected -> end(TransferEnd.DISCONNECTED)
         Event.Tick -> if (isDue(nowMs)) end(TransferEnd.EXPIRED).also { phase = Phase.EXPIRED } else emptyList()

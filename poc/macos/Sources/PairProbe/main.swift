@@ -17,6 +17,7 @@
 //     press, transfer, stop-transfer, disturb
 //     refuse <reason|none>         what this Mac answers to PREPARE and START
 //     sound <ok|none|hold>, grow   whether the position advances after START
+//     checks <hold|skip|answer>    before PREPARE and START: new ones wait, new ones finish at once again, the waiting ones finish
 //     crash                        the app is killed and opened again
 //     new            a new installation with the same data, as after restoring a copy
 //     show           prints the record and the visible state as JSON
@@ -43,6 +44,7 @@ var sync = MacSync(player: player) { .now + shift }
 }
 
 var server = try await makeServer()
+var lateChecks: [@MainActor () -> Void] = []
 
 @MainActor func run(_ line: String) async throws {
     let words = line.split(separator: " ")
@@ -74,6 +76,11 @@ var server = try await makeServer()
     case "refuse": player.refusal = SyncRefusal(rawValue: String(words[1])); print("OK")
     case "sound": player.hasSound = ["ok": true, "none": false][words[1]]; print("OK")
     case "grow": player.grow(); print("OK")
+    case "checks":
+        if words[1] == "hold" { player.holdChecks() }
+        if words[1] == "skip" { lateChecks = player.answerChecks() }
+        if words[1] == "answer" { for check in lateChecks { check() } }
+        print("OK")
     case "crash":
         server.stop()
         player.crash()

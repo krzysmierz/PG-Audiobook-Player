@@ -187,8 +187,14 @@ class PhoneTransfer internal constructor(
         update()
     }
 
+    /** A start without its result ends too, because nothing of this pair may change the place any more. */
     internal fun unpaired() {
+        send = null
+        claim = null
+        feed(Out.Disconnected)
+        feed(In.Closed)
         outgoing = null
+        precedesExchange = false
         forgetHandedOver()
         update()
     }
@@ -217,6 +223,10 @@ class PhoneTransfer internal constructor(
             PlayerChange.STARTED, PlayerChange.PAUSED, PlayerChange.MOVED, PlayerChange.RATE -> feed(In.Acted)
             PlayerChange.DISTURBED -> feed(In.Disturbed)
             PlayerChange.PROGRESS, PlayerChange.RECOGNIZED -> Unit
+        }
+        if (change == PlayerChange.DISTURBED && claim != null) {
+            claim = null
+            notify(Notice.FailedHere(null))
         }
         update()
     }
@@ -371,15 +381,16 @@ class PhoneTransfer internal constructor(
     // Receiver
 
     private fun offered(id: String, theirs: BookState) {
-        player.library.transfers[id]?.let { return repeatAnswer(id, it) }
         val current = incoming?.takeIf { it.isActive }
+        // Its record says `STARTING` during the start, which would pass for one broken by a restart.
+        if (current?.id == id && current.phase != IncomingTransfer.Phase.TAKING) return
+        player.library.transfers[id]?.let { return repeatAnswer(id, it) }
         when {
             current?.phase == IncomingTransfer.Phase.TAKING -> if (current.id != id) {
                 // The Mac offers what the user has just asked for.
                 keep(Status.CANCELLED, current.id)
                 incoming = IncomingTransfer.taking(id, clockMs())
             }
-            current?.id == id -> return
             current != null || outgoing != null || claim != null || player.isActive || sync.isBusy ->
                 return refuse(id, SyncRefusal.BUSY)
             else -> incoming = IncomingTransfer.offered(id)
@@ -398,13 +409,15 @@ class PhoneTransfer internal constructor(
         if (starting == id || (isMine && incoming?.phase == IncomingTransfer.Phase.STARTING)) return
         player.library.transfers[id]?.let { return repeatAnswer(id, it) }
         if (!isMine || token != grant) return refuse(id, SyncRefusal.GRANT_VOID)
+        if (incoming?.phase != IncomingTransfer.Phase.READY) return feed(In.Start(null))
         if (!keep(Status.STARTING, id)) return feed(In.Start(SyncRefusal.STORAGE))
         offer = state
         starting = id
         check(state, isSaved = true) { refusal ->
             if (starting == id) {
                 starting = null
-                feed(In.Start(refusal))
+                // Another transfer may be ready by now, and this answer is not about it.
+                if (incoming?.id == id) feed(In.Start(refusal))
             }
             update()
         }

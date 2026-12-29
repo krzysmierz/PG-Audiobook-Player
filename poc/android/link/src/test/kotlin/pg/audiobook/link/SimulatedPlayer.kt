@@ -30,6 +30,9 @@ class SimulatedPlayer : SyncedPlayer {
     /** What [checkReadiness] answers. */
     var refusal: SyncRefusal? = null
 
+    /** Checks that wait for the test. Null answers at once. */
+    var heldChecks: MutableList<() -> Unit>? = null
+
     /** Whether the position advances after [begin]. */
     var startsSound = true
     var begins = 0
@@ -90,7 +93,10 @@ class SimulatedPlayer : SyncedPlayer {
 
     override fun startListening() = play()
 
-    override fun checkReadiness(place: TrackPosition, answer: (SyncRefusal?) -> Unit) = answer(refusal)
+    override fun checkReadiness(place: TrackPosition, answer: (SyncRefusal?) -> Unit) {
+        val result = refusal
+        heldChecks?.add { answer(result) } ?: answer(result)
+    }
 
     override fun begin(place: TrackPosition, ratePercent: Int, grows: () -> Unit) {
         begins++
