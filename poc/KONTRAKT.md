@@ -137,6 +137,10 @@ Bez połączenia akcja jest niedostępna i nie trafia do kolejki. Trwały postę
 - Gdy użytkownik zatrzyma odbiorcę podczas uruchamiania, odpowiedzią jest `FAILED` z przyczyną `INTERRUPTED`. Inaczej źródło wznowiłoby dźwięk tuż po prośbie o ciszę.
 - Prędkość źródła obowiązuje także wtedy, gdy odbiorca zmienił ją później. Zapisuje się ją jako nową zmianę odbiorcy.
 - Poprzednie miejsce odbiorcy trafia do historii od 60 s różnicy, a po niezależnych zmianach zawsze. Bez tego progu każde przeniesienie dodawałoby wpis.
+- Zgodę i jej termin odbiorca sprawdza przy przyjęciu `START`, po kontroli pliku. Samo uruchomienie dźwięku ma potem własny limit 3 s, a uśpienie i zmiana wyjścia je przerywają.
+- Uśpienie, zmiana wyjścia audio lub rozmowa przed odpowiedzią na `TAKE` albo `CLAIM` anuluje oczekujący start. Bez tego dźwięk ruszyłby sam po wybudzeniu albo z głośnika.
+- Anulowanie lub otwarcie innej książki u odbiorcy po `READY` od razu wysyła `REFUSED` z przyczyną `GRANT_VOID`, więc nie blokuje lokalnego słuchania.
+- Odłączenie urządzenia zatrzymuje też odbiorcę, który nie potwierdził jeszcze dźwięku. Jego miejsce się nie zmienia.
 - `CANCEL` bez odpowiedzi powtarza się co 5 s, dopóki trwa połączenie.
 - Naciśnięcie odtwarzania na telefonie, gdy czeka powiadomienie, działa jak jego dotknięcie.
 - Dotknięcie powiadomienia jest potrzebne tylko wtedy, gdy telefon nie ma ani widocznego ekranu, ani usługi pierwszoplanowej.
