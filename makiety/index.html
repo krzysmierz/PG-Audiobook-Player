@@ -2282,6 +2282,21 @@ small {
   color: var(--accent);
   font-size: 13px;
 }
+.activeFilters.attention {
+  background: var(--panel);
+}
+.activeFilters.attention,
+.activeFilters.attention .linkBtn {
+  color: var(--warn);
+}
+.chapterActions .lineAction {
+  width: auto;
+}
+.sheetNote {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 14px;
+}
 .activeFilters .linkBtn {
   min-height: 32px;
   padding-inline: 8px;
@@ -2871,7 +2886,7 @@ function collection() {
         hidden,
         noCover,
         chapters: list.map((name, i) => ({ name, start: starts[i] })),
-        history: id === 0 ? [9840] : [],
+        history: id === 0 ? [{ at: 9840 }] : [],
         aside: false,
       }
     },
@@ -2961,12 +2976,12 @@ function cover(b = book()) {
     return `<span class="jacket noCover" role="img" aria-label="Brak okładki książki ${esc(b.title)}">${icon('book', 24)}</span>`
   return `<img class="jacket" alt="Okładka książki ${esc(b.title)}" src="${src}">`
 }
-const defaultSources = () => [
+const defaultSources = (d) => [
   {
     name: 'Audiobooki',
-    ids: [0, 1, 2, 3, 4, 5, 7, 8],
+    ids: d === 'mac' ? [0, 1, 2, 3, 4, 5, 7, 8] : [0, 1, 2, 3, 5, 7, 8],
     sub: ['Sci-Fi', 'Klasyka', 'Proza'],
-    subIds: [[0, 1, 3, 4, 7, 8], [5], [2]],
+    subIds: [d === 'mac' ? [0, 1, 3, 4, 7, 8] : [0, 1, 3, 7, 8], [5], [2]],
     in: [true, true, true],
     lost: false,
   },
@@ -3009,7 +3024,13 @@ const defaults = () => ({
   note: '',
   busy: false,
   views: {},
-  sources: defaultSources(),
+  local: { android: defaultSources('android'), mac: defaultSources('mac') },
+  get sources() {
+    return this.local[this.mode === 'android' ? 'android' : 'mac']
+  },
+  set sources(list) {
+    this.local[this.mode === 'android' ? 'android' : 'mac'] = list
+  },
   copy: 'Audiobooki',
   import: null,
   fault: '',
@@ -3031,6 +3052,10 @@ const defaults = () => ({
   codeUsed: false,
   cycles: false,
   started: false,
+  bothId: 1,
+  playId: null,
+  editChapters: false,
+  draft: null,
   wakeUntil: 0,
   savedAt: null,
   scene: 'ready',
@@ -3045,7 +3070,10 @@ const local = () => (phone() ? 'Pixel 9' : 'MacBook Pro'),
   peer = () => (phone() ? 'MacBook Pro' : 'Pixel 9'),
   where = (d) => (d === 'android' ? 'na telefonie' : 'na Macu')
 const playing = () => s.source === device(),
-  remote = () => s.source === other() && !['offline', 'unpaired', 'lid', 'version'].includes(s.state)
+  /* Gra drugie urządzenie. Może grać inną książkę niż otwarta tutaj, wtedy s.playId ją wskazuje. */
+  active = () => s.source === other() && !['offline', 'unpaired', 'lid', 'version', 'away'].includes(s.state),
+  remote = () => active() && s.playId === null,
+  playBook = () => s.items[s.playId ?? s.id]
 const chapterIndex = () => Math.max(0, book().chapters.findLastIndex((c) => c.start <= book().pos))
 const chapter = () => book().chapters[chapterIndex()],
   end = (i) => book().chapters[i + 1]?.start ?? book().len
@@ -3063,7 +3091,7 @@ const fault = () =>
   ['damaged', 'nolen', 'changed'].includes(s.fault) && s.faultId !== s.id ? '' : s.fault
 const blocked = () => ['empty', 'baddb'].includes(s.fault)
 const transferFault = () => ['storage', 'damaged', 'changed'].find((f) => f === fault())
-const issueNow = () => s.state !== 'ready' || !!transferFault()
+const issueNow = () => !['ready', 'away'].includes(s.state) || !!transferFault()
 const problems = {
   offline: 'Brak połączenia',
   missing: 'Brak plików',
@@ -3073,6 +3101,7 @@ const problems = {
   unpaired: 'Brak pary',
   lid: 'Zamknięta pokrywa',
   version: 'Inna wersja',
+  away: 'Telefon niedostępny',
 }
 const peerLabel = () => (s.state === 'asleep' ? 'Uśpiony' : problems[s.state])
 const faultLabel = () =>
@@ -3090,7 +3119,7 @@ const transferText = () =>
             : s.state === 'unpaired'
               ? 'Połącz urządzenia'
               : problems[s.state] ||
-                (remote()
+                (active()
                   ? phone()
                     ? 'Przejmij z Maca'
                     : 'Przejmij z telefonu'
@@ -3150,6 +3179,32 @@ const fileBounds = (b) => {
     idx = fileAt(b)
   return [idx * each, idx === b.parts - 1 ? b.len : (idx + 1) * each]
 }
+/* Miejsce to plik i czas w pliku, więc zmiana kolejności nie przesuwa słuchanego fragmentu. */
+function reorder(b, order) {
+  const each = b.len / b.parts,
+    now = b.order ?? [...Array(b.parts).keys()],
+    move = (t) => {
+      const k = Math.min(b.parts - 1, Math.floor(t / each))
+      return order.indexOf(now[k]) * each + t - k * each
+    }
+  b.chapters.forEach((c) => (c.home ??= c.start))
+  b.pos = move(b.pos)
+  b.far = Math.max(b.pos, move(Math.min(b.far, b.len - 1)))
+  b.history.forEach((v) => (v.at = Math.floor(move(v.at))))
+  if (order.every((v, n) => v === n)) delete b.order
+  else b.order = order
+  b.chapters.forEach((c) => {
+    const k = Math.min(b.parts - 1, Math.floor(c.home / each))
+    c.start = Math.floor(order.indexOf(k) * each + c.home - k * each)
+  })
+  b.chapters.sort((l, r) => l.start - r.start)
+  b.chapters[0].start = 0
+}
+/* Bez długości wszystkich plików znany jest tylko czas w bieżącym pliku. */
+const noLength = (b) => s.fault === 'nolen' && s.faultId === b.id
+const filePlace = (b) => 'Plik ' + (fileAt(b) + 1) + ' z ' + b.parts
+const placeName = () => (noLength(book()) ? filePlace(book()) : chapter().name)
+const placeTime = (b) => time(noLength(b) ? b.pos - fileBounds(b)[0] : b.pos)
 function playBtn(big = false) {
   return action(
     'play',
@@ -3194,7 +3249,7 @@ function timeline(type, from, to) {
   return `<div class="timeline ${type}"><div class="rail" style="--pct:${(100 * val) / max}%"><div class="railInk">${marks}</div><input aria-label="${label}" type="range" min="0" max="${max}" value="${val}" data-from="${from}" data-type="${type}"></div><div class="between numbers"><span data-time="${type}">${time(val)}</span>${full ? farSlot(b) : ''}<span>${time(max)}</span></div></div>`
 }
 function unknownLength(b) {
-  return `<div class="between whole"><span>Cała książka</span><span>Łączny czas nieznany</span></div><div class="between unknownLen"><span>Plik ${fileAt(b) + 1} z ${b.parts}</span>${action('nolenRetry', 'Sprawdź ponownie', 'linkBtn')}</div>`
+  return `<div class="between whole"><span>Cała książka</span><span>Łączny czas nieznany</span></div><div class="between unknownLen"><span>Brakuje długości jednego pliku</span>${action('nolenRetry', 'Sprawdź ponownie', 'linkBtn')}</div>`
 }
 function player() {
   const b = book(),
@@ -3202,28 +3257,28 @@ function player() {
     c = chapter(),
     noLen = fault() === 'nolen',
     [fStart, fEnd] = fileBounds(b),
-    hasIssue = !!problems[s.state] || !!transferFault()
+    hasIssue = (!!problems[s.state] && s.state !== 'away') || !!transferFault()
   return `<section class="reader ${s.fault === 'storage' ? 'underBanner' : ''}">
  ${s.hide[+phone()] ? '' : cover()}
  ${action('details', '<strong>' + esc(b.title) + '</strong><span>' + esc(b.author) + '</span>', 'bookTitle', 'Szczegóły książki')}
- <div class="between chapLine">${action('chapters', icon('list-music') + '<span>' + (i + 1) + '. ' + esc(c.name) + '</span>', 'chapBtn', 'Rozdziały')}${action('speed', rate(b.speed), 'speed', 'Prędkość')}</div>
+ <div class="between chapLine">${action('chapters', icon('list-music') + '<span>' + (noLen ? filePlace(b) : i + 1 + '. ' + esc(c.name)) + '</span>', 'chapBtn', 'Rozdziały')}${action('speed', rate(b.speed), 'speed', 'Prędkość')}</div>
  ${noLen ? timeline('chapter', fStart, fEnd) : timeline('chapter', c.start, end(i))}
  <div class="transport">${btn('prev', 'Poprzedni rozdział', 'skip-back')}${jump(false)}${playBtn(true)}${jump(true)}${btn('next', 'Następny rozdział', 'skip-forward')}</div>
  ${noLen ? unknownLength(b) : `<div class="between whole"><span>Cała książka</span><span data-left>Pozostało ${left(b)}</span></div>\n ${timeline('book', 0, b.len)}`}
- <div class="between handoff ${hasIssue ? 'issue' : ''}">${action('devices', icon((remote() ? !phone() : phone()) ? 'smartphone' : 'laptop', 18) + (s.state === 'unknown' ? 'Wstrzymano' : remote() ? 'Gra ' + where(other()) : local()) + icon('chevron-down', 16), 'deviceBtn')}${action('transfer', icon(hasIssue ? 'circle-alert' : 'arrow-right-left', 16) + transferText(), 'linkBtn')}</div>
+ <div class="between handoff ${hasIssue ? 'issue' : ''}">${action('devices', icon((active() ? !phone() : phone()) ? 'smartphone' : 'laptop', 18) + (s.state === 'unknown' ? 'Wstrzymano' : active() ? 'Gra ' + where(other()) : local()) + icon('chevron-down', 16), 'deviceBtn')}${action('transfer', icon(hasIssue ? 'circle-alert' : 'arrow-right-left', 16) + transferText(), 'linkBtn')}</div>
  </section>`
 }
 function compact() {
   if (!available(book())) return ''
-  return `<div class="compact">${action('player', (s.hide[+phone()] ? '' : cover()) + '<span><b>' + esc(book().title) + '</b><small>' + esc(chapter().name) + '</small></span>', 'openMini')}${playBtn()}${btn('devices', 'Urządzenia', 'monitor-smartphone')}</div>`
+  return `<div class="compact">${action('player', (s.hide[+phone()] ? '' : cover()) + '<span><b>' + esc(book().title) + '</b><small>' + esc(placeName()) + '</small></span>', 'openMini')}${playBtn()}${btn('devices', 'Urządzenia', 'monitor-smartphone')}</div>`
 }
 function chapters() {
   return `<div class="chapterList">${book()
     .chapters.map(
       (c, i) =>
-        `<div class="chapterRow ${i === chapterIndex() ? 'selected' : ''}">${action('chapter:' + i, (i === chapterIndex() ? icon('audio-lines', 16) : '<span>' + (i + 1) + '</span>') + '<b>' + esc(c.name) + '</b><small>' + time(end(i) - c.start) + '</small>', 'chapterPick')}${c.manual ? btn('edit:' + i, 'Edytuj rozdział', 'pencil') : ''}</div>`,
+        `<div class="chapterRow ${i === chapterIndex() ? 'selected' : ''}">${action('chapter:' + i, (i === chapterIndex() ? icon('audio-lines', 16) : '<span>' + (i + 1) + '</span>') + '<b>' + esc(c.name) + '</b><small>' + time(end(i) - c.start) + '</small>', 'chapterPick')}${c.manual || s.editChapters ? btn('edit:' + i, 'Edytuj rozdział ' + (i + 1), 'pencil') : ''}</div>`,
     )
-    .join('')}${action('add', icon('plus', 18) + 'Dodaj rozdział', 'lineAction')}</div>`
+    .join('')}<div class="between chapterActions">${action('add', icon('plus', 18) + 'Dodaj rozdział', 'lineAction')}${action('editChapters', icon(s.editChapters ? 'check' : 'pencil', 18) + (s.editChapters ? 'Gotowe' : 'Edytuj'), 'lineAction', s.editChapters ? 'Zakończ edycję rozdziałów' : 'Edytuj rozdziały')}</div></div>`
 }
 
 const norm = (str) =>
@@ -3241,6 +3296,15 @@ function excluded(b) {
     return k >= 0 && !src.in[k]
   })
 }
+/* Dane można trwale usunąć dopiero, gdy żadne urządzenie nie ma kopii, także chwilowo niedostępnej. */
+const noCopies = (b) => b.on === 'none' && !Object.values(s.local).flat().some((src) => src.ids.includes(b.id))
+const goneText = (b) =>
+  noCopies(b)
+    ? 'Żadne urządzenie nie ma plików tej książki. Postęp i historia są zachowane.'
+    : sourceOf(b)
+      ? 'Brak dostępu do folderu. Postęp i historia są zachowane.'
+      : 'Drugie urządzenie ma tę książkę, ale nie ma teraz dostępu do jej plików. Postęp i historia są zachowane.'
+const goneAction = (b) => (sourceOf(b) ? 'Przywróć dostęp' : 'Wskaż pliki')
 const visible = (b) =>
   !b.hidden &&
   !excluded(b) &&
@@ -3296,9 +3360,9 @@ function troubles() {
     .map((b) => ({
       id: b.id,
       title: b.title,
-      text: 'Brak dostępu do folderu. Postęp i historia są zachowane.',
+      text: goneText(b),
       act: 'restoreAccess:' + b.id,
-      label: 'Przywróć dostęp',
+      label: goneAction(b),
     }))
   const at = s.items[s.faultId] || book()
   const byFault = {
@@ -3307,23 +3371,26 @@ function troubles() {
     changed: ['Plik 2 ma inną zawartość niż wcześniej.', 'changed', 'Sprawdź zmianę'],
   }[s.fault]
   if (byFault) list.unshift({ id: at.id, title: at.title, text: byFault[0], act: byFault[1], label: byFault[2] })
-  if (s.state === 'different')
+  const withState = (key) => (s.state === key ? book() : s.items.find((b) => b.issue === key))
+  const diff = withState('different'),
+    clash = withState('conflict')
+  if (diff)
     list.unshift({
-      id: s.id,
-      title: book().title,
+      id: diff.id,
+      title: diff.title,
       text: 'Pliki na telefonie i Macu się różnią. Pozycja nie przenosi się automatycznie.',
-      act: 'devices',
-      label: 'Pokaż różnicę',
+      act: diff.id === s.id ? 'devices' : 'open:' + diff.id,
+      label: diff.id === s.id ? 'Pokaż różnicę' : 'Otwórz książkę',
     })
-  if (s.state === 'conflict')
+  if (clash)
     list.unshift({
-      id: s.id,
-      title: book().title,
+      id: clash.id,
+      title: clash.title,
       text: s.cycles
         ? 'Telefon i Mac mają zmiany w różnych cyklach słuchania.'
         : 'Telefon i Mac mają różne miejsca w książce.',
-      act: 'conflict',
-      label: 'Wybierz pozycję',
+      act: clash.id === s.id ? 'conflict' : 'open:' + clash.id,
+      label: clash.id === s.id ? 'Wybierz pozycję' : 'Otwórz książkę',
     })
   if (s.undecided)
     list.unshift({
@@ -3360,8 +3427,8 @@ function refine(items) {
 function bookRow(b) {
   const prob = troubles().find((x) => x.id === b.id)
   const info = !available(b)
-    ? onlyOn(b) || 'Utracono dostęp do plików'
-    : s.fault === 'nolen' && s.faultId === b.id
+    ? onlyOn(b) || (noCopies(b) ? 'Brak plików na urządzeniach' : 'Utracono dostęp do plików')
+    : noLength(b)
       ? 'Łączny czas nieznany'
       : b.aside
         ? 'Odłożona'
@@ -3372,7 +3439,7 @@ function bookRow(b) {
   const warnRow = !available(b) || (prob && b.on !== 'none')
   const body =
     (s.hide[+phone()] ? '' : cover(b)) +
-    `<span class="meta"><strong>${esc(b.title)}</strong><span>${esc(b.author)}</span>${b.series ? '<small>' + esc(b.series) + '</small>' : ''}<span class="progress"><i style="width:${percent(b)}%"></i></span><small class="${warnRow ? 'warn' : ''}">${percent(b)}% · ${esc(info)}</small></span>`
+    `<span class="meta"><strong>${esc(b.title)}</strong><span>${esc(b.author)}</span>${b.series ? '<small>' + esc(b.series) + '</small>' : ''}${noLength(b) ? '' : `<span class="progress"><i style="width:${percent(b)}%"></i></span>`}<small class="${warnRow ? 'warn' : ''}">${noLength(b) ? '' : percent(b) + '% · '}${esc(info)}</small></span>`
   if (s.picked)
     return `<div class="bookRow">${action('mark:' + b.id, body + `<span class="${picked ? 'marked' : ''}">${icon(picked ? 'square-check' : 'square', 22)}</span>`, 'rowTitle', b.title + (picked ? ', zaznaczona' : ', niezaznaczona'))}</div>`
   return `<div class="bookRow">${action('open:' + b.id, body, 'rowTitle')}${available(b) ? btn('listen:' + b.id, b.id === s.id && playing() ? 'Pauza' : 'Słuchaj', b.id === s.id && playing() ? 'pause' : 'play') : ''}${btn('info:' + b.id, 'Szczegóły', 'info')}</div>`
@@ -3397,7 +3464,7 @@ function seriesHead(name, open) {
     'fold:' + name,
     `<span><b>${esc(name)}</b><small>Ukończone ${finished} z ${all.length}${now && !isNaN(volume(now)) ? ' · teraz tom ' + String(volume(now)).replace('.', ',') : ''} · ${pct}%</small><small>Razem ${duration(sum((b) => b.len))} · pozostało ${duration(sum((b) => (b.done ? 0 : (b.len - b.pos) / b.speed)))}</small>${gaps.length ? '<small class="warn">Możliwy brak: tom ' + gaps.join(', ') + '</small>' : ''}${hasUnknown ? '<small class="warn">Niepełne dane o czasie</small>' : ''}</span>${icon(open ? 'chevron-down' : 'chevron-right', 18)}`,
     'groupHead',
-  )
+  ).replace('<button', '<button aria-expanded="' + open + '"')
 }
 function listBooks(items) {
   if (!items.length)
@@ -3518,6 +3585,7 @@ function library() {
  <div class="searchRow"><label class="search">${icon('search', 18)}<input type="search" id="query" placeholder="Szukaj w bibliotece" aria-label="Szukaj w bibliotece" value="${esc(s.query)}"></label>${action('import', icon('plus', 20), 'addBtn', 'Dodaj książki')}</div>
  ${importBar()}
  ${libraryTools()}
+ ${phone() && s.filter !== 'Wymaga uwagi' && !s.query && !s.picked && troubles().length ? `<div class="activeFilters attention"><span>Wymaga uwagi: ${troubles().length}</span>${action('filter:Wymaga uwagi', 'Pokaż', 'linkBtn', 'Pokaż sprawy, które wymagają uwagi')}</div>` : ''}
  ${!fixes && n ? `<div class="activeFilters"><span>Aktywne filtry: ${n}</span>${action('clearView', 'Wyczyść filtry', 'linkBtn')}</div>` : ''}
  ${showSeriesToggle ? `<div class="seriesBar"><span>${s.group ? 'Widok zgrupowany według serii' : 'Płaska lista tomów'}</span>${action('toggleGroup', s.group ? 'Lista płaska' : 'Grupuj serie', 'linkBtn')}</div>` : ''}
  <div id="rows">${rows()}</div></section>`
@@ -3551,7 +3619,7 @@ function settings() {
      s.themes[+phone()],
    ),
  )}
- ${setting('Pokaż okładkę', `<input type="checkbox" id="art" ${s.hide[+phone()] ? '' : 'checked'}>`)}
+ ${setting('Pokaż okładki', `<input type="checkbox" id="art" ${s.hide[+phone()] ? '' : 'checked'}>`)}
  <h3>Urządzenia</h3>
  ${action('devices', peer() + '<span>' + (peerLabel() || 'Połączono') + icon('chevron-right', 16) + '</span>', 'between setting')}
  ${s.state === 'unpaired' ? action('pair', phone() ? 'Połącz z Makiem' : 'Dodaj telefon', 'lineAction') : action('unpair', 'Odłącz urządzenie', 'lineAction')}
@@ -3564,7 +3632,7 @@ function settings() {
 }
 function blockPage() {
   if (s.fault === 'empty')
-    return `<section class="blockPage">${icon('headphones', 40)}<h2>Zacznij od swoich książek</h2><p>Wskaż folder z audiobookami. Aplikacja tylko czyta pliki i niczego w nich nie zmienia.</p>${choice('addLibrary', 'Dodaj bibliotekę', 'Znajdzie wszystkie książki w folderze i podfolderach')}${choice('addBook', 'Dodaj książkę', 'Potraktuje cały wskazany folder jako jedną książkę')}${action('pair', icon(phone() ? 'laptop' : 'smartphone', 18) + (phone() ? 'Połącz z Makiem' : 'Dodaj telefon'), 'lineAction')}</section>`
+    return `<section class="blockPage">${icon('headphones', 40)}<h2>Zacznij od swoich książek</h2><p>Wskaż folder z audiobookami. Aplikacja tylko czyta pliki i niczego w nich nie zmienia.</p>${choice('addLibrary', 'Dodaj bibliotekę', 'Znajdzie wszystkie książki w folderze i podfolderach')}${choice('addBook', 'Dodaj książkę', 'Potraktuje cały wskazany folder jako jedną książkę')}${choice('fileImport', 'Importuj z pliku', 'Przywróci postęp i historię z wcześniejszego eksportu')}${action('pair', icon(phone() ? 'laptop' : 'smartphone', 18) + (phone() ? 'Połącz z Makiem' : 'Dodaj telefon'), 'lineAction')}</section>`
   return `<section class="blockPage isWarn">${icon('circle-alert', 40)}<h2>Nie można otworzyć biblioteki</h2><p>Plik z danymi jest uszkodzony. Został zabezpieczony razem z dziennikiem zmian, a nagrania są bezpieczne. Wybierz, skąd przywrócić postęp.</p>${choice('restore:0', 'Ostatnia poprawna kopia', 'Kopia z ' + s.backups[1] + ' · na tym urządzeniu')}${choice('restore:1', 'Dane z drugiego urządzenia', peer() + ' · zapis z dzisiaj, 9:38')}${choice('restore:2', 'Plik eksportu', 'Wskaż zapisany wcześniej plik')}${choice('restore:3', 'Pusta biblioteka', 'Bez postępu i historii')}</section>`
 }
 function banner() {
@@ -3573,13 +3641,13 @@ function banner() {
     : ''
 }
 function lock() {
-  const b = book()
+  const b = playBook()
   const head = (top, sub) =>
-    `<div class="between">${s.hide[1] ? '' : cover()}<span class="lockMeta"><b>${top}</b><small>${sub}</small></span></div>`
+    `<div class="between">${s.hide[1] ? '' : cover(b)}<span class="lockMeta"><b>${top}</b><small>${sub}</small></span></div>`
   return `<section class="lock"><div class="lockTime">9:41</div><div class="lockDate">czwartek, 31 grudnia</div>
  <div class="lockCard">${
-   remote()
-     ? head('Gra na Macu', esc(b.title) + ' · ' + esc(chapter().name)) +
+   active()
+     ? head('Gra na Macu', esc(b.title) + (s.playId === null ? ' · ' + esc(chapter().name) : '')) +
        action('transfer', 'Przejmij', 'primary')
      : head(esc(b.title), esc(chapter().name)) +
        `<div class="transport">${btn('prev', 'Poprzedni rozdział', 'skip-back')}${jump(false)}${playBtn(true)}${jump(true)}${btn('next', 'Następny rozdział', 'skip-forward')}</div>`
@@ -3598,7 +3666,7 @@ function androidView() {
   }[s.page]
   return `<div class="pixel">
  <div class="status between">9:41<i></i><span>${icon('signal', 16)}${icon('wifi', 16)}${icon('battery-full', 20)}</span></div>
- <div class="appHead between">${action(s.page === 'player' ? 'library' : 'player', icon('arrow-left', 22) + title, 'backLink')}${s.page === 'settings' ? '' : '<div>' + (s.page === 'player' ? btn('details', 'Szczegóły książki', 'info') : '') + btn('settings', 'Ustawienia', 'settings-2') + '</div>'}</div>
+ <div class="appHead between">${action(s.page === 'player' || (s.page !== 'library' && !available(book())) ? 'library' : 'player', icon('arrow-left', 22) + title, 'backLink')}${s.page === 'settings' ? '' : '<div>' + (s.page === 'player' ? btn('details', 'Szczegóły książki', 'info') : '') + btn('settings', 'Ustawienia', 'settings-2') + '</div>'}</div>
  ${banner()}
  <div class="scroll">${{ player, library, chapters, settings }[s.page]()}</div>
  ${['settings', 'library'].includes(s.page) ? compact() : ''}<div class="gesture"></div>
@@ -3613,10 +3681,10 @@ function dialog() {
   const idx = s.dialog.indexOf(':'),
     kind = idx < 0 ? s.dialog : s.dialog.slice(0, idx),
     num = idx < 0 ? '' : s.dialog.slice(idx + 1),
-    i = Number(num),
+    i = num === '' ? s.id : Number(num),
     b = s.items[i] || book(),
     at = s.items[s.faultId] || book()
-  const confirmText = 'Zmienimy pozycję na obu urządzeniach. Obie wersje zostaną w historii.'
+  const confirmText = 'Wybór ustawi pozycję na obu urządzeniach. Obie wersje zostaną w historii.'
   let title = '',
     body = '',
     back = ''
@@ -3624,15 +3692,15 @@ function dialog() {
     case 'details':
       title = 'Szczegóły książki'
       body = `<div class="detail">${cover(b)}<div><h3>${esc(b.title)}</h3>${esc(b.author)}${b.series ? '<br>' + esc(b.series) : ''}</div></div>
- ${fact('Czyta', esc(b.reader))}${fact('Długość', s.fault === 'nolen' && s.faultId === b.id ? 'Nieznana' : time(b.len))}${fact('Rozdziały', b.chapters.length)}${fact('Format', esc(b.format) + ' · ' + fileCount(b))}${fact('Postęp', percent(b) + '%')}${fact('Pozycja', time(b.pos))}
+ ${fact('Czyta', esc(b.reader))}${fact('Długość', noLength(b) ? 'Nieznana' : time(b.len))}${fact('Rozdziały', b.chapters.length)}${fact('Format', esc(b.format) + ' · ' + fileCount(b))}${fact('Postęp', noLength(b) ? 'Nieznany' : percent(b) + '%')}${fact('Pozycja', (noLength(b) ? filePlace(b) + ' · ' : '') + placeTime(b))}
  ${
    !available(b)
      ? '<p class="warn">' +
        (onlyOn(b)
          ? 'Ta książka jest tylko ' + (b.on === 'mac' ? 'na Macu' : 'na telefonie') + '. Skopiuj pliki na to urządzenie.'
-         : 'Brak dostępu do folderu. Postęp i historia są zachowane.') +
+         : goneText(b)) +
        '</p>' +
-       (b.on === 'none' ? primary('restoreAccess:' + b.id, 'Przywróć dostęp') : '')
+       (b.on === 'none' ? primary('restoreAccess:' + b.id, goneAction(b)) : '')
      : primary('open:' + b.id, 'Otwórz odtwarzacz')
  }
  <div class="detailRows">
@@ -3641,15 +3709,16 @@ function dialog() {
  ${b.history.length ? row('history:' + b.id, 'Historia pozycji', b.history.length) : ''}
  </div>
  ${b.done ? secondary('unfinish:' + b.id, 'Cofnij ukończenie') : secondary('finish:' + b.id, 'Oznacz jako ukończoną')}
+ ${available(b) && (b.pos || b.done) ? secondary('restartAsk:' + b.id, 'Rozpocznij ponownie') : ''}
  ${b.pos && !b.done ? secondary('aside:' + b.id, b.aside ? 'Przywróć do Kontynuuj' : 'Odłóż książkę') : ''}
- ${b.on === 'none' ? action('forget:' + b.id, 'Usuń dane książki', 'secondary danger') : ''}`
+ ${noCopies(b) ? action('forget:' + b.id, 'Usuń dane książki', 'secondary danger') : ''}`
       break
     case 'history':
       title = 'Historia pozycji'
       back = 'details:' + b.id
       body =
         b.history
-          .map((v, k) => fact(time(v), action('undo:' + b.id + ',' + k, 'Przywróć', 'linkBtn')))
+          .map((v, k) => fact(time(v.at), v.used ? 'Cofnięto' : action('undo:' + b.id + ',' + k, 'Cofnij', 'linkBtn', 'Cofnij do ' + time(v.at))))
           .join('') || '<p>Brak zapisanych wcześniejszych miejsc.</p>'
       break
     case 'restart':
@@ -3669,7 +3738,7 @@ function dialog() {
       body = `<div class="between speedEdit">${btn('slower', 'Zwolnij', 'minus')}<strong>${rate(val)}</strong>${btn('faster', 'Przyspiesz', 'plus')}</div>
  <input id="rate" aria-label="Prędkość" type="range" min="0.5" max="3" step="0.05" value="${val}">
  <div class="presets">${[1, 1.1, 1.2, 1.25, 1.5, 1.75, 2].map((n) => action('rate:' + n, rate(n), n === val ? 'selected' : '')).join('')}</div>
- <p>${isDef ? 'Obowiązuje dla nowo dodanych książek.' : 'Pozostało ' + left(b)}</p>${primary('close', 'Gotowe')}`
+ <p>${isDef ? 'Obowiązuje dla nowo dodanych książek.' : noLength(b) ? 'Pozostały czas nieznany' : 'Pozostało ' + left(b)}</p>${primary('close', 'Gotowe')}`
       break
     }
     case 'seek':
@@ -3680,7 +3749,7 @@ function dialog() {
         ' · teraz ' +
         time(book().pos) +
         '</p>' +
-        (s.target > book().far + 300
+        (s.target > jumpBase(book()) + 300
           ? '<small>Skok przekracza najdalszy postęp o ponad 5 min. Postęp zaktualizuje się po 30 s słuchania lub po akceptacji.</small>'
           : '') +
         primary('seekOk', 'Przejdź do nowego miejsca') +
@@ -3697,14 +3766,14 @@ function dialog() {
         esc(existing?.name || '') +
         '">' +
         primary('save:' + (existing ? i : ''), 'Zapisz') +
-        (existing ? secondary('remove:' + i, 'Usuń rozdział') : '')
+        (existing && book().chapters.length > 1 ? secondary('remove:' + i, 'Usuń rozdział') : '')
       break
     }
     case 'devices': {
       title = 'Urządzenia'
       body =
         fact(local(), playing() ? 'Gra tutaj' : 'Pauza') +
-        fact(peer(), remote() ? 'Odtwarza' : peerLabel() || 'Gotowe')
+        fact(peer(), active() ? 'Odtwarza' : peerLabel() || 'Gotowe')
       if (s.state === 'unpaired')
         body +=
           '<p>Możesz słuchać lokalnie bez parowania.</p>' +
@@ -3719,6 +3788,11 @@ function dialog() {
           '<p>MacBook Pro ma zamkniętą pokrywę i nie jest podłączony do monitora zewnętrznego. Przeniesienie jest niedostępne, bo dźwięk cichnie po około 10 s. Telefon gra dalej.</p>' +
           primary('retry', 'Sprawdź ponownie') +
           secondary('close', 'Wróć do słuchania')
+      else if (s.state === 'away')
+        body +=
+          '<p>Telefon jest niedostępny poza sesją słuchania. Otwórz na nim aplikację, a połączenie wróci. Możesz słuchać na Macu.</p>' +
+          primary('retry', 'Sprawdź ponownie') +
+          secondary('close', 'Wróć do słuchania')
       else if (s.state === 'version')
         body +=
           fact('To urządzenie', phone() ? 'Wersja 1.2' : 'Wersja 1.1') +
@@ -3728,11 +3802,18 @@ function dialog() {
           secondary('close', 'Wróć do słuchania')
       else if (s.state === 'different') {
         const otherPos = Math.max(0, b.pos > 600 ? b.pos - 520 : b.pos + 420)
-        body +=
-          fact('Pozycja ' + where(other()), time(otherPos) + ' (informacja)') +
-          '<p>Pliki różnią się od tych na drugim urządzeniu, więc pozycja nie przenosi się automatycznie. Możesz przewinąć ręcznie albo użyć identycznej kopii w tej samej kolejności.</p>' +
-          primary('retry', 'Sprawdź ponownie') +
-          secondary('close', 'Wróć do słuchania')
+        body += b.linked
+          ? fact('Pozycja ' + where(other()), time(otherPos) + ' (informacja)') +
+            '<p>Pliki różnią się od tych na drugim urządzeniu, więc pozycja nie przenosi się automatycznie. Możesz przewinąć ręcznie albo użyć identycznej kopii w tej samej kolejności.</p>' +
+            primary('retry', 'Sprawdź ponownie') +
+            secondary('unlink', 'Rozłącz wydania') +
+            secondary('close', 'Wróć do słuchania')
+          : '<p>Na drugim urządzeniu są inne pliki książki „' +
+            esc(b.title) +
+            '”. Jeśli to ta sama książka, powiąż wydania, aby widzieć tamtą pozycję. Pozycja nadal nie przeniesie się automatycznie.</p>' +
+            primary('link', 'Powiąż wydania') +
+            secondary('retry', 'Sprawdź ponownie') +
+            secondary('close', 'Wróć do słuchania')
       } else if (['offline', 'missing'].includes(s.state)) {
         body +=
           '<p>' +
@@ -3751,14 +3832,14 @@ function dialog() {
       else
         body +=
           '<p>' +
-          esc(b.title) +
+          esc(playBook().title) +
           ' · ' +
-          time(b.pos) +
+          placeTime(playBook()) +
           ' · ' +
-          rate(b.speed) +
+          rate(playBook().speed) +
           '</p>' +
           primary('transfer', transferText()) +
-          secondary('sync', 'Synchronizuj') +
+          secondary('sync', 'Synchronizuj' + (s.playId === null ? '' : ' „' + esc(b.title) + '”')) +
           '<small>Synchronizuj zapisuje pozycję ' +
           where(other()) +
           ' bez uruchamiania dźwięku.</small>' +
@@ -3770,15 +3851,15 @@ function dialog() {
       body = s.cycles
         ? '<p>Urządzenia mają niezależne zmiany w różnych cyklach książki „' +
           esc(b.title) +
-          '”. Do Twojej decyzji nic się nie zmienia. Drugi cykl pozostanie w historii.</p>' +
-          primary('resolve:android', 'Pixel 9 · cykl 1 · ' + time(s.positions.android)) +
-          secondary('resolve:mac', 'MacBook Pro · nowy cykl 2 · ' + time(s.positions.mac)) +
+          '”. Do Twojej decyzji każde urządzenie może grać od swojego miejsca. Drugi cykl pozostanie w historii.</p>' +
+          primary('resolve:android', 'Pixel 9 · cykl 1 · ' + time(s.positions.android.pos)) +
+          secondary('resolve:mac', 'MacBook Pro · nowy cykl 2 · ' + time(s.positions.mac.pos)) +
           secondary('close', 'Zdecyduję później')
-        : '<p>Oba urządzenia mają ten sam postęp, ale zatrzymały się w innych miejscach. ' +
+        : '<p>Oba urządzenia mają ten sam postęp, ale zatrzymały się w innych miejscach. Do Twojej decyzji każde może grać od swojego. ' +
           confirmText +
           '</p>' +
-          primary('resolve:android', 'Pixel 9 · ' + time(s.positions.android)) +
-          secondary('resolve:mac', 'MacBook Pro · ' + time(s.positions.mac)) +
+          primary('resolve:android', 'Pixel 9 · ' + time(s.positions.android.pos)) +
+          secondary('resolve:mac', 'MacBook Pro · ' + time(s.positions.mac.pos)) +
           secondary('close', 'Zdecyduję później')
       break
     case 'active':
@@ -3811,8 +3892,9 @@ function dialog() {
         (s.origin === 'android' ? 'Maca' : 'telefonu') +
         '. Odtwarzanie ' +
         where(s.origin) +
-        ' pozostaje wstrzymane do sprawdzenia wyniku.</p>' +
+        ' pozostaje wstrzymane do sprawdzenia wyniku. Jeśli włączysz je ręcznie, przez chwilę mogą grać oba urządzenia.</p>' +
         primary('verify', 'Sprawdź wynik') +
+        secondary('resumeHere', 'Odtwarzaj tutaj mimo to') +
         secondary('close', 'Zamknij')
       break
     case 'unpair':
@@ -4009,13 +4091,13 @@ function dialog() {
       title = 'Edytuj dane książki'
       back = 'details:' + i
       body =
-        field('e-title', 'Tytuł', b.title) +
-        field('e-author', 'Autor', b.author) +
-        field('e-series', 'Seria', seriesOf(b)) +
-        field('e-vol', 'Tom', isNaN(volume(b)) ? '' : String(volume(b)).replace('.', ',')) +
+        field('e-title', 'Tytuł', s.draft?.title ?? b.title) +
+        field('e-author', 'Autor', s.draft?.author ?? b.author) +
+        field('e-series', 'Seria', s.draft?.series ?? seriesOf(b)) +
+        field('e-vol', 'Tom', s.draft?.vol ?? (isNaN(volume(b)) ? '' : String(volume(b)).replace('.', ','))) +
         '<small id="editError" class="warn" role="alert"></small>' +
         primary('saveBook:' + i, 'Zapisz') +
-        secondary('pickCover:' + i, 'Wybierz okładkę z pliku') +
+        secondary('pickCover:' + i, s.draft ? 'Wybrano okładkę · zmień' : 'Wybierz okładkę z pliku') +
         (b.original ? secondary('fromFiles:' + i, 'Przywróć dane z plików') : '')
       break
     case 'files': {
@@ -4042,7 +4124,7 @@ function dialog() {
         (b.id === 0
           ? '<h3>Kopie na tym urządzeniu</h3>' +
             optionRow('Preferowana lokalizacja', 'copy', ['Audiobooki', 'Pobrane'], s.copy)
-          : fact('Folder', esc(sourceOf(b)?.name || 'Brak dostępu'))) +
+          : fact('Folder', esc(sourceOf(b)?.name || onlyOn(b) || 'Brak plików'))) +
         (bad ? primary('damagedRetry', 'Spróbuj ponownie') : '') +
         (unknownDur ? primary('nolenRetry', 'Sprawdź ponownie') : '') +
         (b.order ? secondary('fileOrder:' + i, 'Przywróć kolejność z plików') : '') +
@@ -4112,7 +4194,7 @@ function dialog() {
         '<p>' +
         esc(files(at)[1]?.name || files(at)[0].name) +
         ' ma inną zawartość niż wcześniej. Do wyboru pozycja nie przenosi się między urządzeniami.</p>' +
-        choice('changedOk:1', 'Tak, to samo nagranie', 'Zachowaj postęp. Poprzednie miejsce zostanie w historii.') +
+        choice('changedOk:1', 'Tak, to samo nagranie', 'Zachowaj postęp. Pozycja nie przeniesie się między różnymi plikami.') +
         choice('changedOk:0', 'Nie, inne nagranie', 'Dodaj jako osobną książkę. Obecny postęp pozostanie.') +
         secondary('close', 'Zdecyduję później')
       break
@@ -4121,7 +4203,7 @@ function dialog() {
       body =
         '<p>Na urządzeniu brakuje miejsca. Możesz słuchać dalej, a aplikacja ponawia zapis. Jeśli ją zamkniesz, wrócisz do ' +
         time(s.savedAt ?? book().pos) +
-        '.</p><p>Przenoszenie i Synchronizuj czekają na udany zapis.</p>' +
+        '.</p><p>Przenoszenie, Synchronizuj, kopie i zmiany w bibliotece czekają na udany zapis.</p>' +
         primary('storageRetry', 'Zapisz teraz') +
         secondary('close', 'Słuchaj dalej')
       break
@@ -4135,6 +4217,23 @@ function dialog() {
         secondary('wakeFail', 'Symuluj brak odpowiedzi') +
         secondary('close', 'Anuluj')
       break
+    case 'waiting':
+      title = 'Dotknij powiadomienia na telefonie'
+      body =
+        '<p>Mac gra dalej, dopóki nie potwierdzisz na telefonie.</p><p id="waitTime">Pozostało ' +
+        Math.max(0, Math.ceil((s.waitUntil - Date.now()) / 1000)) +
+        ' s</p>' +
+        primary('waitAccepted', 'Symuluj dotknięcie') +
+        secondary('waitExpired', 'Symuluj brak reakcji') +
+        secondary('close', 'Anuluj')
+      break
+    case 'waitExpired':
+      title = 'Telefon nie przejął odtwarzania'
+      body =
+        '<p>Powiadomienie wygasło. Mac gra dalej.</p>' +
+        primary('waitAgain', 'Spróbuj ponownie') +
+        secondary('close', 'Zostań na Macu')
+      break
     case 'wakeFailed':
       title = 'Mac się nie wybudził'
       body =
@@ -4146,9 +4245,9 @@ function dialog() {
       title = 'Gra na telefonie'
       body =
         '<p>Po połączeniu grały oba urządzenia. Mac zatrzymał odtwarzanie i zapisał miejsce ' +
-        time(s.items[1].pos) +
+        time(s.items[s.bothId].pos) +
         ' w książce „' +
-        esc(s.items[1].title) +
+        esc(s.items[s.bothId].title) +
         '”.</p>' +
         primary('transfer', 'Przejmij z telefonu') +
         secondary('close', 'Zostaw na telefonie')
@@ -4192,7 +4291,7 @@ function dialog() {
               [28800, 'ponad 8 godz.'],
             ])
           : '') +
-        '<small>Cofanie nie przechodzi przed początek rozdziału i nie działa przy przenoszeniu. Ustawienie jest wspólne dla telefonu i Maca.</small>' +
+        '<small>Cofanie nie przechodzi przed początek rozdziału i nie działa przy przenoszeniu trwającego słuchania. Ustawienie jest wspólne dla telefonu i Maca.</small>' +
         primary('close', 'Gotowe') +
         secondary('rewindReset', 'Przywróć domyślne')
       break
@@ -4268,7 +4367,23 @@ function dialog() {
         checkRow('Przywróć „Ferdydurke”', 'incoming.deleted', s.incoming.deleted) +
         primary('previewOk', 'Wprowadź zmiany') +
         secondary('close', 'Anuluj') +
-        '<small>Najpierw powstanie kopia. Niewybrane miejsce trafi do historii. Usunięcia z pliku nie kasują obecnych książek.</small>'
+        '<small>Najpierw powstanie kopia. Nowe książki czekają na wskazanie plików. Niewybrane miejsce trafi do historii. Usunięcia z pliku nie kasują obecnych książek.</small>'
+      break
+    case 'fileImport':
+      title = 'Podgląd importu'
+      body =
+        fact('Nowe książki', 9) +
+        fact('Postęp i historia', '6 książek') +
+        '<p>Plik nie zawiera nagrań. Po imporcie wskaż foldery z książkami, a aplikacja dopasuje pliki po zawartości.</p>' +
+        primary('fileImportOk', 'Importuj') +
+        secondary('close', 'Anuluj')
+      break
+    case 'locate':
+      title = 'Wskaż foldery z książkami'
+      body =
+        '<p>Zaimportowano 9 książek z postępem i historią. Czekają na pliki z tego urządzenia.</p>' +
+        primary('locateOk', 'Wskaż folder') +
+        secondary('close', 'Później')
       break
     case 'report':
       title = 'Raport diagnostyczny'
@@ -4278,7 +4393,7 @@ function dialog() {
         secondary('close', 'Anuluj')
       break
   }
-  return `<div class="veil"><section class="sheet" data-kind="${esc(s.dialog)}" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><div class="sheetHead">${back ? btn(back, 'Wróć', 'arrow-left') : ''}<h2 id="dialogTitle">${title}</h2>${btn('close', 'Zamknij', 'x')}</div>${body}</section></div>`
+  return `<div class="veil"><section class="sheet" data-kind="${esc(s.dialog)}" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><div class="sheetHead">${back ? btn(back, 'Wróć', 'arrow-left') : ''}<h2 id="dialogTitle">${title}</h2>${btn('close', 'Zamknij', 'x')}</div>${s.note ? '<p class="sheetNote" role="status">' + esc(s.note) + '</p>' : ''}${body}</section></div>`
 }
 
 let MAC_LIBRARY_VIEWS = [
@@ -4309,14 +4424,19 @@ function macTrafficHtml(small) {
 }
 
 function macChapterBarHtml(b, posSec) {
-  const total = b.len
-  const segs = b.chapters.map(({ start }, i) => ({ start, end: end(i), weight: end(i) - start }))
+  const [from, to] = noLength(b) ? fileBounds(b) : [0, b.len]
+  const total = to - from
+  const segs = noLength(b)
+    ? [{ start: from, end: to, weight: 1 }]
+    : b.chapters.map(({ start }, i) => ({ start, end: end(i), weight: end(i) - start }))
 
   let html =
-    '<div class="macBookBar" role="progressbar" aria-label="Postęp książki z podziałem na rozdziały" aria-valuemin="0" aria-valuemax="' +
+    '<div class="macBookBar" role="progressbar" aria-label="' +
+    (noLength(b) ? 'Postęp w pliku' : 'Postęp książki z podziałem na rozdziały') +
+    '" aria-valuemin="0" aria-valuemax="' +
     Math.round(total) +
     '" aria-valuenow="' +
-    Math.round(posSec) +
+    Math.round(posSec - from) +
     '">'
 
   for (let k = 0; k < segs.length; k++) {
@@ -4585,7 +4705,6 @@ function macFullView() {
 function macMiniView() {
   if (blocked()) return macFullView()
   let b = book()
-  let ch = chapter()
   let isPlaying = playing()
   let posSec = book().pos
   let speedLabel = rate(book().speed)
@@ -4624,6 +4743,7 @@ function macMiniView() {
     macIconAction('mac', 'Wróć do pełnego okna', 'maximize-2', 'macIconBtn-sm', null, 16, false) +
     '</div>' +
     '</div>' +
+    banner() +
     '<div class="macMiniBook">' +
     (s.hide[0] ? '' : '<div class="macCoverBox macMiniCover">' + cover() + '</div>') +
     '<div class="macMiniMeta">' +
@@ -4632,7 +4752,7 @@ function macMiniView() {
     '</div>' +
     (b.author ? '<div class="macMiniAuthor">' + esc(b.author) + '</div>' : '') +
     '<div class="macMiniChapter">' +
-    esc(ch.name) +
+    esc(placeName()) +
     '</div>' +
     '</div>' +
     macIconAction('details', 'Szczegóły książki', 'info', 'macIconBtn-sm', null, 16, false) +
@@ -4641,7 +4761,7 @@ function macMiniView() {
     macChapterBarHtml(b, posSec) +
     '<div class="macMiniTimeRow">' +
     '<span class="macMiniTimeNow macTabular">' +
-    esc(time(posSec)) +
+    esc(placeTime(b)) +
     '</span>' +
     '<span class="macMiniTimeMeta">' +
     '<span class="macTabular">' +
@@ -4649,7 +4769,7 @@ function macMiniView() {
     '</span>' +
     (isPlaying ? '<span class="macStatusDot macStatusDot-live" aria-hidden="true"></span>' : '') +
     '<span>' +
-    (isPlaying ? 'Odtwarzanie' : remote() ? 'Gra na telefonie' : 'Pauza') +
+    (isPlaying ? 'Odtwarzanie' : active() ? 'Gra na telefonie' : 'Pauza') +
     '</span>' +
     '</span>' +
     '</div>' +
@@ -4684,7 +4804,7 @@ function macMiniView() {
     '</button>' +
     '</div>' +
     '<div class="macMiniFoot">' +
-    '<button type="button" class="macToolBtn" data-a="transfer" aria-label="Przenieś odtwarzanie">' +
+    '<button type="button" class="macToolBtn" data-a="transfer">' +
     icon(issue ? 'circle-alert' : 'arrow-right-left', 16) +
     '<span>' +
     transferText() +
@@ -4713,10 +4833,9 @@ function macMiniView() {
 function macNotchView() {
   if (blocked()) return macFullView()
   let b = book()
-  let ch = chapter()
   let isPlaying = playing()
   let posSec = book().pos
-  let timeStr = time(posSec)
+  let timeStr = placeTime(b)
   let speedLabel = rate(book().speed)
   let issue = issueNow()
   let backStep = s.prev
@@ -4761,11 +4880,12 @@ function macNotchView() {
     '</span>' +
     '</div>' +
     '</div>' +
+    banner() +
     '<div class="macNotchTray">' +
     macChapterBarHtml(b, posSec) +
     '<div class="macNotchChapterRow">' +
     '<span class="macNotchChapterName">' +
-    esc(ch.name) +
+    esc(placeName()) +
     '</span>' +
     '<span class="macNotchChapterMeta">' +
     '<span class="macNotchTimeNarrow macTabular">' +
@@ -4779,7 +4899,11 @@ function macNotchView() {
     '</div>' +
     '<div class="macNotchActions">' +
     '<div class="macNotchActLeft">' +
-    '<button type="button" class="macToolBtn macNotchToolCompact" data-a="transfer" aria-label="Przenieś odtwarzanie" title="Przenieś odtwarzanie">' +
+    '<button type="button" class="macToolBtn macNotchToolCompact" data-a="transfer" aria-label="' +
+    esc(transferText()) +
+    '" title="' +
+    esc(transferText()) +
+    '">' +
     icon(issue ? 'circle-alert' : 'arrow-right-left', 16) +
     '<span class="macNotchLabelHide">' +
     transferText() +
@@ -4861,6 +4985,7 @@ const scenes = [
       ['offline', 'Brak połączenia'],
       ['asleep', 'Uśpiony Mac'],
       ['lid', 'Zamknięta pokrywa (D-14)'],
+      ['away', 'Telefon poza sesją (D-11)'],
       ['version', 'Różne wersje aplikacji'],
       ['missing', 'Brak plików'],
       ['different', 'Różne wydania (D-03)'],
@@ -4868,6 +4993,7 @@ const scenes = [
       ['cycles', 'Konflikt cykli (D-08)'],
       ['both', 'Grały oba urządzenia (D-08)'],
       ['notice', 'Powiadomienie Androida'],
+      ['waiting', 'Telefon czeka na dotknięcie (D-09)'],
       ['unknown', 'Nieznany wynik · brak startu'],
       ['unknownPlays', 'Nieznany wynik · odbiorca gra'],
       ['unpaired', 'Parowanie'],
@@ -4926,14 +5052,29 @@ const sceneNow = () =>
                     : s.state !== 'ready'
                       ? s.state
                       : s.scene)
+let opener = ''
+const focusKey = (el) =>
+  !el || el === document.body
+    ? ''
+    : el.dataset.type
+      ? `[data-type="${el.dataset.type}"]`
+      : el.dataset.a
+        ? `[data-a="${CSS.escape(el.dataset.a)}"]`
+        : el.id
+          ? '#' + el.id
+          : ''
 function render() {
   drag = false
+  if (s.source !== other()) s.playId = null
+  keepSide()
 
   const theme = s.themes[+phone()],
     dark = theme === 'dark' || (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
   const oldScroll = $('.scroll')?.scrollTop || 0,
     oldSheet = $('.sheet')?.dataset.kind === s.dialog ? $('.sheet').scrollTop : 0,
-    oldKey = document.activeElement?.dataset?.k
+    oldKey = document.activeElement?.dataset?.k,
+    sheetKey = $('.sheet')?.dataset.kind === s.dialog ? focusKey(document.activeElement) : ''
+  if (!$('.sheet')) opener = focusKey(document.activeElement)
   $('#demo').innerHTML =
     `<div class="tools"><nav aria-label="Widok makiety">${modes.map(([key, label, glyph]) => action(key, icon(glyph, 16) + label, key === s.mode ? 'selected' : '')).join('')}</nav><div class="scenes"><label for="scene">Scenariusz</label>${select('scene', 'Scenariusz makiety', scenes, sceneNow())}${btn('reset', 'Zacznij od nowa', 'rotate-ccw')}</div></div>
  <div class="stage ${s.mode} ${dark ? 'dark' : ''}">${phone() ? androidView() : macView()}${s.dialog ? dialog() : ''}${s.note && !s.dialog ? '<div role="status" class="toast">' + esc(s.note) + '</div>' : ''}</div>
@@ -4944,10 +5085,11 @@ function render() {
     $('.stage').firstElementChild.inert = true
     const fieldEl =
       (oldKey && $(`.sheet [data-k="${oldKey}"]`)) ||
+      (sheetKey && $(`.sheet ${sheetKey}:not([disabled])`)) ||
       $('.sheet input:not([type=range])') || $('.sheet .primary') || $('.sheet button:not([disabled])')
     fieldEl?.focus({ preventScroll: true })
     $('.sheet').scrollTop = oldSheet
-  }
+  } else if (opener) $(opener)?.focus({ preventScroll: true })
 }
 function message(text) {
   s.note = text
@@ -4958,13 +5100,14 @@ function message(text) {
   }
   toast = setTimeout(() => {
     s.note = ''
-    $('.toast')?.remove()
+    $('.toast, .sheetNote')?.remove()
   }, 3600)
 }
 function remember(b = book()) {
-  b.history.unshift(Math.floor(b.pos))
+  b.history.unshift({ at: Math.floor(b.pos) })
   b.history = b.history.slice(0, 12)
 }
+const jumpBase = (b) => b.jumps?.base ?? b.far
 function seek(target, confirm = true) {
   const b = book()
   target = Math.max(0, Math.min(target, b.len - 1))
@@ -4973,15 +5116,40 @@ function seek(target, confirm = true) {
     s.dialog = 'seek'
     return
   }
-  remember()
+  if (Math.abs(target - b.pos) >= 60) remember()
   b.pos = target
-  if (target > b.far + 300) b.pending = { at: target, listened: 0 }
-  else if (target <= b.far) delete b.pending
+  const base = jumpBase(b)
+  if (target > base + 300) b.pending = { at: target, listened: 0 }
+  else if (target <= base) delete b.pending
   else if (b.pending) b.pending.listened = 0
+  if (target > base) b.jumps = { base, listened: 0 }
+  else delete b.jumps
   if (s.page === 'chapters') {
     s.page = 'player'
     s.keepScroll = false
   }
+}
+const bookStates = ['missing', 'different', 'conflict']
+function openBook(id) {
+  if (id === s.id) return
+  keepSide()
+  if (s.source === other()) s.playId ??= s.id
+  if (bookStates.includes(s.state)) {
+    if (s.state !== 'missing') book().issue = s.state
+    s.state = 'ready'
+  }
+  s.id = id
+  if (s.playId === id) s.playId = null
+  if (s.state === 'ready') s.state = book().issue || (book().on === device() ? 'missing' : 'ready')
+  delete book().issue
+  loadSide()
+}
+/* W konflikcie każde urządzenie ma własne miejsce i może od niego grać. */
+function keepSide() {
+  if (s.state === 'conflict') s.positions[device()] = { pos: book().pos, far: book().far }
+}
+function loadSide() {
+  if (s.state === 'conflict') Object.assign(book(), s.positions[device()])
 }
 function finish(b) {
   b.done = true
@@ -5013,6 +5181,7 @@ function addImported(id) {
 }
 function restoreBook(b) {
   b.on = 'both'
+  if (b === book() && s.state === 'missing') s.state = 'ready'
   let src = sourceOf(b)
   if (!src) s.sources.push((src = { name: b.title, ids: [b.id], sub: [], subIds: [], in: [], lost: false }))
   src.lost = false
@@ -5025,17 +5194,18 @@ function pauseIfGone() {
   s.filter = 'Wszystkie książki'
 }
 function startTransfer() {
+  if (active() && s.playId !== null) openBook(s.playId)
   if (transferFault()) {
     s.dialog = transferFault()
     return
   }
+  if (['ready', 'asleep'].includes(s.state) && book().on !== 'both') s.state = 'missing'
   if (s.state === 'asleep' && phone()) {
     s.wakeUntil = Date.now() + 30000
     s.dialog = 'wake'
     return
   }
-  if (book().on !== 'both') {
-    s.state = 'missing'
+  if (s.state === 'missing') {
     s.dialog = 'devices'
     return
   }
@@ -5080,7 +5250,7 @@ function scenario(key) {
     s.fault = key
     s.faultId = 0
   } else if (
-    ['ready', 'offline', 'missing', 'different', 'conflict', 'notice', 'unknown', 'unpaired', 'asleep', 'lid', 'version'].includes(
+    ['ready', 'offline', 'missing', 'different', 'conflict', 'notice', 'unknown', 'unpaired', 'asleep', 'lid', 'version', 'away'].includes(
       key,
     )
   ) {
@@ -5155,6 +5325,16 @@ function scenario(key) {
       s.source = 'android'
       s.dialog = 'devices'
       break
+    case 'waiting':
+      s.mode = 'mac'
+      s.source = 'mac'
+      s.waitUntil = Date.now() + 60000
+      s.dialog = 'waiting'
+      break
+    case 'away':
+      s.mode = 'mac'
+      s.dialog = 'devices'
+      break
     case 'version':
       s.source = device()
       s.dialog = 'devices'
@@ -5167,15 +5347,17 @@ function scenario(key) {
       break
     case 'conflict':
       s.positions = {
-        android: book().pos,
-        mac: Math.max(0, book().pos > 430 ? book().pos - 430 : book().pos + 45),
+        android: { pos: book().pos, far: book().far },
+        mac: { pos: book().pos - 430, far: book().far },
       }
+      loadSide()
       s.dialog = 'conflict'
       break
     case 'cycles':
       s.state = 'conflict'
       s.cycles = true
-      s.positions = { android: book().pos, mac: 250 }
+      s.positions = { android: { pos: book().pos, far: book().far }, mac: { pos: 250, far: 250 } }
+      loadSide()
       s.dialog = 'conflict'
       break
     case 'both':
@@ -5223,6 +5405,7 @@ function scenario(key) {
     case 'offline':
     case 'missing':
     case 'different':
+      if (key === 'missing') book().on = device()
       s.source = device()
       s.dialog = 'devices'
       break
@@ -5241,18 +5424,48 @@ function setOption(t) {
   target[last] = t.dataset.k.startsWith('rewind.steps.') ? Number(raw) : raw
   if (t.dataset.k.startsWith('sources.')) pauseIfGone()
 }
+/* README: przy błędzie zapisu czekają działania, które wymagają trwałego zapisu. Słuchanie działa dalej. */
+const needsWrite = [
+  'addLibrary',
+  'addBook',
+  'importGo',
+  'splitOk',
+  'moved',
+  'dropSourceOk',
+  'restoreAccess',
+  'forgetOk',
+  'saveBook',
+  'fromFiles',
+  'save',
+  'remove',
+  'link',
+  'unlink',
+  'up',
+  'down',
+  'fileOrder',
+  'restart',
+  'finish',
+  'unfinish',
+  'aside',
+  'acceptFar',
+  'bulkDo',
+  'confirm',
+  'backupNow',
+  'restoreOk',
+  'previewOk',
+]
 function doAction(value) {
   const idx = value.indexOf(':'),
     a = idx < 0 ? value : value.slice(0, idx),
     arg = idx < 0 ? '' : value.slice(idx + 1),
-    i = Number(arg),
+    i = arg === '' ? s.id : Number(arg),
     b = s.items[i] || book(),
     cur = book(),
     before = s.dialog
   if (s.busy && !['reset', 'android', 'mac', 'notch', 'mini'].includes(a)) return
   s.keepScroll =
     !!before ||
-    ['details', 'speed', 'defaultSpeed', 'devices', 'transfer', 'play', 'fold', 'mark', 'pick', 'pickEnd', 'toggleGroup'].includes(a)
+    ['details', 'speed', 'defaultSpeed', 'devices', 'transfer', 'play', 'fold', 'mark', 'pick', 'pickEnd', 'toggleGroup', 'editChapters'].includes(a)
   s.note = ''
   s.dialog = ''
   if (before === 'notice' && !['noticeAccept', 'noticeCancel'].includes(a)) s.state = 'ready'
@@ -5265,29 +5478,26 @@ function doAction(value) {
     render()
     return
   }
-  const media = [
-    'back15',
-    'next15',
-    'next',
-    'prev',
-    'chapter',
-    'play',
-    'listen',
-    'seekOk',
-    'undo',
-    'restart',
-    'open',
-    'aside',
-  ]
-  if (media.includes(a) && ['unknown', 'conflict'].includes(s.state)) {
+  if (s.fault === 'storage' && needsWrite.includes(a)) {
+    s.dialog = 'storage'
+    render()
+    return
+  }
+  const onCurrent = ['finish', 'unfinish', 'aside', 'restart'].includes(a)
+    ? b === cur
+    : a !== 'bulkDo' || (['done', 'aside'].includes(arg) && s.picked.includes(s.id))
+  const state = ['restart', 'undo', 'finish', 'unfinish', 'acceptFar', 'aside', 'bulkDo'],
+    moves = ['back15', 'next15', 'next', 'prev', 'chapter', 'seekOk', 'toFar', 'skipFile']
+  if (
+    onCurrent &&
+    ((s.state === 'conflict' && state.includes(a)) ||
+      (s.state === 'unknown' && [...state, ...moves, 'play', 'listen'].includes(a)))
+  ) {
     s.dialog = s.state
     render()
     return
   }
-  if (
-    remote() &&
-    ['back15', 'next15', 'next', 'prev', 'chapter', 'seekOk', 'undo', 'speed', 'aside'].includes(a)
-  ) {
+  if (onCurrent && remote() && [...state, ...moves, 'speed'].includes(a)) {
     s.dialog = 'devices'
     render()
     return
@@ -5301,10 +5511,14 @@ function doAction(value) {
     case 'mac':
     case 'mini':
     case 'notch':
+      keepSide()
       s.mode = a
       if (blocked() && a !== 'android') s.mode = 'mac'
+      loadSide()
       if (a !== 'android' && ['asleep', 'lid'].includes(s.state)) s.state = 'ready'
+      if (a === 'android' && s.state === 'away') s.state = 'ready'
       if (a !== 'android' && s.page === 'lock') s.page = 'player'
+      if (s.playId !== null && playing()) openBook(s.playId)
       if (!blocked() && !available(book())) {
         s.page = 'library'
         s.all = true
@@ -5345,12 +5559,8 @@ function doAction(value) {
         break
       }
       if (i !== s.id) {
-        if (remote()) {
-          s.dialog = 'devices'
-          break
-        }
-        s.source = null
-        s.id = i
+        if (!active()) s.source = null
+        openBook(i)
       }
       if (a === 'open') {
         s.page = 'player'
@@ -5374,15 +5584,23 @@ function doAction(value) {
         s.dialog = 'restart:' + s.id
         break
       }
+      if (active()) message('Zatrzymano ' + where(other()) + ' · gra ' + where(device()))
       s.source = playing() ? null : device()
       if (book().pending) book().pending.listened = 0
+      if (book().jumps) book().jumps.listened = 0
       book().aside = false
       break
+    case 'restartAsk':
+      s.dialog = 'restart:' + i
+      break
     case 'restart':
+      openBook(i)
+      s.page = 'player'
       remember(b)
       b.pos = b.far = 0
       b.done = false
       delete b.pending
+      delete b.jumps
       s.source = device()
       break
     case 'prev':
@@ -5417,9 +5635,12 @@ function doAction(value) {
       break
     case 'undo': {
       const [id, k] = arg.split(',').map(Number)
-      if (id !== s.id) s.source = null
-      s.id = id
-      seek(book().history[k], false)
+      if (id !== s.id && !active()) s.source = null
+      openBook(id)
+      const entry = book().history[k]
+      if (!entry || entry.used) break
+      entry.used = true
+      seek(entry.at, false)
       s.page = 'player'
       message('Przywrócono pozycję')
       break
@@ -5440,7 +5661,7 @@ function doAction(value) {
         s.dialog = before
         return
       }
-      if (arg) cur.chapters[i].name = name
+      if (arg !== '') cur.chapters[i].name = name
       else {
         cur.chapters.push({ name, start: s.mark, manual: true })
         cur.chapters.sort((l, r) => l.start - r.start)
@@ -5449,6 +5670,10 @@ function doAction(value) {
     }
     case 'remove':
       cur.chapters.splice(i, 1)
+      cur.chapters[0].start = 0
+      break
+    case 'editChapters':
+      s.editChapters = !s.editChapters
       break
     case 'rate':
     case 'faster':
@@ -5487,7 +5712,7 @@ function doAction(value) {
         s.dialog = transferFault()
         break
       }
-      if (cur.on !== 'both') s.state = 'missing'
+      if (s.state === 'ready' && cur.on !== 'both') s.state = 'missing'
       if (s.state !== 'ready') {
         s.dialog = 'devices'
         break
@@ -5500,9 +5725,10 @@ function doAction(value) {
       message('Zapisano ' + time(cur.pos) + ' ' + where(other()) + ' · bez odtwarzania')
       break
     case 'resolve':
-      cur.history.unshift(s.positions.android, s.positions.mac)
-      cur.pos = s.positions[arg]
-      cur.far = s.cycles && arg === 'mac' ? cur.pos : Math.max(cur.far, cur.pos)
+      cur.history.unshift({ at: Math.floor(s.positions.android.pos) }, { at: Math.floor(s.positions.mac.pos) })
+      cur.pos = s.positions[arg].pos
+      cur.far = s.cycles ? s.positions[arg].far : Math.max(s.positions.android.far, s.positions.mac.far)
+      if (s.source !== arg) s.source = null
       s.cycles = false
       s.state = 'ready'
       s.scene = 'ready'
@@ -5522,17 +5748,37 @@ function doAction(value) {
         message('Potwierdzono brak startu. Możesz wznowić.')
       }
       break
-    case 'retry':
-      if (cur.on !== 'both') cur.on = 'both'
+    case 'link':
+    case 'unlink':
+      b.linked = a === 'link'
+      s.dialog = 'devices'
+      break
+    case 'resumeHere':
+      if (device() !== s.origin) s.started = false
+      s.source = device()
+      s.state = 'offline'
+      message('Gra tutaj · wynik sprawdzimy po połączeniu')
+      break
+    case 'retry': {
+      const files = ['missing', 'different'].includes(s.state)
+      if (s.state === 'missing') cur.on = 'both'
       s.state = 'ready'
       s.scene = 'ready'
-      message('Połączono · zgodne pliki')
-      break
-    case 'disconnect':
-      if (['unknown', 'conflict'].includes(s.state)) {
-        s.dialog = s.state
-        break
+      message(files ? 'Połączono · zgodne pliki' : 'Połączono')
+      if (s.started) {
+        s.started = false
+        if (s.origin === 'android') message('Połączono · Mac zatrzymał odtwarzanie')
+        else {
+          s.source = 'android'
+          s.bothId = s.id
+          s.dialog = 'both'
+        }
       }
+      break
+    }
+    case 'disconnect':
+      s.items.forEach((x) => delete x.issue)
+      s.started = false
       s.state = 'unpaired'
       if (remote()) s.source = null
       s.expires = 0
@@ -5563,7 +5809,7 @@ function doAction(value) {
       }
       if (
         a === 'manual' &&
-        $('#code').value.toUpperCase().replaceAll(' ', '') !== codes[s.code].key.replaceAll(' ', '')
+        $('#code').value.toUpperCase().replace(/[\s-]/g, '') !== codes[s.code].key.replaceAll(' ', '')
       ) {
         $('#pairError').textContent = 'Nieprawidłowy kod. Sprawdź znaki na Macu.'
         s.dialog = before
@@ -5607,8 +5853,12 @@ function doAction(value) {
       if (s.import) s.import.run = true
       break
     case 'importDismiss':
+      if (s.import.fresh)
+        s.items.forEach((x) => {
+          if (x.id < 9 && x.id >= Math.ceil((9 * s.import.n) / s.import.total)) x.hidden = x.skipped = true
+        })
       s.import = null
-      message('Anulowano import')
+      message('Anulowano import · dodane książki zostają')
       break
     case 'splitOk':
       s.undecided = false
@@ -5633,7 +5883,9 @@ function doAction(value) {
         const droppedIds = s.sources[i].ids
         s.sources.splice(i, 1)
         droppedIds.forEach((id) => {
-          if (!s.sources.some((src) => !src.lost && src.ids.includes(id))) s.items[id].on = 'none'
+          if (s.sources.some((src) => src.ids.includes(id))) return
+          const x = s.items[id]
+          x.on = x.on === 'both' ? other() : x.on === device() ? 'none' : x.on
         })
         pauseIfGone()
         message('Usunięto folder z biblioteki · postęp zachowany')
@@ -5647,7 +5899,7 @@ function doAction(value) {
       b.hidden = true
       s.sources = s.sources.filter((src) => !src.ids.every((id) => s.items[id].hidden))
       if (b.id === s.id) {
-        s.id = s.items.find((x) => available(x))?.id ?? 0
+        openBook(s.items.find((x) => available(x))?.id ?? 0)
       }
       message('Usunięto dane książki')
       break
@@ -5723,6 +5975,7 @@ function doAction(value) {
         return
       }
       b.original ??= { title: b.title, author: b.author, series: b.series, customCover: b.customCover }
+      if (s.draft) b.customCover = s.draft.cover
       b.title = val('title')
       b.author = val('author')
       b.series = val('series') + (vol ? ' · tom ' + String(+vol).replace('.', ',') : '')
@@ -5739,10 +5992,9 @@ function doAction(value) {
       message('Przywrócono dane z plików')
       break
     case 'pickCover':
-      b.original ??= { title: b.title, author: b.author, series: b.series, customCover: b.customCover }
-      b.customCover = artwork(8, b.title, b.author)
+      s.draft = Object.fromEntries(['title', 'author', 'series', 'vol'].map((k) => [k, $('#e-' + k).value]))
+      s.draft.cover = artwork(8, s.draft.title || b.title, s.draft.author)
       s.dialog = 'editBook:' + i
-      message('Zmieniono okładkę z pliku')
       break
     case 'up':
     case 'down': {
@@ -5752,14 +6004,13 @@ function doAction(value) {
         to = k + (a === 'up' ? -1 : 1)
       if (to >= 0 && to < order.length) {
         ;[order[k], order[to]] = [order[to], order[k]]
-        if (order.every((v, n) => v === n)) delete x.order
-        else x.order = order
+        reorder(x, order)
       }
       s.dialog = 'files:' + id
       break
     }
     case 'fileOrder':
-      delete b.order
+      reorder(b, [...Array(b.parts).keys()])
       s.dialog = 'files:' + i
       message('Przywrócono kolejność z plików')
       break
@@ -5770,7 +6021,7 @@ function doAction(value) {
       break
     case 'unfinish':
       b.done = false
-      if (b.pos >= b.len) b.pos = b.history[0] ?? Math.max(0, b.len - 60)
+      if (b.pos >= b.len) b.pos = b.history[0]?.at ?? Math.max(0, b.len - 60)
       message('Cofnięto ukończenie')
       break
     case 'toFar':
@@ -5781,6 +6032,7 @@ function doAction(value) {
     case 'acceptFar':
       cur.far = Math.max(cur.far, cur.pos)
       delete cur.pending
+      delete cur.jumps
       s.scene = 'ready'
       message('Zaliczono postęp · ' + percent(cur) + '%')
       break
@@ -5807,10 +6059,25 @@ function doAction(value) {
       message('Odczytano długość wszystkich plików')
       break
     case 'changedOk':
-      if (i) remember(s.items[s.faultId] || cur)
       s.fault = ''
       s.scene = 'ready'
-      message(i ? 'Zachowano postęp' : 'Dodano jako osobną książkę')
+      if (i) {
+        const x = s.items[s.faultId]
+        remember(x)
+        x.linked = true
+        if (x === cur && s.state === 'ready') s.state = 'different'
+        else x.issue = 'different'
+        message('Zachowano postęp · pliki różnią się od drugiego urządzenia')
+      } else {
+        const x = s.items[s.faultId],
+          fresh = { ...collection()[x.id], id: s.items.length, pos: 0, far: 0, last: 0, history: [], on: device(), customCover: covers[x.id] }
+        s.items.push(fresh)
+        sourceOf(x)?.ids.push(fresh.id)
+        s.sources.forEach((src) => (src.ids = src.ids.filter((id) => id !== x.id)))
+        x.on = x.on === 'both' ? other() : 'none'
+        pauseIfGone()
+        message('Dodano jako osobną książkę')
+      }
       break
     case 'storageRetry':
       s.fault = ''
@@ -5821,6 +6088,14 @@ function doAction(value) {
       s.state = 'ready'
       s.scene = 'ready'
       startTransfer()
+      break
+    case 'waitAccepted':
+      s.scene = 'ready'
+      startTransfer()
+      break
+    case 'waitAgain':
+      s.waitUntil = Date.now() + 60000
+      s.dialog = 'waiting'
       break
     case 'wakeFail':
       clearTimeout(timer)
@@ -5857,7 +6132,7 @@ function doAction(value) {
       break
     case 'restoreOk':
       if (arg === '3') {
-        s = { ...defaults(), mode: s.mode, themes: [...s.themes], hide: [...s.hide], state: 'unpaired', fault: 'empty', scene: 'empty', page: 'library' }
+        s = Object.assign(defaults(), { mode: s.mode, themes: [...s.themes], hide: [...s.hide], state: 'unpaired', fault: 'empty', scene: 'empty', page: 'library' })
         break
       }
       s.fault = ''
@@ -5872,6 +6147,22 @@ function doAction(value) {
       s.scene = 'ready'
       message('Wprowadzono zmiany · utworzono kopię')
       break
+    case 'fileImportOk':
+      s.fault = ''
+      s.scene = 'ready'
+      s.page = 'library'
+      s.filter = 'Wszystkie książki'
+      s.all = true
+      s.sources = []
+      s.undecided = false
+      s.items.forEach((x) => (x.on = 'none'))
+      s.dialog = 'locate'
+      break
+    case 'locateOk':
+      s.sources = defaultSources(device()).filter((src) => !src.lost)
+      s.sources.forEach((src) => src.ids.forEach((id) => (s.items[id].on = device())))
+      message('Dopasowano pliki 8 książek · 1 czeka na pliki')
+      break
     case 'reportOk':
       message('Zapisano raport diagnostyczny')
       break
@@ -5880,6 +6171,7 @@ function doAction(value) {
     default:
       s.dialog = value
   }
+  if (!s.dialog.startsWith('editBook')) s.draft = null
   render()
 }
 let hold,
@@ -5893,7 +6185,7 @@ document.addEventListener('pointerdown', (e) => {
     !available(book()) ||
     s.busy ||
     remote() ||
-    ['unknown', 'conflict'].includes(s.state)
+    s.state === 'unknown'
   )
     return
   const step = a === 'next15' ? 1 : -1
@@ -5983,7 +6275,7 @@ document.addEventListener('change', ({ target: t }) => {
     s.keepScroll = true
   } else if (t.dataset.type) {
     drag = false
-    if (s.busy || remote() || ['unknown', 'conflict'].includes(s.state)) s.dialog = 'devices'
+    if (s.busy || remote() || s.state === 'unknown') s.dialog = 'devices'
     else seek(Number(t.dataset.from) + Number(val))
   } else
     switch (t.id) {
@@ -6025,6 +6317,13 @@ setInterval(() => {
     if (n <= 0) render()
     else $('#noticeTime').textContent = time(n)
   }
+  if (s.dialog === 'waiting' && $('#waitTime')) {
+    const n = Math.ceil((s.waitUntil - Date.now()) / 1000)
+    if (n <= 0) {
+      s.dialog = 'waitExpired'
+      render()
+    } else $('#waitTime').textContent = 'Pozostało ' + n + ' s'
+  }
   if (s.dialog === 'wake' && $('#wakeTime')) {
     const n = Math.ceil((s.wakeUntil - Date.now()) / 1000)
     if (n <= 0) {
@@ -6043,9 +6342,12 @@ setInterval(() => {
     if (s.import.n >= s.import.total) {
       const wasFresh = s.import.fresh
       s.import = null
+      const missed = s.items.filter((x) => x.skipped),
+        added = missed.length + +s.items[9].hidden
+      missed.forEach((x) => (x.hidden = x.skipped = false))
       if (!wasFresh && s.items[9].hidden) addImported(9)
       s.scene = 'ready'
-      message(wasFresh ? 'Zakończono import · 9 książek' : 'Zakończono import · dodano 1 książkę')
+      message(wasFresh ? 'Zakończono import · 9 książek' : 'Zakończono import · dodano ' + plural(added, 'książkę', 'książki', 'książek'))
       if (!s.dialog) render()
     } else if (afterCount !== beforeCount && s.page === 'library' && !s.dialog) {
       s.keepScroll = true
@@ -6058,9 +6360,10 @@ setInterval(() => {
     }
   }
   if (!s.source || drag || blocked()) return
-  const b = book(),
+  const b = playBook(),
     was = chapterIndex()
   b.pos = Math.min(b.len, b.pos + b.speed)
+  if (b.jumps && ++b.jumps.listened >= 30) delete b.jumps
   if (b.pending) {
     b.pending.listened = (b.pending.listened || 0) + 1
     if (b.pending.listened >= 30) {
@@ -6074,6 +6377,7 @@ setInterval(() => {
     b.far = Math.max(b.far, b.pos)
   }
   if (b.pos >= b.len) {
+    openBook(b.id)
     s.source = null
     if (b.pending) {
       s.dialog = 'finishAsk'
@@ -6085,6 +6389,7 @@ setInterval(() => {
     render()
     return
   }
+  if (b !== book()) return
   if (chapterIndex() !== was && !s.dialog) {
     s.keepScroll = true
     render()
@@ -6096,7 +6401,7 @@ setInterval(() => {
   })
   document
     .querySelectorAll('.macNotchTime,.macNotchTimeNarrow,.macMiniTimeNow')
-    .forEach((el) => (el.textContent = time(b.pos)))
+    .forEach((el) => (el.textContent = placeTime(b)))
   if ($('.macBookBar')) $('.macBookBar').outerHTML = macChapterBarHtml(b, b.pos)
   if ($('[data-left]')) $('[data-left]').textContent = 'Pozostało ' + left(b)
 }, 1000)
