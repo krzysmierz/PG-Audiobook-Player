@@ -699,7 +699,17 @@ Przegląd znalazł trzy błędy, które odtworzono i poprawiono:
 
 Po poprawkach przeszły 64 testy z 66, dwa pomiary formatów pominięto. Nowy kod otwiera klucz zapisany przed poprawkami. Aplikacji i prób z Pixelem 9 po poprawkach nie powtórzono.
 
-**Zapisu na Macu z Secure Enclave po tej zmianie nie uruchomiono.**
+**Zapis na Macu z Secure Enclave.** Sprawdzono 31 grudnia 2026 na MacBooku Pro z macOS 27.2.1, kod z `3d48413`. Prób z procesami dokonał tymczasowy program z modułem `Link`, na kopiach plików klucza.
+
+| Próba | Wynik |
+| --- | --- |
+| `swift test` w Xcode 27.3 | 64 testy z 66 przeszły, w tym oba testy klucza. Pominięto dwa pomiary formatów |
+| Dwa klucze zapisane wcześniej przez aplikację | Nowy kod otwiera oba z tym samym kluczem publicznym i nie zmienia plików |
+| Klucz zapisany nowym kodem | Prawa `0600`, poza kopią Time Machine. Kod sprzed zmiany też go otwiera, więc cofnięcie nie rozłącza pary |
+| 8 procesów naraz, 40 rund | Stary kod zawiódł w 40 rundach, nowy w żadnej |
+| Folder klucza zablokowany przez inny proces | Błąd po 1,01 s, klucz bez zmian |
+
+Okna aplikacji ani połączenia z Pixelem 9 z nowym kodem na MacBooku nie uruchomiono.
 
 **Przegląd.** Astra 6.3 i Gemini Neon oceniły zmianę niezależnie, w dwóch rundach. W pierwszej oba wymagały zmian. W drugiej Gemini zatwierdziło zmianę, a Astra wskazała czekanie bez limitu, więc jej ostatnim werdyktem pozostaje CHANGES. Limitu dodanego po tej rundzie nikt już niezależnie nie oceniał.
 
@@ -739,4 +749,4 @@ Po próbach przywrócono dane kopii testowej razem z parą z MacBookiem. Skan QR
 
 **Ograniczenia.** Nie sprawdzono: powiadomienia z prośbą o dotknięcie, Doze i telefonu bez ładowarki, zaniku Wi-Fi, słuchawek, rozmowy, wybudzania tego Maca, synchronizacji i przenoszenia z okna aplikacji, widżetu, miniodtwarzacza, słyszalnego dźwięku, energii, prawdziwych książek ani schematu bazy z etapu 2.
 
-**Następny krok.** Z udziałem użytkownika: widżet, pływający miniodtwarzacz i uśpienie Maca. Potem zapis klucza na MacBooku po tej zmianie.
+**Następny krok.** Z udziałem użytkownika: widżet, pływający miniodtwarzacz i uśpienie Maca.
