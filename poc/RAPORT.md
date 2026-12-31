@@ -660,7 +660,7 @@ Tabela energii pochodzi sprzed poprawek z przeglądu. Po nich wykonano tylko pr�
 
 ## Mac Pro z macOS 14 · 31 grudnia 2026
 
-**POC-01 do POC-05 i D-05, po G0. Bramki G1–G4 pozostają otwarte.** macOS 14.6.1 (23G93), x86_64, kod z `c31adf1`, wyciszone lub ciche próbki.
+**POC-01 do POC-05 i D-05, po G0. Bramki G1–G4 pozostają otwarte.** macOS 14.6.1 (23G93), x86_64, wyciszone lub ciche próbki. Kod z `c31adf1`, a w podsekcjach o kluczu i Pixelu 9 już ze zmianą zapisu klucza.
 
 **Urządzenie.** System podaje model MacPro7,1, ale komputer ma procesor AMD i nie ma układu T2. Wyniki dotyczą tego komputera i macOS 14 na x86_64. Nie zastępują próby na fabrycznym Macu z Intelem, na przykład dla klucza i wybudzania.
 
@@ -689,7 +689,14 @@ Tabela energii pochodzi sprzed poprawek z przeglądu. Po nich wykonano tylko pr�
 
 **Decyzja użytkownika z 31 grudnia 2026:** Mac bez Secure Enclave trzyma klucz w zwykłym pliku z prawami `0600`, poza kopią Time Machine. Skopiowany plik pozwala podszyć się pod tego Maca. MacBook Pro zostaje przy Secure Enclave.
 
-Plik dostaje prawa, zanim trafi do niego klucz. Test klucza nie jest już pomijany na takim Macu, przeszły 63 testy z 65. Aplikacja nasłuchuje i po ponownym uruchomieniu ma ten sam klucz. Zapisu na Macu z Secure Enclave po tej zmianie nie uruchomiono, a zmiany nikt niezależnie nie oceniał.
+Plik dostaje prawa, zanim trafi do niego klucz. Test klucza nie jest już pomijany na takim Macu. Aplikacja nasłuchuje i po ponownym uruchomieniu ma ten sam klucz.
+
+Przegląd znalazł w tej zmianie dwa błędy, które odtworzono i poprawiono:
+
+- Równoczesny pierwszy start dwóch kopii aplikacji mógł zostawić klucz z prawami `0644` i w kopii Time Machine albo dwa różne klucze. Teraz odczyt i zapis klucza blokują folder. W próbie z 8 procesami naraz stary kod zawiódł w 40 z 40 rund, nowy w żadnej. Po 122 przerwaniach procesu przed jego końcem kolejny start zawsze dawał jeden trwały klucz z prawami `0600`.
+- Uszkodzona prywatna część klucza przechodziła bez błędu, choć podpisy były wtedy nieprawidłowe. Teraz taki plik daje błąd i nie jest nadpisywany.
+
+Po poprawkach przeszły 64 testy z 66, dwa pomiary formatów pominięto. Nowy kod otwiera klucz zapisany przed poprawkami. Aplikacji i prób z Pixelem 9 po poprawkach nie powtórzono. Zapisu na Macu z Secure Enclave po tej zmianie nie uruchomiono, a zmiany nikt niezależnie nie oceniał.
 
 ### Pixel 9 i Mac Pro
 

@@ -1,6 +1,6 @@
 # Kontrakt komunikacji i model zagrożeń
 
-**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)), a stan, konflikty i **Synchronizuj** w [kroku 1.7](RAPORT.md#krok-17--stan-konflikty-i-synchronizuj--wykonany-na-pixelu-9-i-macbooku). K-3 i przenoszenie odtwarzania sprawdzono w testach i z prawdziwą aplikacją Maca ([krok 1.8](RAPORT.md#krok-18--przeniesienie-odtwarzania--kod-gotowy-próby-na-pixelu-9-czekają)), a na Pixelu 9 jeszcze nie.
+**POC-03–POC-05 · G2, G3 · wersja 1, przyjęta 27 grudnia 2026.** Opisuje bezpośrednie połączenie telefonu z Makiem. Wymagania i decyzje określa [README](../README.md), pojęcia [słownik](../GLOSSARY.md), a pomiary [raport PoC](RAPORT.md). Parowanie i odłączenie sprawdzono między Pixelem 9 i MacBookiem Pro ([krok 1.6](RAPORT.md#krok-16--parowanie-i-tls--wykonany-na-pixelu-9-i-macbooku)), a stan, konflikty i **Synchronizuj** w [kroku 1.7](RAPORT.md#krok-17--stan-konflikty-i-synchronizuj--wykonany-na-pixelu-9-i-macbooku). K-3 i przenoszenie odtwarzania sprawdzono w testach i z prawdziwą aplikacją Maca ([krok 1.8](RAPORT.md#krok-18--przeniesienie-odtwarzania--kod-gotowy-próby-na-pixelu-9-czekają)), a pierwsze przeniesienia na Pixelu 9 [z Makiem Pro](RAPORT.md#pixel-9-i-mac-pro).
 
 ## Przyjęte reguły
 

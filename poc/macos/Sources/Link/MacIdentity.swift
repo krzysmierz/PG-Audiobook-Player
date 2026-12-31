@@ -17,6 +17,13 @@ public struct MacIdentity: @unchecked Sendable {
     /// another Mac. A Mac without one keeps the key unencrypted, where only the file permissions protect it. The keychain
     /// asks for a password after every rebuild without a paid developer account.
     public static func stored(in file: URL) throws -> MacIdentity {
+        let folder = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Another copy of the app may be starting too. Closing the folder, also by a crash, releases the lock.
+        let lock = open(folder.path, O_RDONLY | O_CLOEXEC)
+        defer { close(lock) }
+        guard flock(lock, LOCK_EX) == 0 else { throw LinkError("Nie udało się zablokować folderu klucza.") }
+
         guard FileManager.default.fileExists(atPath: file.path) else {
             let key = P256.Signing.PrivateKey()
             let secret = key.x963Representation
@@ -25,13 +32,17 @@ public struct MacIdentity: @unchecked Sendable {
         }
         let data = try Data(contentsOf: file)
         let secret = SecureEnclave.isAvailable ? try JSONDecoder().decode(SealedKey.self, from: data).open() : data
-        return try MacIdentity(key: P256.Signing.PrivateKey(x963Representation: secret))
+        let key = try P256.Signing.PrivateKey(x963Representation: secret)
+        // CryptoKit accepts a private part that does not belong to the public one.
+        guard try P256.Signing.PrivateKey(rawRepresentation: key.rawRepresentation).x963Representation == secret else {
+            throw LinkError("Plik klucza jest uszkodzony.")
+        }
+        return try MacIdentity(key: key)
     }
 
     /// The key may be unencrypted, so it gets its permissions before its content and its name last.
     private static func save(_ data: Data, to file: URL) throws {
         let files = FileManager.default
-        try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         var draft = file.appendingPathExtension("new")
         try? files.removeItem(at: draft)
         guard files.createFile(atPath: draft.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
