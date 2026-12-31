@@ -1,6 +1,6 @@
 # PG Audiobook Player
 
-This project is in the PoC stage. [README.md](README.md) is the sole source of product requirements. `poc/` holds experiments, not product code. Media3, AVFoundation, WebSocket, SQLite and the server stack remain proposals. Shared rules are implemented twice, in Kotlin and Swift. Change a rule by changing `poc/shared-cases/` first, then both implementations.
+This project is in the design stage, with some PoC tests still open. [README.md](README.md) is the sole source of product requirements. `poc/` holds experiments, not product code. The [architecture](architektura/ARCHITEKTURA.md) and [data model](architektura/DANE.md) are approved. Only the server stack remains a proposal. Shared rules are implemented twice, in Kotlin and Swift. Change a rule by changing `poc/shared-cases/` first, then both implementations.
 
 Keep all `AGENTS.md` files in English. Preserve the Polish product labels used in the README.
 
@@ -18,8 +18,8 @@ Never end PR descriptions, commit messages, comments, reports or other output wi
 
 | Area | Check together | Backlog |
 | --- | --- | --- |
-| Android | Local library, playback, media session, lock-screen remote for the Mac and proposed Media3 adapter | POC-01 through POC-05, MVP-01, MVP-05 |
-| macOS | Local library, playback, remote control, sleep and proposed AVFoundation adapter | POC-01 through POC-05, MVP-01, MVP-05 |
+| Android | Local library, playback, media session, lock-screen remote for the Mac and Media3 adapter | POC-01 through POC-05, MVP-01, MVP-05 |
+| macOS | Local library, playback, remote control, sleep and AVFoundation adapter | POC-01 through POC-05, MVP-01, MVP-05 |
 | Shared domain | Book, edition, track, chapter, global position, history and revisions | MVP-01 through MVP-04 |
 | DS218+ LAN coordinator | Pairing, devices, queued commands, acknowledgements and durable state | POC-03 through POC-05, MVP-06 |
 
@@ -44,6 +44,7 @@ Keep shared position and conflict rules independent of platform adapters. For cr
 
 Check documentation against the README. Keep these commands current:
 
+- Database schema, export and migrations: `architektura/sprawdz-schemat.sh [path to sqlite3]`. Without an argument it uses the system SQLite.
 - macOS, from `poc/macos` with Xcode 27.3: `swift test`, and `./build-app.sh` for the universal app (macOS 14+). Intel behavior needs the physical Intel Mac.
 - Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :link:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
 - Format measurements: `poc/make-samples.sh` (needs `ffmpeg` with libmp3lame) fills the ignored `samples/`. Set `POC_SAMPLES` to an absolute folder path, then run `swift test -c release -Xswiftc -enable-testing --filter probeFiles` (debug builds take minutes per file), `--filter probePlayback` for playback in real time (about 1 min per file), or `:app:testDebugUnitTest --rerun --tests '*FormatProbe*' -i`. Gradle does not track the variable, so `--rerun` is required.

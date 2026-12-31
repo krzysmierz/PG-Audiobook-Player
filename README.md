@@ -1,10 +1,10 @@
 # PG Audiobook Player
 
-**Specyfikacja produktu · 25 grudnia 2026 · etap 1, PoC.** Osobisty odtwarzacz audiobooków na Androida i macOS. Użytkownik może zacząć słuchać na telefonie, jednym przyciskiem przenieść odtwarzanie na Maca i później wrócić na telefon. Obie aplikacje korzystają z lokalnych plików bez DRM.
+**Specyfikacja produktu · 31 grudnia 2026 · etap 2, architektura.** Osobisty odtwarzacz audiobooków na Androida i macOS. Użytkownik może zacząć słuchać na telefonie, jednym przyciskiem przenieść odtwarzanie na Maca i później wrócić na telefon. Obie aplikacje korzystają z lokalnych plików bez DRM.
 
 Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-ME.md). [Słownik](GLOSSARY.md) wyjaśnia pojęcia. Użytkownik potwierdził G0 i zgodził się na PoC 25 grudnia 2026. Pozostałe bramki czekają na weryfikację. Wyniki prób zawiera [raport PoC](poc/RAPORT.md).
 
-**Najbliższy krok** to dokończenie POC-01 na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR. Próbki syntetyczne sprawdzono na Pixelu 9, MacBooku Pro i [Macu Pro z macOS 14](poc/RAPORT.md#mac-pro-z-macos-14--31-grudnia-2026), który nie jest fabrycznym Makiem z Intelem. Równolegle trwa POC-05 według [kontraktu komunikacji](poc/KONTRAKT.md): pierwsze przeniesienia między Pixelem 9 i Makiem Pro się udały, a dalsze próby na telefonie dopiero nastąpią. Parowanie z POC-03 oraz uzgadnianie pozycji i **Synchronizuj** z POC-04 działają między Pixelem 9 i oboma komputerami. Przed implementacją trzeba rozstrzygnąć [otwarte przypadki](#rejestr-decyzji-i-pytań) odpowiednio do etapu. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
+**Najbliższy krok** to prototypy ekranów z etapu 3, po zgodzie użytkownika. [Architekturę](architektura/ARCHITEKTURA.md) i [model danych](architektura/DANE.md) użytkownik zatwierdził 31 grudnia 2026. Zaległe próby etapu 1 nie blokują prototypów i mają [własne terminy](architektura/ARCHITEKTURA.md#czego-etap-1-nie-rozstrzygnął): POC-01 na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR, a także dalsze próby POC-05 na Pixelu 9. Próbki syntetyczne sprawdzono na Pixelu 9, MacBooku Pro i [Macu Pro z macOS 14](poc/RAPORT.md#mac-pro-z-macos-14--31-grudnia-2026), który nie jest fabrycznym Makiem z Intelem. Pierwsze przeniesienia według [kontraktu komunikacji](poc/KONTRAKT.md) między Pixelem 9 i Makiem Pro się udały. Parowanie z POC-03 oraz uzgadnianie pozycji i **Synchronizuj** z POC-04 działają między Pixelem 9 i oboma komputerami. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
 
 ## Spis treści
 
@@ -56,7 +56,7 @@ Q4–Q5, Q12–Q29, Q38–Q48, Q110, Q123, Q158–Q159, Q170, Q196–Q197 · MVP
 ### Postęp i wznowienie
 
 1. **Bieżąca pozycja** służy do kontynuacji i transferu, także podczas powtarzania fragmentu. **Najdalszy postęp** wyznacza procent ukończenia w tym cyklu. Ręczne cofnięcie zachowuje oba miejsca i możliwość powrotu do najdalszego.
-2. Sam skok do przodu nie zwiększa postępu. Po dużym skoku wymagane jest 30 s słuchania lub jawna akceptacja. Definicję dużego skoku pozostawiono do rozstrzygnięcia w D-07.
+2. Sam skok do przodu nie zwiększa postępu. Po dużym skoku, czyli ponad 5 min za najdalszy postęp (D-07), wymagane jest 30 s słuchania lub jawna akceptacja.
 3. **Punkt przerwania** sprzed automatycznego cofnięcia pozostaje do ponownego osiągnięcia. Kolejne krótkie wznowienia nie kumulują cofnięć. Granicą jest początek rozdziału, także w poprzednim pliku. Bez rozdziałów granicą jest początek bieżącego pliku.
 4. Użytkownik może zmieniać wspólne progi i czasy, wyłączyć cofanie oraz przywrócić wartości domyślne. Wznowienie z pauzy na drugim urządzeniu stosuje te same reguły. Aktywny transfer nie cofa nagrania.
 
@@ -173,7 +173,7 @@ Q38–Q40, Q108–Q111, Q143, Q165, Q168–Q182 · MVP-01, MVP-03, MVP-10 · G3,
 
 **Kopie lokalne.** Na obu urządzeniach co 24 godziny, gdy aplikacja ma możliwość wykonania, rotacja trzech ostatnich i dodatkowa kopia przed migracją. Weryfikować kopie i odtwarzanie. Aktualizacje od pierwszej wersji użytkowej zachowują dane. Prototypy używają odizolowanych danych testowych.
 
-**Ręczny eksport i import.** Wspólny wersjonowany format Android ↔ macOS zawiera katalog, metadane, okładki, postęp, historię, rozdziały, kolejność ścieżek, ustawienia i ukończenia. Bez audio i danych uwierzytelniających. Po imporcie wskazać lokalizacje i zweryfikować kopie. Ustawienia platformowe rozpatrywać oddzielnie. Konflikt z nowszym stanem opisuje D-10.
+**Ręczny eksport i import.** Wspólny wersjonowany format Android ↔ macOS zawiera katalog, metadane, okładki, postęp, historię, rozdziały, kolejność ścieżek, ustawienia i ukończenia. Bez audio i danych uwierzytelniających. Po imporcie wskazać lokalizacje i zweryfikować kopie. Ustawienia platformowe rozpatrywać oddzielnie. Konflikt z nowszym stanem rozstrzyga D-10.
 
 **Eksportuj raport diagnostyczny** tylko na żądanie. Wersje systemu i aplikacji, urządzenie, ostatnie błędy, stan bazy, synchronizacji i transferów, problemy plików i dane odtwarzania potrzebne do diagnozy. Bez audio, danych uwierzytelniających, pełnych ścieżek i domyślnie bez tytułów. Bez automatycznej wysyłki.
 
@@ -183,7 +183,7 @@ Q126–Q134, Q139, Q145–Q154 · POC-01–POC-06 · G0–G3
 
 **Ustalono** jedno repozytorium i niezależny rozwój obu aplikacji przy zgodnych regułach domeny. Pierwszeństwo mają jakość integracji, działanie na własnym sprzęcie i małe stałe obciążenie przyszłego NAS. Reguły pozycji i konfliktów muszą dać się sprawdzić niezależnie od odtwarzacza platformowego.
 
-**Do porównania w PoC** pozostają poniższe rozwiązania. Akceptacja kierunku nie przesądza technologii.
+**Porównanie rozwiązań i wybór** zawiera [architektura](architektura/ARCHITEKTURA.md#wybór-stosu), zatwierdzona 31 grudnia 2026 (D-01, D-15). Tabela pokazuje, co oceniano. Otwarty pozostaje tylko późniejszy serwer.
 
 | Obszar | Kandydaci i kryterium wyboru |
 | --- | --- |
@@ -290,12 +290,18 @@ Najpierw poprawne działanie, potem optymalizacja. Q155 nie ustanawia limitu cza
 | D-04 · Pauza źródła | Q87–Q94 i Q100–Q101 wymagają gotowości odbiorcy przed pauzą, bez rutynowego drugiego kliknięcia. | POC-05, G4 |
 | D-13 · Czas MP3 | Własny indeks ramek, budowany przy imporcie i powiązany ze skrótem pliku, wyznacza długość i przewijanie na obu urządzeniach. Zatwierdzone 25 grudnia 2026 po [pomiarach](poc/RAPORT.md#krok-12--formaty--25-grudnia-2026). | POC-02, MVP-01, G1 |
 | D-09 · Powiadomienie | Powiadomienie przejęcia jest ważne 60 s. Termin sprawdza aplikacja, bo Android pozwala uruchomić dźwięk także znacznie później. Zatwierdzone 26 grudnia 2026 po [pomiarach](poc/RAPORT.md#krok-13--osiągalność-telefonu-i-wybudzanie-maca--wykonany-na-pixelu-9-i-macbooku). | POC-05, MVP-09 |
-| D-11 · Osiągalność telefonu | Po przeniesieniu słuchania na Maca telefon utrzymuje połączenie do końca tej sesji i pokazuje ciche powiadomienie „Gra na Macu · Przejmij”. Poza sesją jest niedostępny do otwarcia aplikacji, a Mac pokazuje to wprost. Zatwierdzone 26 grudnia 2026. | POC-05, MVP-04, MVP-09 |
+| D-11 · Osiągalność telefonu | Po przeniesieniu słuchania na Maca telefon utrzymuje połączenie do końca tej sesji i pokazuje ciche powiadomienie „Gra na Macu · Przejmij”. Poza sesją jest niedostępny do otwarcia aplikacji, a Mac pokazuje to wprost. Zatwierdzone 26 grudnia 2026. Sesja trwa jeszcze 10 min po pauzie (K-7, 31 grudnia 2026). | POC-05, MVP-04, MVP-09 |
 | D-14 · Zamknięta pokrywa | Mac z zamkniętą pokrywą i bez monitora zewnętrznego nie przyjmuje transferu, bo dźwięk cichnie po około 10 s. Telefon gra dalej i pokazuje przyczynę. Zamknięcie pokrywy podczas słuchania bez monitora zewnętrznego powoduje pauzę i zapis pozycji. Zatwierdzone 26 grudnia 2026. | POC-05, MVP-09 |
 | D-12 · Podpis i instalacja | PoC zostaje przy podpisie ad hoc, bez konta Apple. Wersja użytkowa na Maca dostaje jeden własny, stały certyfikat, a aplikacja na Androida jeden stały klucz i instalację przez `adb`. Kopie certyfikatu i klucza leżą poza komputerem. Zatwierdzone 31 grudnia 2026 po [próbach](poc/RAPORT.md#krok-19--notch-widżet-energia-i-pamięć--wykonany-na-macbooku-i-pixelu-9). Przed MVP-11 sprawdzić, czy własny certyfikat kończy ponowne pytania filtra sieciowego po aktualizacji. | POC-06, MVP-09, MVP-11 |
 | D-03 · Różne pliki | Pozycja przenosi się automatycznie tylko między identycznymi plikami w zgodnej kolejności. Inny skrót, podział, kolejność lub transkodowanie wstrzymuje przenoszenie także po ręcznym powiązaniu, bez szacowania miejsca. Aplikacja pokazuje pozycję drugiego urządzenia jako informację. Potwierdzone 26 grudnia 2026. Różny łączny czas przy tych samych skrótach nie wstrzymuje przenoszenia, bo może wynikać z innego pomiaru. Uzupełnione 27 grudnia 2026. | POC-04, G2 |
 | D-05 · Zaufanie | TLS z wzajemnym uwierzytelnieniem i kluczami zapamiętanymi przy parowaniu. Zastępuje Q107 i Q121. Zatwierdzone 26 grudnia 2026. Działa między Pixelem 9 a MacBookiem Pro i Makiem Pro z macOS 14 bez Secure Enclave, który nie jest fabrycznym Makiem z Intelem. Mac z Secure Enclave szyfruje nim plik z kluczem, a Mac bez niego trzyma klucz w zwykłym pliku dostępnym tylko dla konta użytkownika i poza kopią Time Machine. Nowy sposób zapisu sprawdzono na obu komputerach. Uzupełnione 31 grudnia 2026 po [próbach](poc/RAPORT.md#mac-pro-z-macos-14--31-grudnia-2026). | POC-03, G3 |
 | D-08 · Sesja, remis i cykle | Gdy po połączeniu grają oba urządzenia, Mac automatycznie pauzuje. Przy równym najdalszym postępie z różnymi miejscami albo rozbieżnych cyklach po niezależnych zmianach aplikacja zawsze pyta i do odpowiedzi niczego nie zmienia. Zatwierdzone 26 grudnia 2026. | POC-04, MVP-03, G2 |
+| D-01 · Stos | Dwie aplikacje natywne: Kotlin, Compose i Media3 oraz Swift, SwiftUI, AppKit i AVFoundation. Bez Fluttera. Zatwierdzone 31 grudnia 2026 po [porównaniu](architektura/ARCHITEKTURA.md#wybór-stosu). | Etapy 4–9 |
+| D-07 · Duży skok | Skok jest duży, gdy ląduje ponad 5 min za najdalszym postępem. Kolejne skoki liczą się łącznie. Po dużym skoku w ostatnie 30 s koniec pliku nie kończy książki. [Szczegóły](architektura/DANE.md#duży-skok-d-07). Zatwierdzone 31 grudnia 2026. | MVP-03, G4 |
+| D-10 · Eksport i starszy import | Eksport to jeden plik SQLite bez danych lokalnych. Import porównuje rewizje, pokazuje podgląd i pyta o niezależne zmiany słuchania. Usunięte książki są na osobnej liście. [Szczegóły](architektura/DANE.md#eksport-i-import). Zatwierdzone 31 grudnia 2026. | MVP-04, MVP-10, G4 |
+| D-15 · Baza | SQLite z jednym wyłącznym połączeniem i tymi samymi plikami SQL na obu urządzeniach. [Powody i pomiary](architektura/ARCHITEKTURA.md#baza-danych). Zatwierdzone 31 grudnia 2026. | MVP-02, MVP-10 |
+| D-16 · Uzgadnianie katalogu | Po niezależnych zmianach tego samego pola obowiązuje telefon. Usunięcie nie kasuje książki, której drugie urządzenie ma pliki lub nowsze słuchanie. [Szczegóły](architektura/DANE.md#uzgadnianie-wspólnych-danych). Zatwierdzone 31 grudnia 2026. | MVP-04, G2 |
+| D-17 · Dane PoC | Nie przechodzą do produktu. Miejsce w bieżącej książce użytkownik ustawia ręcznie. Zatwierdzone 31 grudnia 2026. | MVP-02 |
 | Pilot a lokalne sterowanie | Q6, Q72–Q74, Q98–Q99 rozdzielają lokalne przyciski i funkcję pilota. | MVP-09 w P0, MVP-05 po wydaniu |
 | Częściowe wersje a pełne wydanie | Q147 wyjaśnia Q138 i Q141. Etapy dostarczają wersje testowe. Q142 daje pierwszeństwo transferowi przed rozbudową biblioteki. | MVP-11, G5 |
 | Historia i kopie | Q38–Q40 i Q123 określają usunięcie danych. Q178–Q181 dotyczą kopii lokalnych, Q124 przyszłego NAS. | MVP-03, MVP-10, później MVP-06 |
@@ -303,18 +309,12 @@ Najpierw poprawne działanie, potem optymalizacja. Q155 nie ustanawia limitu cza
 
 ### Otwarte przypadki biznesowe
 
-Poniższe przypadki wynikają z zestawienia przyjętych reguł. Nie przypisano im domyślnego rozstrzygnięcia.
-
-| ID | Przypadek do rozstrzygnięcia | Przed odbiorem |
-| --- | --- | --- |
-| D-07 | Jaki skok w przód uruchamia ochronę i wymóg 30 s słuchania? Jak potraktować skok w ostatnie sekundy w świetle automatycznego ukończenia? | MVP-03, G4 |
-| D-10 | Starszy eksport spotyka nowszą bibliotekę, potwierdzone usunięcie lub równoległą edycję metadanych, rozdziałów czy kolejności. Jak użytkownik rozstrzyga kolizje i świadomie przywraca usunięte dane? | MVP-04, MVP-10, G4 |
+Brak. Ostatnie, D-07 i D-10, użytkownik rozstrzygnął 31 grudnia 2026.
 
 ### Weryfikacja techniczna i bezpieczeństwo
 
 | ID | Co ustalić | Kiedy |
 | --- | --- | --- |
-| D-01 | Koszt współdzielenia reguł, działanie w tle, integracje i pomiary na realnych urządzeniach. Uzależnić wybór stosu od wyników. | POC-01–POC-06, przed zatwierdzeniem architektury |
 | D-06 | DSM, Container Manager, pamięć, CPU, trwałość i koszt usługi na DS218+ | Dopiero przed MVP-06 |
 | D-09 | Wybudzanie Maca Pro przez kabel i Wi-Fi oraz MacBooka po wielogodzinnym śnie. Termin powiadomienia jest rozstrzygnięty. | POC-05, POC-06, G4 |
 
