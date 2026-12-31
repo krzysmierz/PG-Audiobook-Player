@@ -146,7 +146,7 @@ Bez połączenia akcja jest niedostępna i nie trafia do kolejki. Trwały postę
 - Naciśnięcie odtwarzania na telefonie, gdy czeka powiadomienie, działa jak jego dotknięcie.
 - Dotknięcie powiadomienia jest potrzebne tylko wtedy, gdy telefon nie ma ani widocznego ekranu, ani usługi pierwszoplanowej.
 
-**Czas połączenia (propozycja K-7, czeka na decyzję użytkownika).** D-11 nie określa, kiedy kończy się sesja po pauzie. PoC utrzymuje połączenie telefonu przy otwartej aplikacji, a poza nią podczas słuchania na telefonie albo, po przeniesieniu, na Macu, i jeszcze 10 min po pauzie. Tyle samo Media3 utrzymuje usługę odtwarzania. Zerwane połączenie telefon ponawia przez około 11 min, coraz rzadziej, najczęściej co minutę.
+**Czas połączenia (K-7, przyjęte 31 grudnia 2026).** D-11 nie określał, kiedy kończy się sesja po pauzie. PoC utrzymuje połączenie telefonu przy otwartej aplikacji, a poza nią podczas słuchania na telefonie albo, po przeniesieniu, na Macu, i jeszcze 10 min po pauzie. Tyle samo Media3 utrzymuje usługę odtwarzania. Zerwane połączenie telefon ponawia przez około 11 min, coraz rzadziej, najczęściej co minutę.
 
 | Krok | Źródło | Odbiorca |
 | --- | --- | --- |
@@ -194,7 +194,7 @@ Koperta zawiera `v`, `type`, `id`, `re` (ID komunikatu, na który odpowiada) i `
 
 **Przyczyny `REFUSED`**, każda z własnym polskim tekstem: `NO_COPY`, `COPY_DIFFERS`, `FILE_UNAVAILABLE`, `STORAGE`, `NO_OUTPUT`, `AUDIO_BUSY`, `LID_CLOSED`, `NOT_PLAYING`, `ACTIVE`, `STALE`, `CONFLICT`, `BUSY`, `GRANT_EXPIRED`, `GRANT_VOID`, `TAP_EXPIRED`, `CHECKING`.
 
-Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należy do MVP-04 i dostanie osobny opis w etapie 2.
+Wymianę katalogu, okładek, historii, rozdziałów, ustawień i usunięć w MVP-04 oraz zmiany w wersji 2 protokołu opisuje [model danych](../architektura/DANE.md#uzgadnianie-wspólnych-danych).
 
 ## Model zagrożeń
 
