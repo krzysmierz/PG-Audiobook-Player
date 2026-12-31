@@ -657,3 +657,74 @@ Tabela energii pochodzi sprzed poprawek z przeglądu. Po nich wykonano tylko pr�
 **Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
 
 **Następny krok.** Zaległe próby kroku 1.8 na Pixelu 9.
+
+## Mac Pro z macOS 14 · 31 grudnia 2026
+
+**POC-01 do POC-05 i D-05, po G0. Bramki G1–G4 pozostają otwarte.** macOS 14.6.1 (23G93), x86_64, kod z `c31adf1`, wyciszone lub ciche próbki.
+
+**Urządzenie.** System podaje model MacPro7,1, ale komputer ma procesor AMD i nie ma układu T2. Wyniki dotyczą tego komputera i macOS 14 na x86_64. Nie zastępują próby na fabrycznym Macu z Intelem, na przykład dla klucza i wybudzania.
+
+**Budowanie.** Najnowszy Xcode na tym komputerze to 16.2, a jego Swift 6.0.3 nie kompiluje projektu. Użyto pakietu Swift 6.4.4 ze swift.org, rozpakowanego bez instalacji, z SDK 15.2. To SDK nie deklaruje `SecIdentityCreate`, więc w kopii roboczej dodano samą deklarację. Funkcja istnieje w macOS 14.6.1. Reszta kodu i `build-app.sh` były bez zmian. Paczki zbudowanej w Xcode 27.3 na MacBooku nie uruchomiono.
+
+| Próba | Wynik |
+| --- | --- |
+| `swift test` przed zmianą klucza | 62 z 65 testów przeszły, 3 pominięto: dwa pomiary formatów, wykonane osobno, i test klucza |
+| Klucz w Secure Enclave | **Nie działa.** Tworzenie klucza kończy się błędem `noSEP`, a test klucza jest wtedy pomijany, nie oblany |
+| Aplikacja uniwersalna | Uruchamia się, wraca do 123 456 ms w trzecim pliku i 1,25× bez autostartu. Po zamknięciu zapis jest ten sam |
+| Połączenie z telefonem w aplikacji przed zmianą klucza | **Wyłączone.** Komunikat „Ten Mac nie ma Secure Enclave.”, brak nasłuchu. Przyciski **Spróbuj ponownie** i **Usuń parowanie i zacznij od nowa…** nie usuwają przyczyny |
+| TLS i parowanie z kluczem w pamięci, klient w Pythonie z OpenSSL, 127.0.0.1 | TLS 1.3, parowanie i powrót po restarcie serwera działają. Odrzucono: obcy klucz bez kodu i po sparowaniu, brak certyfikatu, TLS 1.2, zły kod, kod po 121 s, telefon po odłączeniu |
+| Systemowy SQLite | 3.43.2 |
+
+**Formaty.** Długości, przewijanie i rozdziały są takie same jak na MacBooku Pro w kroku 1.2: M4B, M4A i WAV z błędem 0 ms, oba MP3 VBR 13 ms. Długość M4A z `asset.duration` też jest o 25 ms za krótka.
+
+| Plik | Prędkość przy 0,5 / 1 / 1,5 / 3× | Granica pliku przy 1,5× | Po restarcie |
+| --- | --- | --- | --- |
+| M4B | 0,50 / 1,00 / 1,50 / 3,00 | Gra plik 2 | Ta sama pozycja i prędkość, bez autostartu |
+| MP3 VBR z Xing | 0,50 / 1,00 / 1,50 / 3,00 | Gra plik 3 | Tak samo |
+| MP3 VBR bez Xing | 0,50 / 1,00 / 1,50 / 3,00 | Gra plik 4 | Tak samo |
+| M4A | 0,52 / 1,00 / 1,50 / 3,00 | Gra plik 5 | Tak samo |
+| WAV | 0,50 / 1,00 / 1,52 / 3,00 | Koniec książki, 300 000 ms | Tak samo |
+
+### Klucz bez Secure Enclave
+
+**Decyzja użytkownika z 31 grudnia 2026:** Mac bez Secure Enclave trzyma klucz w zwykłym pliku z prawami `0600`, poza kopią Time Machine. Skopiowany plik pozwala podszyć się pod tego Maca. MacBook Pro zostaje przy Secure Enclave.
+
+Plik dostaje prawa, zanim trafi do niego klucz. Test klucza nie jest już pomijany na takim Macu, przeszły 63 testy z 65. Aplikacja nasłuchuje i po ponownym uruchomieniu ma ten sam klucz. Zapisu na Macu z Secure Enclave po tej zmianie nie uruchomiono, a zmiany nikt niezależnie nie oceniał.
+
+### Pixel 9 i Mac Pro
+
+Pixel 9 z Androidem 17 (CP4A.261205.008.B2), na ładowarce, w tej samej sieci: telefon przez Wi-Fi, Mac przez `en0`. Użyto kopii testowej z 29 grudnia, zainstalowanej 2 min po ostatniej zmianie kodu Androida. Parowanie sprawdzono z `PairProbe`. Resztę wykonał tymczasowy program z odtwarzaczem, synchronizacją i kluczem aplikacji, sterowany poleceniami zamiast oknem. Grały ciche pliki.
+
+| Próba | Wynik |
+| --- | --- |
+| Kod ręczny z adresem i przez Bonjour | Sparowano, po jednej próbie |
+| Kod błędny i kod po 121 s | Odrzucone, telefon podaje przyczynę |
+| Restart aplikacji telefonu i programu Maca | Para zostaje, połączenie wraca po 1–9 s |
+| Skan kodu QR z okna prawdziwej aplikacji Maca, wykonany przez użytkownika | Sparowano, para zapisana, połączenie otwarte |
+| Odłączenie z Maca | Para znika z obu, telefon podaje przyczynę |
+| Przewinięcie w pauzie, w obu kierunkach | To samo miejsce |
+| **Synchronizuj**, gdy odbiorca gra, w obu kierunkach | Pytanie, pauza i to samo miejsce |
+| Nagły koniec programu Maca, gdy gra telefon | Telefon gra dalej |
+| Nagły koniec programu Maca, gdy gra Mac | Telefon milczy. Mac stracił 2,3 s nagrania |
+| Przeniesienie przy otwartym pytaniu o miejsce | Odmowa z przyczyną, Mac gra dalej |
+| Zgaszony i zablokowany ekran bez sesji na Macu | Rozłączony, zgodnie z D-11 |
+| Zgaszony i zablokowany ekran, gdy gra Mac, 90 s | Połączenie trwa |
+
+**Przeniesienie, pierwsze próby na telefonie.** Miejsce i prędkość 1,25× zgodne za każdym razem, nigdy nie grały oba urządzenia. Czas liczono na Macu od pauzy źródła do potwierdzenia startu, z dokładnością do odczytu co 10 ms i opóźnienia sieci. To stan odtwarzaczy, nie pomiar dźwięku.
+
+| Kierunek | Przerwa | Od polecenia do startu |
+| --- | ---: | ---: |
+| **Przenieś na Maca** | 0,12 s | 0,18 s bez drogi dotknięcia |
+| **Przejmij** na Macu | 0,10 s | 0,29 s |
+| **Przenieś na telefon** | 0,35 s | 0,55 s |
+| **Przejmij z Maca** na telefonie | 0,37 s | 0,41 s bez drogi dotknięcia |
+| Na telefon z aplikacją w tle | 0,43 s | 0,50 s |
+| Na telefon z zablokowanym ekranem | 0,42 s | 0,72 s |
+
+Wszystkie wartości mieszczą się w celach 500 ms i 2 s, po jednej próbie na wiersz. Telefon w tle i z zablokowanym ekranem ruszył bez dotknięcia powiadomienia, bo wcześniej grał.
+
+Po próbach przywrócono dane kopii testowej razem z parą z MacBookiem. Skan QR użytkownik wykonał później. Stan aplikacji użytkownika był identyczny z kopią sprzed prób.
+
+**Ograniczenia.** Nie sprawdzono: powiadomienia z prośbą o dotknięcie, Doze i telefonu bez ładowarki, zaniku Wi-Fi, słuchawek, rozmowy, wybudzania tego Maca, synchronizacji i przenoszenia z okna aplikacji, widżetu, miniodtwarzacza, słyszalnego dźwięku, energii, prawdziwych książek ani schematu bazy z etapu 2.
+
+**Następny krok.** Z udziałem użytkownika: widżet, pływający miniodtwarzacz i uśpienie Maca. Potem zapis klucza na MacBooku po tej zmianie.

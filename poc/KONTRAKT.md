@@ -210,7 +210,7 @@ Wymiana katalogu, okładek, historii, rozdziałów, ustawień i usunięć należ
 | Powtórzenie starego polecenia | TLS, rewizje, jednorazowe zgody i zapisane ID | Brak znanego |
 | Zgubiony telefon | **Odłącz urządzenie** na Macu, blokada ekranu | Do odłączenia telefon ma dostęp. Dane już na nim zapisane pozostają. |
 | Błędny lub złośliwy komunikat od sparowanego urządzenia | Limit rozmiaru, sprawdzanie zakresów, historia z **Cofnij** | Przejęte urządzenie może zmieniać postęp. |
-| Dostęp do kluczy na urządzeniu | Android Keystore, a na Macu plik zaszyfrowany kluczem z Secure Enclave. Klucze poza kopią i eksportem. Użytkownik przyjął plik zamiast Pęku kluczy dla MacBooka Pro ([pomiary](RAPORT.md#klucz-maca)). Mac Pro z Intelem wymaga osobnego sprawdzenia. | Przejęty system lub konto użytkownika nie są objęte ochroną. |
+| Dostęp do kluczy na urządzeniu | Android Keystore, a na Macu plik zaszyfrowany kluczem z Secure Enclave. Klucze poza kopią i eksportem. Użytkownik przyjął plik zamiast Pęku kluczy dla MacBooka Pro ([pomiary](RAPORT.md#klucz-maca)). Mac bez Secure Enclave trzyma klucz w zwykłym pliku z prawami `0600`, poza kopią Time Machine (decyzja z 31 grudnia 2026). | Przejęty system lub konto użytkownika nie są objęte ochroną. Bez Secure Enclave skopiowany plik pozwala podszyć się pod tego Maca. |
 | Obcy pakiet wybudzający | Brak, to cecha systemu i sieci | Mac może się obudzić. Dźwięk wymaga sparowanego urządzenia. |
 
 **Zmiana wobec wywiadu.** TLS zastępuje odłożenie szyfrowania z Q107 i Q121. Nie wymaga konta, Internetu ani dodatkowych kroków.
