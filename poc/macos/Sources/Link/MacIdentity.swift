@@ -14,22 +14,50 @@ public struct MacIdentity: @unchecked Sendable {
     public let publicKey: Data
 
     /// Reads the key from `file` or creates it. A Secure Enclave key encrypts it, so a copy of the file is useless on
-    /// another Mac. The keychain asks for a password after every rebuild without a paid developer account.
+    /// another Mac. A Mac without one keeps the key unencrypted, where only the file permissions protect it. The keychain
+    /// asks for a password after every rebuild without a paid developer account.
     public static func stored(in file: URL) throws -> MacIdentity {
+        let folder = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Another copy of the app may be starting too. Closing the folder, also by a crash, releases the lock.
+        // The caller is the main thread, so a copy that hangs must not hold up local playback.
+        let lock = open(folder.path, O_RDONLY | O_CLOEXEC)
+        defer { close(lock) }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while flock(lock, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK, .now < deadline else { throw LinkError("Nie udało się zablokować folderu klucza.") }
+            usleep(10_000)
+        }
+
         guard FileManager.default.fileExists(atPath: file.path) else {
             let key = P256.Signing.PrivateKey()
-            let sealed = try JSONEncoder().encode(SealedKey(sealing: key.x963Representation))
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try sealed.write(to: file, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var saved = file
-            try saved.setResourceValues(values)
+            let secret = key.x963Representation
+            try save(SecureEnclave.isAvailable ? JSONEncoder().encode(SealedKey(sealing: secret)) : secret, to: file)
             return try MacIdentity(key: key)
         }
-        let key = try JSONDecoder().decode(SealedKey.self, from: Data(contentsOf: file)).open()
-        return try MacIdentity(key: P256.Signing.PrivateKey(x963Representation: key))
+        let data = try Data(contentsOf: file)
+        let secret = SecureEnclave.isAvailable ? try JSONDecoder().decode(SealedKey.self, from: data).open() : data
+        let key = try P256.Signing.PrivateKey(x963Representation: secret)
+        // CryptoKit accepts a private part that does not belong to the public one.
+        guard try P256.Signing.PrivateKey(rawRepresentation: key.rawRepresentation).x963Representation == secret else {
+            throw LinkError("Plik klucza jest uszkodzony.")
+        }
+        return try MacIdentity(key: key)
+    }
+
+    /// The key may be unencrypted, so it gets its permissions before its content and its name last.
+    private static func save(_ data: Data, to file: URL) throws {
+        let files = FileManager.default
+        var draft = file.appendingPathExtension("new")
+        try? files.removeItem(at: draft)
+        guard files.createFile(atPath: draft.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+            throw LinkError("Nie udało się zapisać klucza.")
+        }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try draft.setResourceValues(values)
+        try data.write(to: draft)
+        try files.moveItem(at: draft, to: file)
     }
 
     public static func temporary() throws -> MacIdentity { try MacIdentity(key: P256.Signing.PrivateKey()) }
@@ -55,7 +83,6 @@ private struct SealedKey: Codable {
     let enclaveKey, ephemeralKey, box: Data
 
     init(sealing secret: Data) throws {
-        guard SecureEnclave.isAvailable else { throw LinkError("Ten Mac nie ma Secure Enclave.") }
         let enclave = try SecureEnclave.P256.KeyAgreement.PrivateKey()
         let ephemeral = P256.KeyAgreement.PrivateKey()
         enclaveKey = enclave.dataRepresentation
