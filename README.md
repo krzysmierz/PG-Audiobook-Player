@@ -1,10 +1,10 @@
 # PG Audiobook Player
 
-**Specyfikacja produktu · 31 grudnia 2026 · etap 2, architektura.** Osobisty odtwarzacz audiobooków na Androida i macOS. Użytkownik może zacząć słuchać na telefonie, jednym przyciskiem przenieść odtwarzanie na Maca i później wrócić na telefon. Obie aplikacje korzystają z lokalnych plików bez DRM.
+**Specyfikacja produktu · 31 grudnia 2026 · etap 3, makiety.** Osobisty odtwarzacz audiobooków na Androida i macOS. Użytkownik może zacząć słuchać na telefonie, jednym przyciskiem przenieść odtwarzanie na Maca i później wrócić na telefon. Obie aplikacje korzystają z lokalnych plików bez DRM.
 
 Ten dokument jest źródłem wymagań po [18 rundach wywiadu, Q1–Q215](GRILL-ME.md). [Słownik](GLOSSARY.md) wyjaśnia pojęcia. Użytkownik potwierdził G0 i zgodził się na PoC 25 grudnia 2026. Pozostałe bramki czekają na weryfikację. Wyniki prób zawiera [raport PoC](poc/RAPORT.md).
 
-**Najbliższy krok** to prototypy ekranów z etapu 3, po zgodzie użytkownika. [Architekturę](architektura/ARCHITEKTURA.md) i [model danych](architektura/DANE.md) użytkownik zatwierdził 31 grudnia 2026. Zaległe próby etapu 1 nie blokują prototypów i mają [własne terminy](architektura/ARCHITEKTURA.md#czego-etap-1-nie-rozstrzygnął): POC-01 na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR, a także dalsze próby POC-05 na Pixelu 9. Próbki syntetyczne sprawdzono na Pixelu 9, MacBooku Pro i [Macu Pro z macOS 14](poc/RAPORT.md#mac-pro-z-macos-14--31-grudnia-2026), który nie jest fabrycznym Makiem z Intelem. Pierwsze przeniesienia według [kontraktu komunikacji](poc/KONTRAKT.md) między Pixelem 9 i Makiem Pro się udały. Parowanie z POC-03 oraz uzgadnianie pozycji i **Synchronizuj** z POC-04 działają między Pixelem 9 i oboma komputerami. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
+**Najbliższy krok** to etap 4, aplikacja na Androida. Jego start czeka na zgodę użytkownika. Przepływy w [makietach ekranów](makiety/index.html) z etapu 3 użytkownik zaakceptował 31 grudnia 2026. [Architekturę](architektura/ARCHITEKTURA.md) i [model danych](architektura/DANE.md) użytkownik zatwierdził 31 grudnia 2026. Zaległe próby etapu 1 nie blokowały makiet i mają [własne terminy](architektura/ARCHITEKTURA.md#czego-etap-1-nie-rozstrzygnął): POC-01 na rzeczywistych plikach M4B lub M4A z rozdziałami oraz MP3 VBR, a także dalsze próby POC-05 na Pixelu 9. Próbki syntetyczne sprawdzono na Pixelu 9, MacBooku Pro i [Macu Pro z macOS 14](poc/RAPORT.md#mac-pro-z-macos-14--31-grudnia-2026), który nie jest fabrycznym Makiem z Intelem. Pierwsze przeniesienia według [kontraktu komunikacji](poc/KONTRAKT.md) między Pixelem 9 i Makiem Pro się udały. Parowanie z POC-03 oraz uzgadnianie pozycji i **Synchronizuj** z POC-04 działają między Pixelem 9 i oboma komputerami. Wywiad zakończono na Q215. Nieprzyjęte propozycje Q216–Q231 nie rozszerzają zakresu.
 
 ## Spis treści
 
@@ -329,7 +329,7 @@ Agent działa samodzielnie w ramach zatwierdzonego etapu. **Przejście do nastę
 | 0 | Specyfikacja i G0. Zakończony 25 grudnia 2026. |
 | 1 | PoC na obu platformach, w tym komunikacja bezpośrednia i ryzyka systemowe. Wyniki stanowią podstawę wyboru architektury. |
 | 2 | Dokumentacja funkcjonalna i techniczna przed implementacją. Uzasadniony wybór stosu, model i migracje danych, kontrakty, awarie, kryteria odbioru, testy i zależności. |
-| 3 | Interaktywne prototypy przed docelowym UI. Odtwarzacz, biblioteka, szczegóły, rozdziały, ustawienia, parowanie i obie akcje między urządzeniami, miniodtwarzacz i notch. |
+| 3 | [Interaktywne makiety Androida i macOS](makiety/index.html) są źródłem prawdy dla układu ekranów, nawigacji i prezentacji stanów. Obejmują odtwarzacz, bibliotekę, szczegóły, rozdziały, ustawienia, parowanie, obie akcje między urządzeniami, miniodtwarzacz i notch. Przepływy zaakceptowane 31 grudnia 2026. |
 | 4–5 | Najpierw Android, potem macOS. Wersje testowe z lokalnym importem, podstawową biblioteką, rozdziałami z plików, wznowieniem, prędkością, nawigacją, tłem i sterowaniem systemowym. |
 | 6–7 | Parowanie i synchronizacja, następnie transfer w obu kierunkach |
 | 8–9 | Kompletna biblioteka i ochrona danych, następnie pełne integracje systemowe |
