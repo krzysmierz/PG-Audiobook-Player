@@ -1,19 +1,32 @@
 import AppKit
 import Domain
 import Media
+import NowPlaying
 import SwiftUI
 import UniformTypeIdentifiers
 
 @main
 struct PocPlayerApp: App {
-    @State private var engine = PlayerEngine(
-        stateFile: URL.applicationSupportDirectory.appending(path: "PG Audiobook PoC/state.json"))
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @State private var engine: PlayerEngine
     @State private var phone = PhoneLink()
+    @State private var feed: NowPlayingFeed
+    @State private var miniPlayer: MiniPlayer
+    @Environment(\.openWindow) private var openWindow
+
+    init() {
+        let engine = PlayerEngine(stateFile: AppData.folder.appending(path: "state.json"))
+        let feed = NowPlayingFeed(engine: engine)
+        _engine = State(initialValue: engine)
+        _feed = State(initialValue: feed)
+        _miniPlayer = State(initialValue: MiniPlayer(engine: engine, feed: feed))
+    }
 
     var body: some Scene {
         Window("PG Audiobook PoC", id: "main") {
             VStack(alignment: .leading, spacing: 0) {
                 PlayerView(engine: engine)
+                MiniPlayerPicker(miniPlayer: miniPlayer).padding([.horizontal, .bottom], 24)
                 if let sync = phone.sync, phone.server?.phone != nil {
                     TransferView(sync: sync, engine: engine).padding([.horizontal, .bottom], 24)
                 }
@@ -23,15 +36,70 @@ struct PocPlayerApp: App {
             }
                 .fixedSize()
                 .task {
+                    delegate.willTerminate = {
+                        if engine.isPlaying { engine.pause() } else { engine.save() }
+                        feed.publish()
+                    }
                     // Synchronization must not start with an empty library while the saved one is being read.
                     await engine.restore()
+                    feed.start()
+                    let open = {
+                        openWindow(id: "main")
+                        NSApp.activate()
+                    }
+                    delegate.openMainWindow = open
+                    miniPlayer.start(openMainWindow: open)
                     phone.start(player: engine)
-                }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    if engine.isPlaying { engine.pause() } else { engine.save() }
                 }
         }
         .windowResizability(.contentSize)
+    }
+}
+
+/// Closing the window leaves the book playing. The Dock icon opens the window again, and Cmd-Q ends the app.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var openMainWindow: (() -> Void)?
+    var willTerminate: (() -> Void)?
+
+    // Not a view, because the window can be closed by then.
+    func applicationWillTerminate(_ notification: Notification) { willTerminate?() }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    // The mini player counts as a visible window, so the system would not open the main one by itself.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openMainWindow?()
+        return openMainWindow == nil
+    }
+}
+
+/// The position changes four times a second. SwiftUI lays out even a closed window, which cost most of the CPU time of playback.
+private struct PositionView: View {
+    let engine: PlayerEngine
+    @State private var isVisible = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if isVisible, engine.files.indices.contains(engine.position.track) {
+                Text(engine.files[engine.position.track].lastPathComponent).font(.headline)
+                Text("Plik \(engine.position.track + 1) z \(engine.files.count)")
+                Text(verbatim: "W pliku: \(engine.position.offsetMs) ms")
+                Text("Globalnie: \(engine.globalMs.map { "\($0) ms" } ?? "nieznane")")
+            } else {
+                // Keeps the height, so the window does not jump when it appears.
+                Text(verbatim: " ").font(.headline)
+                ForEach(0..<3, id: \.self) { _ in Text(verbatim: " ") }
+            }
+        }
+        // A window that opens behind others sends no notification.
+        .onAppear(perform: checkVisibility)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { _ in
+            checkVisibility()
+        }
+    }
+
+    private func checkVisibility() {
+        isVisible = NSApp.windows.contains { $0.identifier?.rawValue == "main" && $0.occlusionState.contains(.visible) }
     }
 }
 
@@ -43,11 +111,8 @@ struct PlayerView: View {
         VStack(alignment: .leading, spacing: 16) {
             Button("Wybierz pliki lub folder…", action: choose)
             if engine.isLoading { Text("Wczytywanie…").foregroundStyle(.secondary) }
-            if engine.files.indices.contains(engine.position.track) {
-                Text(engine.files[engine.position.track].lastPathComponent).font(.headline)
-                Text("Plik \(engine.position.track + 1) z \(engine.files.count)")
-                Text(verbatim: "W pliku: \(engine.position.offsetMs) ms")
-                Text("Globalnie: \(engine.globalMs.map { "\($0) ms" } ?? "nieznane")")
+            if !engine.files.isEmpty {
+                PositionView(engine: engine)
                 HStack {
                     Button("−15 s") { Task { await engine.skip(byMs: -15_000) } }
                     Button(engine.isPlaying ? "Pauza" : "Odtwarzaj") {

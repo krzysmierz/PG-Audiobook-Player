@@ -1,6 +1,7 @@
 import CoreImage.CIFilterBuiltins
 import Domain
 import Link
+import NowPlaying
 import SwiftUI
 
 /// Starts the link beside playback, which works the same when this fails.
@@ -9,9 +10,8 @@ import SwiftUI
     private(set) var error: String?
     private(set) var sync: MacSync?
 
-    private let folder = URL.applicationSupportDirectory.appending(path: "PG Audiobook PoC")
-    private var keyFile: URL { folder.appending(path: "link-key.json") }
-    private var phoneFile: URL { folder.appending(path: "phone.json") }
+    private var keyFile: URL { AppData.folder.appending(path: "link-key.json") }
+    private var phoneFile: URL { AppData.folder.appending(path: "phone.json") }
 
     func start(player: any SyncedPlayer) {
         if sync == nil { sync = MacSync(player: player) }
