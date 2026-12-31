@@ -3050,10 +3050,10 @@ const defaults = () => ({
   picked: null,
   undecided: true,
   codeUsed: false,
-  cycles: false,
   started: false,
   bothId: 1,
   playId: null,
+  moveId: 0,
   editChapters: false,
   draft: null,
   wakeUntil: 0,
@@ -3072,7 +3072,8 @@ const local = () => (phone() ? 'Pixel 9' : 'MacBook Pro'),
 const playing = () => s.source === device(),
   /* Gra drugie urządzenie. Może grać inną książkę niż otwarta tutaj, wtedy s.playId ją wskazuje. */
   active = () => s.source === other() && !['offline', 'unpaired', 'lid', 'version', 'away'].includes(s.state),
-  remote = () => active() && s.playId === null,
+  elsewhere = () => active() && s.playId !== null,
+  remote = () => active() && s.playId === null && !book().clash,
   playBook = () => s.items[s.playId ?? s.id]
 const chapterIndex = () => Math.max(0, book().chapters.findLastIndex((c) => c.start <= book().pos))
 const chapter = () => book().chapters[chapterIndex()],
@@ -3091,7 +3092,7 @@ const fault = () =>
   ['damaged', 'nolen', 'changed'].includes(s.fault) && s.faultId !== s.id ? '' : s.fault
 const blocked = () => ['empty', 'baddb'].includes(s.fault)
 const transferFault = () => ['storage', 'damaged', 'changed'].find((f) => f === fault())
-const issueNow = () => !['ready', 'away'].includes(s.state) || !!transferFault()
+const issueNow = () => !elsewhere() && (!['ready', 'away'].includes(s.state) || !!transferFault())
 const problems = {
   offline: 'Brak połączenia',
   missing: 'Brak plików',
@@ -3109,6 +3110,10 @@ const faultLabel = () =>
 const transferText = () =>
   s.busy
     ? 'Przenoszenie…'
+    : elsewhere()
+    ? phone()
+      ? 'Przejmij z Maca'
+      : 'Przejmij z telefonu'
     : faultLabel() ||
       (s.state === 'asleep' && phone()
         ? 'Wybudź i przenieś'
@@ -3187,9 +3192,16 @@ function reorder(b, order) {
       const k = Math.min(b.parts - 1, Math.floor(t / each))
       return order.indexOf(now[k]) * each + t - k * each
     }
-  b.chapters.forEach((c) => (c.home ??= c.start))
-  b.pos = move(b.pos)
-  b.far = Math.max(b.pos, move(Math.min(b.far, b.len - 1)))
+  b.chapters.forEach((c) => {
+    const k = Math.min(b.parts - 1, Math.floor(c.start / each))
+    c.home ??= now[k] * each + c.start - k * each
+  })
+  const sides = [b, b.clash?.android, b.clash?.mac].filter(Boolean)
+  sides.forEach((x) => {
+    x.pos = x.pos < b.len ? move(x.pos) : x.pos
+    x.far = x.far < b.len ? move(x.far) : x.far
+    if (x.jumps) x.jumps.base = move(Math.min(x.jumps.base, b.len - 1))
+  })
   b.history.forEach((v) => (v.at = Math.floor(move(v.at))))
   if (order.every((v, n) => v === n)) delete b.order
   else b.order = order
@@ -3204,6 +3216,10 @@ function reorder(b, order) {
 const noLength = (b) => s.fault === 'nolen' && s.faultId === b.id
 const filePlace = (b) => 'Plik ' + (fileAt(b) + 1) + ' z ' + b.parts
 const placeName = () => (noLength(book()) ? filePlace(book()) : chapter().name)
+const placeText = (b, at = b.pos) =>
+  noLength(b)
+    ? 'Plik ' + (fileAt({ ...b, pos: at }) + 1) + ' z ' + b.parts + ' · ' + time(at - fileBounds({ ...b, pos: at })[0])
+    : time(at)
 const placeTime = (b) => time(noLength(b) ? b.pos - fileBounds(b)[0] : b.pos)
 function playBtn(big = false) {
   return action(
@@ -3257,7 +3273,7 @@ function player() {
     c = chapter(),
     noLen = fault() === 'nolen',
     [fStart, fEnd] = fileBounds(b),
-    hasIssue = (!!problems[s.state] && s.state !== 'away') || !!transferFault()
+    hasIssue = !elsewhere() && ((!!problems[s.state] && s.state !== 'away') || !!transferFault())
   return `<section class="reader ${s.fault === 'storage' ? 'underBanner' : ''}">
  ${s.hide[+phone()] ? '' : cover()}
  ${action('details', '<strong>' + esc(b.title) + '</strong><span>' + esc(b.author) + '</span>', 'bookTitle', 'Szczegóły książki')}
@@ -3297,13 +3313,14 @@ function excluded(b) {
   })
 }
 /* Dane można trwale usunąć dopiero, gdy żadne urządzenie nie ma kopii, także chwilowo niedostępnej. */
-const noCopies = (b) => b.on === 'none' && !Object.values(s.local).flat().some((src) => src.ids.includes(b.id))
+const noCopies = (b) => b.on === 'none' && !(s.state === 'unpaired' ? s.sources : Object.values(s.local).flat()).some((src) => src.ids.includes(b.id))
 const goneText = (b) =>
   noCopies(b)
     ? 'Żadne urządzenie nie ma plików tej książki. Postęp i historia są zachowane.'
     : sourceOf(b)
       ? 'Brak dostępu do folderu. Postęp i historia są zachowane.'
       : 'Drugie urządzenie ma tę książkę, ale nie ma teraz dostępu do jej plików. Postęp i historia są zachowane.'
+const lostHere = (b) => !available(b) && (b.on === 'none' || !!sourceOf(b)?.lost)
 const goneAction = (b) => (sourceOf(b) ? 'Przywróć dostęp' : 'Wskaż pliki')
 const visible = (b) =>
   !b.hidden &&
@@ -3356,7 +3373,7 @@ const comparers = {
 }
 function troubles() {
   const list = s.items
-    .filter((b) => visible(b) && b.on === 'none')
+    .filter((b) => visible(b) && lostHere(b))
     .map((b) => ({
       id: b.id,
       title: b.title,
@@ -3371,9 +3388,8 @@ function troubles() {
     changed: ['Plik 2 ma inną zawartość niż wcześniej.', 'changed', 'Sprawdź zmianę'],
   }[s.fault]
   if (byFault) list.unshift({ id: at.id, title: at.title, text: byFault[0], act: byFault[1], label: byFault[2] })
-  const withState = (key) => (s.state === key ? book() : s.items.find((b) => b.issue === key))
-  const diff = withState('different'),
-    clash = withState('conflict')
+  const diff = s.state !== 'unpaired' && s.items.find((b) => b.mismatch),
+    clash = clashBook()
   if (diff)
     list.unshift({
       id: diff.id,
@@ -3386,11 +3402,11 @@ function troubles() {
     list.unshift({
       id: clash.id,
       title: clash.title,
-      text: s.cycles
+      text: clash.clash.cycles
         ? 'Telefon i Mac mają zmiany w różnych cyklach słuchania.'
         : 'Telefon i Mac mają różne miejsca w książce.',
-      act: clash.id === s.id ? 'conflict' : 'open:' + clash.id,
-      label: clash.id === s.id ? 'Wybierz pozycję' : 'Otwórz książkę',
+      act: 'conflict',
+      label: 'Wybierz pozycję',
     })
   if (s.undecided)
     list.unshift({
@@ -3427,7 +3443,7 @@ function refine(items) {
 function bookRow(b) {
   const prob = troubles().find((x) => x.id === b.id)
   const info = !available(b)
-    ? onlyOn(b) || (noCopies(b) ? 'Brak plików na urządzeniach' : 'Utracono dostęp do plików')
+    ? (!lostHere(b) && onlyOn(b)) || (noCopies(b) ? 'Brak plików na urządzeniach' : 'Utracono dostęp do plików')
     : noLength(b)
       ? 'Łączny czas nieznany'
       : b.aside
@@ -3692,15 +3708,15 @@ function dialog() {
     case 'details':
       title = 'Szczegóły książki'
       body = `<div class="detail">${cover(b)}<div><h3>${esc(b.title)}</h3>${esc(b.author)}${b.series ? '<br>' + esc(b.series) : ''}</div></div>
- ${fact('Czyta', esc(b.reader))}${fact('Długość', noLength(b) ? 'Nieznana' : time(b.len))}${fact('Rozdziały', b.chapters.length)}${fact('Format', esc(b.format) + ' · ' + fileCount(b))}${fact('Postęp', noLength(b) ? 'Nieznany' : percent(b) + '%')}${fact('Pozycja', (noLength(b) ? filePlace(b) + ' · ' : '') + placeTime(b))}
+ ${fact('Czyta', esc(b.reader))}${fact('Długość', noLength(b) ? 'Nieznana' : time(b.len))}${fact('Rozdziały', b.chapters.length)}${fact('Format', esc(b.format) + ' · ' + fileCount(b))}${fact('Postęp', noLength(b) ? 'Nieznany' : percent(b) + '%')}${fact('Pozycja', placeText(b))}
  ${
    !available(b)
      ? '<p class="warn">' +
-       (onlyOn(b)
+       (onlyOn(b) && !lostHere(b)
          ? 'Ta książka jest tylko ' + (b.on === 'mac' ? 'na Macu' : 'na telefonie') + '. Skopiuj pliki na to urządzenie.'
          : goneText(b)) +
        '</p>' +
-       (b.on === 'none' ? primary('restoreAccess:' + b.id, goneAction(b)) : '')
+       (lostHere(b) ? primary('restoreAccess:' + b.id, goneAction(b)) : '')
      : primary('open:' + b.id, 'Otwórz odtwarzacz')
  }
  <div class="detailRows">
@@ -3718,7 +3734,7 @@ function dialog() {
       back = 'details:' + b.id
       body =
         b.history
-          .map((v, k) => fact(time(v.at), v.used ? 'Cofnięto' : action('undo:' + b.id + ',' + k, 'Cofnij', 'linkBtn', 'Cofnij do ' + time(v.at))))
+          .map((v, k) => fact(placeText(b, v.at), v.used ? 'Cofnięto' : action('undo:' + b.id + ',' + k, 'Cofnij', 'linkBtn', 'Cofnij do ' + placeText(b, v.at))))
           .join('') || '<p>Brak zapisanych wcześniejszych miejsc.</p>'
       break
     case 'restart':
@@ -3742,12 +3758,11 @@ function dialog() {
       break
     }
     case 'seek':
-      title = 'Przejść do ' + time(s.target) + '?'
+      title = 'Przejść do ' + placeText(book(), s.target) + '?'
       body =
         '<p>' +
-        esc(book().chapters.findLast((c) => c.start <= s.target)?.name || chapter().name) +
-        ' · teraz ' +
-        time(book().pos) +
+        (noLength(book()) ? 'Teraz ' : esc(book().chapters.findLast((c) => c.start <= s.target)?.name || chapter().name) + ' · teraz ') +
+        placeText(book()) +
         '</p>' +
         (s.target > jumpBase(book()) + 300
           ? '<small>Skok przekracza najdalszy postęp o ponad 5 min. Postęp zaktualizuje się po 30 s słuchania lub po akceptacji.</small>'
@@ -3761,7 +3776,7 @@ function dialog() {
       title = existing ? 'Edytuj rozdział' : 'Dodaj rozdział'
       body =
         '<p>Pozycja ' +
-        time(existing?.start ?? s.mark) +
+        placeText(book(), existing?.start ?? s.mark) +
         '</p><input id="name" aria-label="Nazwa rozdziału" maxlength="64" placeholder="Nazwa rozdziału" value="' +
         esc(existing?.name || '') +
         '">' +
@@ -3774,7 +3789,20 @@ function dialog() {
       body =
         fact(local(), playing() ? 'Gra tutaj' : 'Pauza') +
         fact(peer(), active() ? 'Odtwarza' : peerLabel() || 'Gotowe')
-      if (s.state === 'unpaired')
+      if (elsewhere())
+        body +=
+          '<p>' +
+          esc(playBook().title) +
+          ' · ' +
+          placeText(playBook()) +
+          ' · ' +
+          rate(playBook().speed) +
+          '</p>' +
+          primary('transfer', transferText()) +
+          (s.state === 'ready' && !transferFault()
+            ? secondary('sync', 'Synchronizuj „' + esc(b.title) + '”')
+            : '<small>Otwarta książka „' + esc(b.title) + '”: ' + (faultLabel() || problems[s.state]) + '.</small>')
+      else if (s.state === 'unpaired')
         body +=
           '<p>Możesz słuchać lokalnie bez parowania.</p>' +
           primary('pair', phone() ? 'Połącz z Makiem' : 'Dodaj telefon')
@@ -3801,9 +3829,8 @@ function dialog() {
           primary('retry', 'Sprawdź ponownie') +
           secondary('close', 'Wróć do słuchania')
       else if (s.state === 'different') {
-        const otherPos = Math.max(0, b.pos > 600 ? b.pos - 520 : b.pos + 420)
         body += b.linked
-          ? fact('Pozycja ' + where(other()), time(otherPos) + ' (informacja)') +
+          ? fact('Pozycja ' + where(other()), time(b.mismatch.pos) + ' (informacja)') +
             '<p>Pliki różnią się od tych na drugim urządzeniu, więc pozycja nie przenosi się automatycznie. Możesz przewinąć ręcznie albo użyć identycznej kopii w tej samej kolejności.</p>' +
             primary('retry', 'Sprawdź ponownie') +
             secondary('unlink', 'Rozłącz wydania') +
@@ -3832,36 +3859,41 @@ function dialog() {
       else
         body +=
           '<p>' +
-          esc(playBook().title) +
+          esc(b.title) +
           ' · ' +
-          placeTime(playBook()) +
+          placeText(b) +
           ' · ' +
-          rate(playBook().speed) +
+          rate(b.speed) +
           '</p>' +
           primary('transfer', transferText()) +
-          secondary('sync', 'Synchronizuj' + (s.playId === null ? '' : ' „' + esc(b.title) + '”')) +
+          secondary('sync', 'Synchronizuj') +
           '<small>Synchronizuj zapisuje pozycję ' +
           where(other()) +
           ' bez uruchamiania dźwięku.</small>' +
           (!phone() ? action('address:devices', 'Pokaż adres tego Maca', 'lineAction') : '')
       break
     }
-    case 'conflict':
-      title = s.cycles ? 'Dwa różne cykle słuchania' : 'Gdzie kontynuować?'
-      body = s.cycles
+    case 'conflict': {
+      const x = clashBook(),
+        { cycles, android, mac } = x.clash
+      title = cycles ? 'Dwa różne cykle słuchania' : 'Gdzie kontynuować?'
+      body = cycles
         ? '<p>Urządzenia mają niezależne zmiany w różnych cyklach książki „' +
-          esc(b.title) +
+          esc(x.title) +
           '”. Do Twojej decyzji każde urządzenie może grać od swojego miejsca. Drugi cykl pozostanie w historii.</p>' +
-          primary('resolve:android', 'Pixel 9 · cykl 1 · ' + time(s.positions.android.pos)) +
-          secondary('resolve:mac', 'MacBook Pro · nowy cykl 2 · ' + time(s.positions.mac.pos)) +
+          primary('resolve:android', 'Pixel 9 · cykl 1 · ' + time(android.pos)) +
+          secondary('resolve:mac', 'MacBook Pro · nowy cykl 2 · ' + time(mac.pos)) +
           secondary('close', 'Zdecyduję później')
-        : '<p>Oba urządzenia mają ten sam postęp, ale zatrzymały się w innych miejscach. Do Twojej decyzji każde może grać od swojego. ' +
+        : '<p>Oba urządzenia mają ten sam postęp w książce „' +
+          esc(x.title) +
+          '”, ale zatrzymały się w innych miejscach. Do Twojej decyzji każde może grać od swojego. ' +
           confirmText +
           '</p>' +
-          primary('resolve:android', 'Pixel 9 · ' + time(s.positions.android.pos)) +
-          secondary('resolve:mac', 'MacBook Pro · ' + time(s.positions.mac.pos)) +
+          primary('resolve:android', 'Pixel 9 · ' + time(android.pos)) +
+          secondary('resolve:mac', 'MacBook Pro · ' + time(mac.pos)) +
           secondary('close', 'Zdecyduję później')
       break
+    }
     case 'active':
       title = 'Trwa odtwarzanie ' + where(other())
       body =
@@ -3890,6 +3922,7 @@ function dialog() {
       body =
         '<p>Brak potwierdzenia z ' +
         (s.origin === 'android' ? 'Maca' : 'telefonu') +
+        (s.moveId === s.id ? '' : ' dla książki „' + esc(s.items[s.moveId].title) + '”') +
         '. Odtwarzanie ' +
         where(s.origin) +
         ' pozostaje wstrzymane do sprawdzenia wyniku. Jeśli włączysz je ręcznie, przez chwilę mogą grać oba urządzenia.</p>' +
@@ -5045,27 +5078,32 @@ const sceneNow = () =>
                 : 'lock'
               : s.state === 'unpaired' && s.codeUsed
                 ? 'usedCode'
-                : s.state === 'conflict' && s.cycles
+                : s.state === 'conflict' && book().clash?.cycles
                   ? 'cycles'
                   : s.state === 'unknown' && s.started
                     ? 'unknownPlays'
                     : s.state !== 'ready'
                       ? s.state
                       : s.scene)
-let opener = ''
-const focusKey = (el) =>
-  !el || el === document.body
-    ? ''
-    : el.dataset.type
-      ? `[data-type="${el.dataset.type}"]`
-      : el.dataset.a
-        ? `[data-a="${CSS.escape(el.dataset.a)}"]`
-        : el.id
-          ? '#' + el.id
-          : ''
+let opener = null
+const focusKey = (el) => {
+  const q =
+    !el || el === document.body
+      ? ''
+      : el.dataset.type
+        ? `[data-type="${el.dataset.type}"]`
+        : el.dataset.a
+          ? `[data-a="${CSS.escape(el.dataset.a)}"]`
+          : el.id
+            ? '#' + el.id
+            : ''
+  return q ? { q, n: [...document.querySelectorAll(q)].indexOf(el) } : null
+}
+const findKey = (key) => (key ? (document.querySelectorAll(key.q)[key.n] ?? $(key.q)) : null)
 function render() {
   drag = false
   if (s.source !== other()) s.playId = null
+  settle()
   keepSide()
 
   const theme = s.themes[+phone()],
@@ -5073,7 +5111,7 @@ function render() {
   const oldScroll = $('.scroll')?.scrollTop || 0,
     oldSheet = $('.sheet')?.dataset.kind === s.dialog ? $('.sheet').scrollTop : 0,
     oldKey = document.activeElement?.dataset?.k,
-    sheetKey = $('.sheet')?.dataset.kind === s.dialog ? focusKey(document.activeElement) : ''
+    sheetKey = $('.sheet')?.dataset.kind === s.dialog ? focusKey(document.activeElement) : null
   if (!$('.sheet')) opener = focusKey(document.activeElement)
   $('#demo').innerHTML =
     `<div class="tools"><nav aria-label="Widok makiety">${modes.map(([key, label, glyph]) => action(key, icon(glyph, 16) + label, key === s.mode ? 'selected' : '')).join('')}</nav><div class="scenes"><label for="scene">Scenariusz</label>${select('scene', 'Scenariusz makiety', scenes, sceneNow())}${btn('reset', 'Zacznij od nowa', 'rotate-ccw')}</div></div>
@@ -5085,11 +5123,11 @@ function render() {
     $('.stage').firstElementChild.inert = true
     const fieldEl =
       (oldKey && $(`.sheet [data-k="${oldKey}"]`)) ||
-      (sheetKey && $(`.sheet ${sheetKey}:not([disabled])`)) ||
+      (sheetKey && $(`.sheet ${sheetKey.q}:not([disabled])`)) ||
       $('.sheet input:not([type=range])') || $('.sheet .primary') || $('.sheet button:not([disabled])')
     fieldEl?.focus({ preventScroll: true })
     $('.sheet').scrollTop = oldSheet
-  } else if (opener) $(opener)?.focus({ preventScroll: true })
+  } else findKey(opener)?.focus({ preventScroll: true })
 }
 function message(text) {
   s.note = text
@@ -5129,27 +5167,32 @@ function seek(target, confirm = true) {
     s.keepScroll = false
   }
 }
-const bookStates = ['missing', 'different', 'conflict']
+/* Brak plików, inne wydanie i konflikt należą do książki, reszta s.state do połączenia. */
+const clashBook = () => s.items.find((b) => b.clash)
+function settle() {
+  if (!['ready', 'missing', 'different', 'conflict'].includes(s.state)) return
+  const b = book()
+  s.state = b.clash ? 'conflict' : b.mismatch ? 'different' : b.on === device() ? 'missing' : 'ready'
+}
+function differ(b) {
+  b.mismatch = { pos: Math.max(0, b.pos > 600 ? b.pos - 520 : b.pos + 420) }
+}
 function openBook(id) {
   if (id === s.id) return
-  keepSide()
   if (s.source === other()) s.playId ??= s.id
-  if (bookStates.includes(s.state)) {
-    if (s.state !== 'missing') book().issue = s.state
-    s.state = 'ready'
-  }
   s.id = id
   if (s.playId === id) s.playId = null
-  if (s.state === 'ready') s.state = book().issue || (book().on === device() ? 'missing' : 'ready')
-  delete book().issue
-  loadSide()
+  settle()
 }
 /* W konflikcie każde urządzenie ma własne miejsce i może od niego grać. */
+const sideKeys = ['pos', 'far', 'pending', 'jumps']
 function keepSide() {
-  if (s.state === 'conflict') s.positions[device()] = { pos: book().pos, far: book().far }
+  const b = clashBook()
+  if (b) b.clash[device()] = Object.fromEntries(sideKeys.map((k) => [k, b[k]]))
 }
 function loadSide() {
-  if (s.state === 'conflict') Object.assign(book(), s.positions[device()])
+  const b = clashBook()
+  if (b) sideKeys.forEach((k) => (b[k] = b.clash[device()][k]))
 }
 function finish(b) {
   b.done = true
@@ -5179,9 +5222,12 @@ function addImported(id) {
   b.speed = s.defaultSpeed
   if (!sourceOf(b)) s.sources[0]?.ids.push(id)
 }
+function grant(b) {
+  const peerHas = b.on === other() || s.local[other()].some((src) => !src.lost && src.ids.includes(b.id))
+  b.on = peerHas ? 'both' : device()
+}
 function restoreBook(b) {
-  b.on = 'both'
-  if (b === book() && s.state === 'missing') s.state = 'ready'
+  grant(b)
   let src = sourceOf(b)
   if (!src) s.sources.push((src = { name: b.title, ids: [b.id], sub: [], subIds: [], in: [], lost: false }))
   src.lost = false
@@ -5199,7 +5245,8 @@ function startTransfer() {
     s.dialog = transferFault()
     return
   }
-  if (['ready', 'asleep'].includes(s.state) && book().on !== 'both') s.state = 'missing'
+  settle()
+  if (s.state === 'asleep' && book().on === device()) s.state = 'missing'
   if (s.state === 'asleep' && phone()) {
     s.wakeUntil = Date.now() + 30000
     s.dialog = 'wake'
@@ -5222,13 +5269,13 @@ function startTransfer() {
   message('Sprawdzanie gotowości · ' + (target === 'mac' ? 'MacBook Pro' : 'Pixel 9'))
   timer = setTimeout(() => {
     s.source = null
-    message('Zapisano pozycję · ' + time(book().pos))
+    message('Zapisano pozycję · ' + placeText(book()))
     render()
     timer = setTimeout(() => {
       s.busy = false
       s.source = target
       book().aside = false
-      message('Gra ' + where(target) + ' · ' + time(book().pos) + ' · ' + rate(book().speed))
+      message('Gra ' + where(target) + ' · ' + placeText(book()) + ' · ' + rate(book().speed))
       render()
     }, 550)
   }, 700)
@@ -5346,7 +5393,7 @@ function scenario(key) {
       s.dialog = 'notice'
       break
     case 'conflict':
-      s.positions = {
+      book().clash = {
         android: { pos: book().pos, far: book().far },
         mac: { pos: book().pos - 430, far: book().far },
       }
@@ -5355,8 +5402,7 @@ function scenario(key) {
       break
     case 'cycles':
       s.state = 'conflict'
-      s.cycles = true
-      s.positions = { android: { pos: book().pos, far: book().far }, mac: { pos: 250, far: 250 } }
+      book().clash = { cycles: true, android: { pos: book().pos, far: book().far }, mac: { pos: 250, far: 250 } }
       loadSide()
       s.dialog = 'conflict'
       break
@@ -5406,6 +5452,7 @@ function scenario(key) {
     case 'missing':
     case 'different':
       if (key === 'missing') book().on = device()
+      if (key === 'different') differ(book())
       s.source = device()
       s.dialog = 'devices'
       break
@@ -5449,6 +5496,8 @@ const needsWrite = [
   'aside',
   'acceptFar',
   'bulkDo',
+  'undo',
+  'resolve',
   'confirm',
   'backupNow',
   'restoreOk',
@@ -5483,22 +5532,25 @@ function doAction(value) {
     render()
     return
   }
-  const onCurrent = ['finish', 'unfinish', 'aside', 'restart'].includes(a)
-    ? b === cur
-    : a !== 'bulkDo' || (['done', 'aside'].includes(arg) && s.picked.includes(s.id))
-  const state = ['restart', 'undo', 'finish', 'unfinish', 'acceptFar', 'aside', 'bulkDo'],
-    moves = ['back15', 'next15', 'next', 'prev', 'chapter', 'seekOk', 'toFar', 'skipFile']
-  if (
-    onCurrent &&
-    ((s.state === 'conflict' && state.includes(a)) ||
-      (s.state === 'unknown' && [...state, ...moves, 'play', 'listen'].includes(a)))
-  ) {
-    s.dialog = s.state
-    render()
-    return
-  }
-  if (onCurrent && remote() && [...state, ...moves, 'speed'].includes(a)) {
-    s.dialog = 'devices'
+  const touched = ['finish', 'unfinish', 'aside', 'restart', 'undo'].includes(a)
+    ? [s.items[parseInt(arg || s.id)]]
+    : a === 'bulkDo'
+      ? ['done', 'aside'].includes(arg)
+        ? s.picked.map((id) => s.items[id])
+        : []
+      : [cur]
+  const changes = ['restart', 'undo', 'finish', 'unfinish', 'acceptFar', 'aside', 'bulkDo'].includes(a),
+    moves = ['back15', 'next15', 'next', 'prev', 'chapter', 'seekOk', 'toFar', 'skipFile'].includes(a)
+  const guard =
+    changes && touched.some((x) => x.clash)
+      ? 'conflict'
+      : s.state === 'unknown' && (['play', 'listen'].includes(a) || ((changes || moves) && touched.includes(s.items[s.moveId])))
+        ? 'unknown'
+        : active() && !playBook().clash && (changes || moves || a === 'speed') && touched.includes(playBook())
+          ? 'devices'
+          : ''
+  if (guard) {
+    s.dialog = guard
     render()
     return
   }
@@ -5712,7 +5764,7 @@ function doAction(value) {
         s.dialog = transferFault()
         break
       }
-      if (s.state === 'ready' && cur.on !== 'both') s.state = 'missing'
+      settle()
       if (s.state !== 'ready') {
         s.dialog = 'devices'
         break
@@ -5722,21 +5774,26 @@ function doAction(value) {
         break
       }
       if (a === 'syncOk') s.source = null
-      message('Zapisano ' + time(cur.pos) + ' ' + where(other()) + ' · bez odtwarzania')
+      message('Zapisano ' + placeText(cur) + ' ' + where(other()) + ' · bez odtwarzania')
       break
     case 'resolve':
-      cur.history.unshift({ at: Math.floor(s.positions.android.pos) }, { at: Math.floor(s.positions.mac.pos) })
-      cur.pos = s.positions[arg].pos
-      cur.far = s.cycles ? s.positions[arg].far : Math.max(s.positions.android.far, s.positions.mac.far)
-      if (s.source !== arg) s.source = null
-      s.cycles = false
-      s.state = 'ready'
+      {
+        const x = clashBook(),
+          { cycles, android, mac } = x.clash
+        x.history.unshift({ at: Math.floor(android.pos) }, { at: Math.floor(mac.pos) })
+        if (s.source !== arg && x === playBook()) s.source = null
+        sideKeys.forEach((k) => (x[k] = x.clash[arg][k]))
+        if (!cycles) x.far = Math.max(android.far, mac.far)
+        delete x.clash
+      }
+      settle()
       s.scene = 'ready'
       message('Zachowano oba miejsca w historii')
       break
     case 'verify':
       if (s.started) {
         s.source = s.origin === 'android' ? 'mac' : 'android'
+        s.playId = s.moveId === s.id ? null : s.moveId
         s.started = false
         s.state = 'ready'
         s.scene = 'ready'
@@ -5762,25 +5819,31 @@ function doAction(value) {
     case 'retry': {
       const files = ['missing', 'different'].includes(s.state)
       if (s.state === 'missing') cur.on = 'both'
+      if (s.state === 'different') delete cur.mismatch
       s.state = 'ready'
       s.scene = 'ready'
       message(files ? 'Połączono · zgodne pliki' : 'Połączono')
       if (s.started) {
         s.started = false
-        if (s.origin === 'android') message('Połączono · Mac zatrzymał odtwarzanie')
+        if (!s.source) {
+          s.source = s.origin === 'android' ? 'mac' : 'android'
+          s.playId = s.moveId === s.id ? null : s.moveId
+          message('Połączono · odtwarzanie trwa ' + where(s.source))
+        } else if (s.origin === 'android') message('Połączono · Mac zatrzymał odtwarzanie')
         else {
           s.source = 'android'
-          s.bothId = s.id
+          s.bothId = s.moveId
+          s.playId = s.moveId === s.id ? null : s.moveId
           s.dialog = 'both'
         }
       }
       break
     }
     case 'disconnect':
-      s.items.forEach((x) => delete x.issue)
+      s.items.forEach((x) => delete x.clash)
       s.started = false
       s.state = 'unpaired'
-      if (remote()) s.source = null
+      if (s.source === other()) s.source = null
       s.expires = 0
       message('Odłączono urządzenie')
       break
@@ -5873,7 +5936,7 @@ function doAction(value) {
       if (s.sources[i]) {
         s.sources[i].lost = false
         s.sources[i].ids.forEach((id) => {
-          if (s.items[id].on === 'none') s.items[id].on = 'both'
+          grant(s.items[id])
         })
       }
       message('Rozpoznano te same pliki w nowym miejscu')
@@ -6026,6 +6089,8 @@ function doAction(value) {
       break
     case 'toFar':
       seek(cur.far, false)
+      delete cur.pending
+      delete cur.jumps
       s.scene = 'ready'
       message('Wrócono do najdalszego postępu')
       break
@@ -6065,8 +6130,7 @@ function doAction(value) {
         const x = s.items[s.faultId]
         remember(x)
         x.linked = true
-        if (x === cur && s.state === 'ready') s.state = 'different'
-        else x.issue = 'different'
+        differ(x)
         message('Zachowano postęp · pliki różnią się od drugiego urządzenia')
       } else {
         const x = s.items[s.faultId],
@@ -6085,11 +6149,19 @@ function doAction(value) {
       message('Zapisano postęp')
       break
     case 'wakeSuccess':
+      if (Date.now() >= s.wakeUntil) {
+        s.dialog = 'wakeFailed'
+        break
+      }
       s.state = 'ready'
       s.scene = 'ready'
       startTransfer()
       break
     case 'waitAccepted':
+      if (Date.now() >= s.waitUntil) {
+        s.dialog = 'waitExpired'
+        break
+      }
       s.scene = 'ready'
       startTransfer()
       break
@@ -6161,7 +6233,10 @@ function doAction(value) {
     case 'locateOk':
       s.sources = defaultSources(device()).filter((src) => !src.lost)
       s.sources.forEach((src) => src.ids.forEach((id) => (s.items[id].on = device())))
-      message('Dopasowano pliki 8 książek · 1 czeka na pliki')
+      {
+        const n = s.items.filter(available).length
+        message('Dopasowano pliki ' + plural(n, 'książki', 'książek', 'książek') + ' · ' + plural(9 - n, 'czeka', 'czekają', 'czeka') + ' na pliki')
+      }
       break
     case 'reportOk':
       message('Zapisano raport diagnostyczny')
@@ -6198,7 +6273,7 @@ document.addEventListener('pointerdown', (e) => {
       hold.speed = Math.min(60, hold.speed * 1.08)
       const el =
         $('.toast') ?? $('.stage').appendChild(Object.assign(document.createElement('div'), { className: 'toast' }))
-      el.textContent = (step > 0 ? 'Przewijanie · ' : 'Cofanie · ') + time(hold.to)
+      el.textContent = (step > 0 ? 'Przewijanie · ' : 'Cofanie · ') + placeText(book(), hold.to)
     }, 120)
   }, 450)
 })
@@ -6271,7 +6346,8 @@ document.addEventListener('input', ({ target: t }) => {
 document.addEventListener('change', ({ target: t }) => {
   const val = t.value
   if (t.dataset.k) {
-    setOption(t)
+    if (s.fault === 'storage' && t.dataset.k.startsWith('sources.')) s.dialog = 'storage'
+    else setOption(t)
     s.keepScroll = true
   } else if (t.dataset.type) {
     drag = false
@@ -6362,6 +6438,14 @@ setInterval(() => {
   if (!s.source || drag || blocked()) return
   const b = playBook(),
     was = chapterIndex()
+  if (b.clash && s.source !== device()) {
+    const x = b.clash[s.source]
+    x.pos = Math.min(b.len, x.pos + b.speed)
+    if (x.pending && ++x.pending.listened >= 30) delete x.pending
+    if (!x.pending) x.far = Math.max(x.far, x.pos)
+    if (x.pos >= b.len) s.source = null
+    return
+  }
   b.pos = Math.min(b.len, b.pos + b.speed)
   if (b.jumps && ++b.jumps.listened >= 30) delete b.jumps
   if (b.pending) {
