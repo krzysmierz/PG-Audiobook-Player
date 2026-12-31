@@ -637,7 +637,16 @@ Telefon odłączony od zasilania, wersja debug, bez połączenia z Makiem, cisza
 
 **Testy.** W Swifcie przechodzą 63 testy z 65, w tym trzy nowe dla stanu przekazywanego widżetowi. Dwie pominięte próby formatów wymagają próbek. Błędy z listy powyżej sprawdzono tylko ręcznie. Kompilacja uniwersalna działa.
 
-**Ograniczenia.** Nie sprawdzono macOS 14, Maca z Intelem, pracy Maca na baterii, zamkniętej pokrywy, Bluetooth, aktywnej synchronizacji, godzinnych prób ani 8 h bezczynności. Nie ma też paska menu, klawiszy multimedialnych ani przycisków w widżecie. Należą do MVP-08 i MVP-09. Zmiany nikt jeszcze niezależnie nie oceniał.
+**Ograniczenia.** Nie sprawdzono macOS 14, Maca z Intelem, pracy Maca na baterii, zamkniętej pokrywy, Bluetooth, aktywnej synchronizacji, godzinnych prób ani 8 h bezczynności. Nie ma też paska menu, klawiszy multimedialnych ani przycisków w widżecie. Należą do MVP-08 i MVP-09.
+
+**Przegląd.** Astra 6.3 i Gemini Neon oceniły zmianę niezależnie, w dwóch rundach. W pierwszej oba wymagały zmian i wskazały te same dwie główne usterki:
+
+- **Start aplikacji zależał od okna.** Według reviewerów okno otwarte ponownie podczas wczytywania książki mogło uruchomić synchronizację za wcześnie i cofnąć postęp. W aplikacji nie udało się tego odtworzyć, bo takiego okna w ogóle nie dało się otworzyć z Docka. Teraz okno wraca od razu, a synchronizacja czeka na wczytanie. Sprawdzono to ręcznie na 900 plikach.
+- **Skrypty przyjmowały dowolną nazwę wariantu**, więc `rm -rf` mógł trafić w inną aplikację. Teraz przyjmują tylko litery, cyfry i łącznik, a `install-app.sh` kończy swoją kopię po numerze procesu.
+
+Poprawiono też ponawianie zapisu dla widżetu po błędzie i kilka drobnych usterek miniodtwarzacza, nazwy widżetu i instalacji. W drugiej rundzie Gemini zatwierdziło zmianę. Astra znalazła błąd w samej poprawce: instalacja mogła zastąpić działającą aplikację niedokończoną paczką. Skrypt sprawdza teraz podpis paczki, ale tej ostatniej poprawki nikt już niezależnie nie oceniał, więc ostatnim werdyktem Astry pozostaje CHANGES.
+
+Tabela energii pochodzi sprzed poprawek z przeglądu. Po nich wykonano tylko próbę 20 s bez okna: 13,7 ms/s i 34 MB. Zmiany po odłączeniu ekranu oceniono tylko przez czytanie kodu.
 
 **Do decyzji (D-12).** Podpis Maca nie ogranicza widżetu, więc konto Apple nie jest potrzebne. Propozycja:
 

@@ -7,7 +7,8 @@ case ${POC_VARIANT:-} in *[!A-Za-z0-9-]*) echo "POC_VARIANT: tylko litery, cyfry
 name="PG Audiobook PoC${POC_VARIANT:+ $POC_VARIANT}"
 app="/Applications/$name.app"
 running() { ps -axo pid=,comm= | awk -v path="$1" '{ pid = $1; sub(/^ *[0-9]+ /, ""); if ($0 == path) print pid }'; }
-[ -d "build/$name.app" ] || { echo "Najpierw build-app.sh." >&2; exit 1; }
+# An interrupted build leaves an unsigned bundle, which must not replace a working app.
+codesign --verify --deep --strict "build/$name.app" || { echo "Najpierw build-app.sh." >&2; exit 1; }
 # Asks by process, because the copy in `build` has the same identifier.
 for pid in $(running "$app/Contents/MacOS/PocPlayer"); do
   osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($pid).terminate" >/dev/null
