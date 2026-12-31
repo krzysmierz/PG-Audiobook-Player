@@ -561,3 +561,99 @@ Nowe testy wykrywają próbne cofnięcie poprawek w regułach, komunikacji, odtw
 **Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
 
 **Następny krok.** Próby na Pixelu 9: oba kierunki z pomiarem przerwy, zablokowany ekran i Doze, późne dotknięcie powiadomienia, zanik Wi-Fi, słuchawki, pokrywa i uśpiony Mac.
+
+## Krok 1.9 · notch, widżet, energia i pamięć · wykonany na MacBooku i Pixelu 9
+
+**POC-06, część B, po POC-01. G1 i G4 pozostają otwarte.** 29 i 31 grudnia 2026, MacBook Pro M2 Pro z macOS 27.2.1 na zasilaniu, monitor EIZO EV2450, bezpłatne konto Apple, oraz Pixel 9 z Androidem 17 (CP4A.261205.008.B2). Odtwarzano wyłącznie ciszę, w osobnych kopiach aplikacji z własnymi danymi.
+
+**Zmiana.** Aplikacja Maca ma miniodtwarzacz przy notchu albo pływający, z opcją **Zawsze na wierzchu**, oraz widżet „Teraz słuchane” w dwóch rozmiarach. Zamknięcie okna nie przerywa słuchania. Kod aplikacji na Androida się nie zmienił.
+
+### Widżet i podpis
+
+| Podpis | Wynik |
+| --- | --- |
+| Ad hoc, bez konta Apple | **Działa.** Widżet jest w galerii i pokazuje książkę, stan i postęp z aplikacji |
+| Własny stały certyfikat, bez konta Apple | **Działa**, także po aktualizacji. Certyfikat i jego pęk kluczy usunięto po próbie |
+| Certyfikat z bezpłatnego konta Apple | Nie sprawdzono, bo wymaga utworzenia certyfikatu na koncie użytkownika |
+
+- **Dane bez App Group.** Widżet czyta jeden plik aplikacji dzięki wyjątkowi piaskownicy tylko do odczytu. Apple nazywa ten wyjątek tymczasowym, więc trzeba go sprawdzać po większych aktualizacjach macOS.
+- **Odświeżanie.** Aplikacja zgłasza widżetowi każdą zmianę, także przy zamkniętym oknie. macOS nie wliczał tych odświeżeń do dziennego limitu.
+- **Zamknięcie i awaria.** Po `Cmd-Q` widżet od razu pokazuje „Zatrzymane”. Po nagłym zabiciu grającej aplikacji zrobił to po 16 minutach, bo wtedy sam sprawdza, czy ona działa.
+- **Aktualizacja aplikacji, wynik negatywny.** Po podmianie pliku `.app` macOS zostawia włączony stary proces widżetu i odrzuca wszystko, co ten narysuje. Zakończenie tego procesu rozwiązuje problem, dlatego `install-app.sh` robi to przy każdej instalacji.
+- **Postęp.** System sam przesuwa pasek i odlicza „Zostało” w tempie zegara. Widżet nie może więc pokazywać na bieżąco miejsca w książce przy prędkości innej niż 1×.
+
+### Miniodtwarzacz
+
+| Próba | Wynik |
+| --- | --- |
+| Najechanie na notch i przyciski | Panel się rozwija, sterowanie działa, aktywna aplikacja nie traci fokusu |
+| Aplikacja pełnoekranowa | Panel działa, a linia postępu pod notchem pozostaje widoczna |
+| Wariant pływający na monitorze zewnętrznym | Działa. Przycisk zamknięcia ustawia „Wyłączony” |
+| Zamknięte okno główne | Książka gra dalej. Okno wraca po kliknięciu ikony w Docku albo przycisku w miniodtwarzaczu |
+| Zamknięcie aplikacji i ponowne otwarcie | Miejsce i wybrany wariant miniodtwarzacza zachowane |
+
+Rozwinięty panel zasłania część paska menu, ale tylko dopóki jest pod wskaźnikiem.
+
+### Energia i pamięć na Macu
+
+Pomiar trwał 150 s na stan, plik MP3 VBR, dźwięk z komputera, zasilacz. Dotyczy jednego procesu. Systemowy `coreaudiod` zużywał dodatkowo około 10,5% rdzenia przy naszej aplikacji i 8% przy QuickTime.
+
+| Stan | Procesor | Moc procesu | Pamięć |
+| --- | --- | --- | --- |
+| Pauza, okno zamknięte | 0,4 ms/s | 0,04 mW | 29 MB |
+| 1×, okno zamknięte, notch | 12,9 ms/s | 1,2 mW | 35 MB |
+| 1×, okno zamknięte, wariant pływający | 12,6 ms/s | 1,3 mW | 38 MB |
+| 1,5×, okno zamknięte | 18,5 ms/s | 2,0 mW | 34 MB |
+| 1×, okno na wierzchu (60 s) | 34,9 ms/s | 3,9 mW | 37 MB |
+| QuickTime, 1×, okno otwarte | 21,8 ms/s | 3,0 mW | 40 MB |
+
+- Pamięć szczytowo wyniosła 43 MB przy celu 120 MB w bezczynności i 180 MB podczas słuchania.
+- Bez widocznego okna aplikacja zużywa mniej niż QuickTime. Z widocznym oknem jej proces zużył o około 30% więcej, czyli powyżej celu 10%. Powodem jest licznik milisekund odświeżany cztery razy na sekundę, potrzebny tylko w PoC.
+
+### Energia i pamięć na Pixelu 9
+
+Telefon odłączony od zasilania, wersja debug, bez połączenia z Makiem, cisza z głośnika. Ekran był zgaszony, ale z włączonym zegarem always-on. Pauza trwała 14 min, a liczy się z niej ostatnie 7 min, bo wcześniej ekran się świecił. Potem nastąpiło 11 min odtwarzania 1×.
+
+| Pomiar | Pauza | Odtwarzanie |
+| --- | --- | --- |
+| Pobór prądu całego telefonu | 117–160 mA | 126–138 mA |
+| Procesor, sama aplikacja | 2–3 ms/s | 107–113 ms/s |
+| Procesor, systemowy dekoder i dźwięk | około 0 | około 75 ms/s |
+| Pamięć aplikacji (PSS), ekran zgaszony | 97 MB | 100 MB |
+
+- **Koszt odtwarzania jest mniejszy niż dokładność tej próby.** Ładunek odczytywano w krokach po 2,5 mAh, a zegar i system zużywały większość energii. Przy takim poborze bateria wystarczyłaby na ponad 30 h. Celu „do 10% więcej niż odtwarzacz referencyjny” nie sprawdzono.
+- **Pamięć przy widocznym oknie** wynosi 148–154 MB przy celu 150 MB, z tego 64 MB to grafika. Przy zgaszonym ekranie mieści się w celach 100 i 150 MB, w pauzie z zapasem tylko 3 MB.
+- **Procesor.** Przy zgaszonym ekranie większość czasu zajmują wątki odtwarzacza Media3 i kodeka, nie kod projektu. W MVP-08 warto zmierzyć wersję release oraz opcje Media3, które rzadziej budzą procesor.
+- Wcześniejsza próba tego dnia nie liczy się do tabeli, bo telefon był w tym czasie używany. Jej 9 minut ze zgaszonym ekranem dało podobny pobór, około 140 mA.
+- Po próbach przywrócono stan kopii testowej. Stan aplikacji użytkownika był identyczny z kopią.
+
+### Błędy znalezione i poprawione
+
+- Ukryte okno odświeżało się cztery razy na sekundę. Zamknięte okno kosztowało 75 ms/s zamiast 13. Pierwsza poprawka nie obejmowała okna, które otworzyło się pod innymi.
+- Systemowy pasek postępu w wariancie pływającym odrysowywał się w tempie ekranu i zużywał 230 ms/s. Teraz pasek odświeża się co 30 s.
+- Zamknięcie aplikacji wyłączało na stałe pływający miniodtwarzacz.
+- Zamkniętego okna głównego nie dało się otworzyć, gdy działał miniodtwarzacz.
+- Zapis miejsca przy zamykaniu aplikacji zależał od otwartego okna.
+
+**Testy.** W Swifcie przechodzą 63 testy z 65, w tym trzy nowe dla stanu przekazywanego widżetowi. Dwie pominięte próby formatów wymagają próbek. Błędy z listy powyżej sprawdzono tylko ręcznie. Kompilacja uniwersalna działa.
+
+**Ograniczenia.** Nie sprawdzono macOS 14, Maca z Intelem, pracy Maca na baterii, zamkniętej pokrywy, Bluetooth, aktywnej synchronizacji, godzinnych prób ani 8 h bezczynności. Nie ma też paska menu, klawiszy multimedialnych ani przycisków w widżecie. Należą do MVP-08 i MVP-09.
+
+**Przegląd.** Astra 6.3 i Gemini Neon oceniły zmianę niezależnie, w dwóch rundach. W pierwszej oba wymagały zmian i wskazały te same dwie główne usterki:
+
+- **Start aplikacji zależał od okna.** Według reviewerów okno otwarte ponownie podczas wczytywania książki mogło uruchomić synchronizację za wcześnie i cofnąć postęp. W aplikacji nie udało się tego odtworzyć, bo takiego okna w ogóle nie dało się otworzyć z Docka. Teraz okno wraca od razu, a synchronizacja czeka na wczytanie. Sprawdzono to ręcznie na 900 plikach.
+- **Skrypty przyjmowały dowolną nazwę wariantu**, więc `rm -rf` mógł trafić w inną aplikację. Teraz przyjmują tylko litery, cyfry i łącznik, a `install-app.sh` kończy swoją kopię po numerze procesu.
+
+Poprawiono też ponawianie zapisu dla widżetu po błędzie i kilka drobnych usterek miniodtwarzacza, nazwy widżetu i instalacji. W drugiej rundzie Gemini zatwierdziło zmianę. Astra znalazła błąd w samej poprawce: instalacja mogła zastąpić działającą aplikację niedokończoną paczką. Skrypt sprawdza teraz podpis paczki, ale tej ostatniej poprawki nikt już niezależnie nie oceniał, więc ostatnim werdyktem Astry pozostaje CHANGES.
+
+Tabela energii pochodzi sprzed poprawek z przeglądu. Po nich wykonano tylko próbę 20 s bez okna: 13,7 ms/s i 34 MB. Zmiany po odłączeniu ekranu oceniono tylko przez czytanie kodu.
+
+**Decyzja D-12.** Podpis Maca nie ogranicza widżetu, więc konto Apple nie jest potrzebne. Użytkownik zatwierdził 31 grudnia 2026:
+
+1. **PoC:** zostaje podpis ad hoc.
+2. **Wersja użytkowa na Maca:** jeden własny, stały certyfikat z kopią poza komputerem. Przy podpisie ad hoc każda wersja jest dla macOS inną aplikacją, a w kroku 1.3 filtr sieciowy pytał o zgodę po każdej przebudowie. Przed MVP-11 trzeba sprawdzić, czy własny certyfikat to rozwiązuje.
+3. **Android:** instalacja przez `adb`, jeden stały klucz z kopią poza komputerem. Utrata klucza wymusza odinstalowanie aplikacji razem z danymi.
+
+**Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
+
+**Następny krok.** Zaległe próby kroku 1.8 na Pixelu 9.
