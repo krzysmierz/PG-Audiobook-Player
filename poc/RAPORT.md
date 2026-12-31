@@ -648,7 +648,7 @@ Poprawiono też ponawianie zapisu dla widżetu po błędzie i kilka drobnych ust
 
 Tabela energii pochodzi sprzed poprawek z przeglądu. Po nich wykonano tylko próbę 20 s bez okna: 13,7 ms/s i 34 MB. Zmiany po odłączeniu ekranu oceniono tylko przez czytanie kodu.
 
-**Do decyzji (D-12).** Podpis Maca nie ogranicza widżetu, więc konto Apple nie jest potrzebne. Propozycja:
+**Decyzja D-12.** Podpis Maca nie ogranicza widżetu, więc konto Apple nie jest potrzebne. Użytkownik zatwierdził 31 grudnia 2026:
 
 1. **PoC:** zostaje podpis ad hoc.
 2. **Wersja użytkowa na Maca:** jeden własny, stały certyfikat z kopią poza komputerem. Przy podpisie ad hoc każda wersja jest dla macOS inną aplikacją, a w kroku 1.3 filtr sieciowy pytał o zgodę po każdej przebudowie. Przed MVP-11 trzeba sprawdzić, czy własny certyfikat to rozwiązuje.
@@ -656,4 +656,4 @@ Tabela energii pochodzi sprzed poprawek z przeglądu. Po nich wykonano tylko pr�
 
 **Odtworzenie.** Komendy zawiera [AGENTS.md](../AGENTS.md#verification).
 
-**Następny krok.** Decyzja D-12 i zaległe próby kroku 1.8 na Pixelu 9.
+**Następny krok.** Zaległe próby kroku 1.8 na Pixelu 9.
