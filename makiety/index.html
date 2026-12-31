@@ -1,0 +1,6106 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PG Audiobook Player · Makiety</title>
+<style>
+:root { color-scheme: light dark; }
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    15px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    Arial,
+    sans-serif;
+}
+#demo {
+  max-width: 1152px;
+  margin: 0 auto;
+  padding-block: 12px;
+  --ink: #17202e;
+  --sub: #5e6876;
+  --line: #dde1e6;
+  --bg: #fcfcfc;
+  --panel: #f3f4f6;
+  --hover: #e9ecf0;
+  --accent: #2456b8;
+  --tint: #e6eefe;
+  --onAccent: #fff;
+  --track: #d4d9e1;
+  --warn: #a34015;
+}
+.stage.dark {
+  color-scheme: dark;
+  --ink: #f2f3f5;
+  --sub: #b1bac8;
+  --line: #363b44;
+  --bg: #16191d;
+  --panel: #1f2329;
+  --hover: #292e35;
+  --accent: #a6c5ff;
+  --tint: #213659;
+  --onAccent: #102447;
+  --track: #454d58;
+  --warn: #ffba8d;
+}
+.stage,
+.tools {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  position: relative;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+}
+button,
+select {
+  cursor: pointer;
+  border: none;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  border-radius: 8px;
+}
+button:hover,
+select:hover {
+  background: var(--hover);
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+img {
+  display: block;
+  max-width: 100%;
+}
+input {
+  accent-color: var(--accent);
+}
+input[type='range'] {
+  cursor: pointer;
+  width: 100%;
+  margin: 0;
+}
+select {
+  max-width: 100%;
+  background: var(--panel);
+  padding: 8px 4px;
+  font-size: 14px;
+}
+h2,
+h3,
+p {
+  margin: 0;
+}
+strong,
+b,
+h2,
+h3 {
+  font-weight: 600;
+}
+small {
+  font-size: 13px;
+  color: var(--sub);
+}
+.between,
+.tools,
+.tools nav,
+.scenes,
+.status span,
+.appHead > div,
+.transport,
+.compact,
+.openMini,
+.bookRow,
+.rowTitle,
+.chapterRow,
+.chapterPick,
+.search,
+.detail,
+.setting span,
+.presets {
+  display: flex;
+  align-items: center;
+}
+.between,
+.tools {
+  justify-content: space-between;
+  gap: 8px;
+}
+.tools {
+  flex-wrap: wrap;
+  margin: 0 auto 20px;
+  max-width: 760px;
+  gap: 8px 12px;
+  font-size: 14px;
+}
+.tools nav,
+.scenes {
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 4px;
+  border: 1px solid var(--line);
+}
+.tools nav button,
+.scenes select {
+  padding: 0 12px;
+  height: 36px;
+  font-weight: 500;
+  gap: 6px;
+}
+.tools nav .selected {
+  background: #fff;
+  box-shadow: 0 1px 3px #16223725;
+}
+.tools .iconBtn {
+  height: 36px;
+  width: 36px;
+}
+.caption {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-foreground, #737982);
+}
+.stage {
+  color-scheme: light;
+  margin: auto;
+  container-type: inline-size;
+}
+.iconBtn {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.android {
+  max-width: 404px;
+}
+.pixel {
+  display: flex;
+  flex-direction: column;
+  height: 820px;
+  background: var(--bg);
+  border: 7px solid #141517;
+  border-radius: 44px;
+  box-shadow:
+    0 0 0 1px #76777b,
+    0 8px 20px #0001;
+  overflow: hidden;
+  font-family: Roboto, 'Segoe UI', Arial, sans-serif;
+}
+.status {
+  position: relative;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 0 24px;
+  height: 36px;
+  flex-shrink: 0;
+}
+.status i {
+  position: absolute;
+  background: #101114;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  left: calc(50% - 8px);
+}
+.status span {
+  gap: 4px;
+}
+.appHead {
+  height: 52px;
+  padding: 0 12px;
+  flex-shrink: 0;
+}
+.backLink {
+  height: 44px;
+  padding: 0 8px;
+  font-size: 16px;
+  gap: 12px;
+}
+.scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  flex: 1;
+  padding: 0 20px;
+}
+.gesture {
+  margin: 8px auto 10px;
+  width: 108px;
+  height: 4px;
+  background: var(--ink);
+  border-radius: 4px;
+}
+.reader {
+  max-width: 432px;
+  margin: auto;
+  padding-top: 12px;
+}
+.reader > .jacket {
+  width: min(72%, 244px);
+  aspect-ratio: 1;
+  margin: auto;
+  box-shadow:
+    0 6px 12px #14161719,
+    0 0 0 1px #12151b12;
+  border-radius: 8px;
+}
+.bookTitle {
+  flex-direction: column;
+  gap: 0;
+  margin: 16px auto 12px;
+  padding: 0 12px;
+  max-width: 100%;
+}
+.bookTitle strong {
+  font-size: 28px;
+  line-height: 36px;
+  letter-spacing: -0.7px;
+}
+.bookTitle span {
+  color: var(--sub);
+  font-size: 16px;
+}
+.chapLine {
+  font-size: 15px;
+  font-weight: 500;
+}
+.chapBtn {
+  height: 44px;
+  justify-content: flex-start;
+  overflow: hidden;
+  text-align: left;
+}
+.chapBtn span,
+.openMini span,
+.chapterPick b,
+.meta > span,
+.meta > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.speed {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  min-width: 64px;
+  height: 36px;
+}
+.rail {
+  height: 28px;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.railInk {
+  width: 100%;
+  position: relative;
+  height: 6px;
+  background: var(--track);
+  border-radius: 6px;
+}
+.railInk:before {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  height: 100%;
+  width: var(--pct);
+  border-radius: 6px;
+}
+.railInk i {
+  position: absolute;
+  width: 2px;
+  background: var(--bg);
+  height: 100%;
+}
+.rail input {
+  position: absolute;
+  height: 100%;
+  appearance: none;
+  background: transparent;
+}
+.rail input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.rail input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  border: 0;
+  border-radius: 50%;
+}
+.numbers {
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 16px;
+}
+.transport {
+  justify-content: space-between;
+  margin: 16px auto 24px;
+  max-width: 368px;
+}
+.transport .iconBtn svg {
+  width: 24px;
+  height: 24px;
+}
+.jump {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+.jump svg {
+  stroke-width: 1.55;
+}
+.jump b {
+  font-size: 11px;
+  position: absolute;
+  top: 17px;
+}
+.playBig,
+.primary {
+  background: var(--accent);
+  color: var(--onAccent);
+}
+.playBig {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+}
+.playBig:hover,
+.primary:hover {
+  background: var(--accent);
+  filter: brightness(0.93);
+}
+.whole {
+  font-size: 14px;
+  font-weight: 500;
+}
+.whole span + span {
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 400;
+}
+.handoff {
+  margin-top: 20px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.linkBtn,
+.deviceBtn,
+.lineAction {
+  min-height: 44px;
+  gap: 6px;
+}
+.linkBtn,
+.lineAction {
+  font-weight: 500;
+  color: var(--accent);
+}
+.issue .linkBtn,
+.warn,
+#pairError {
+  color: var(--warn);
+}
+.deviceBtn {
+  color: var(--sub);
+}
+.mac .reader {
+  padding-top: 0;
+}
+.mac .reader > .jacket {
+  width: min(68%, 232px);
+}
+.mac .bookTitle {
+  margin-block: 12px 8px;
+}
+.mac .transport {
+  margin-block: 12px 16px;
+}
+.mac .handoff {
+  margin-top: 12px;
+}
+.mac .chapLine,
+.mac .whole,
+.mac .handoff {
+  font-size: 14px;
+}
+.mac .playBig {
+  width: 64px;
+  height: 64px;
+}
+.mac .reader .playBig svg {
+  width: 28px;
+}
+.chapterRow {
+  border-bottom: 1px solid var(--line);
+  gap: 4px;
+}
+.chapterPick {
+  flex: 1;
+  min-width: 0;
+  padding: 16px 8px;
+  gap: 12px;
+  text-align: left;
+}
+.chapterPick > span,
+.chapterPick > svg {
+  width: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--sub);
+}
+.chapterPick b {
+  flex: 1;
+  font-weight: 500;
+}
+.chapterRow.selected,
+.presets .selected {
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 8px;
+  border-color: transparent;
+}
+.chapterRow.selected svg,
+.chapterRow.selected small {
+  color: var(--accent);
+}
+.macInspector .chapterPick {
+  padding: 10px 4px;
+  gap: 8px;
+  font-size: 13px;
+}
+.macInspector .chapterPick small {
+  font-size: 12px;
+}
+.chapterList .lineAction {
+  margin: 8px 0;
+}
+.compact {
+  gap: 8px;
+}
+.pixel > .compact {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.openMini {
+  text-align: left;
+  justify-content: flex-start;
+  flex: 1;
+  gap: 12px;
+}
+.openMini small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.openMini img {
+  width: 44px;
+  border-radius: 4px;
+}
+.round {
+  background: var(--tint);
+  color: var(--accent);
+}
+.library,
+.prefs {
+  max-width: 640px;
+  margin: auto;
+  padding-block: 8px;
+}
+.search {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0 12px;
+  gap: 8px;
+  background: var(--panel);
+  color: var(--sub);
+}
+.search input {
+  height: 44px;
+  background: transparent;
+  border: none;
+  flex: 1;
+  color: var(--ink);
+}
+.filters {
+  margin: 12px 0;
+}
+.filters select {
+  max-width: 50%;
+  padding: 8px 4px;
+  font-size: 13px;
+}
+.bookRow {
+  border-bottom: 1px solid var(--line);
+}
+.rowTitle {
+  text-align: left;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 16px 0;
+}
+.rowTitle img {
+  width: clamp(44px, 17cqw, 76px);
+  border-radius: 6px;
+}
+.meta {
+  min-width: 0;
+  display: grid;
+  flex: 1;
+  font-size: 14px;
+  color: var(--sub);
+}
+.meta strong {
+  font-size: 16px;
+  color: var(--ink);
+}
+.meta small {
+  font-size: 12px;
+}
+.progress {
+  background: var(--track);
+  height: 4px;
+  border-radius: 2px;
+  margin: 8px 0 4px;
+}
+.progress i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.bookRow .iconBtn {
+  width: 36px;
+}
+.bookRow .iconBtn:last-child {
+  color: var(--sub);
+}
+.empty {
+  padding: 32px 0;
+  color: var(--sub);
+}
+.prefs h3 {
+  margin: 16px 0 4px;
+  color: var(--sub);
+  font-size: 14px;
+}
+.setting,
+.fact {
+  height: 52px;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+}
+.setting span {
+  gap: 4px;
+}
+.setting span + span,
+.fact span {
+  color: var(--sub);
+}
+.setting input {
+  width: 20px;
+  height: 20px;
+}
+.fact {
+  height: 40px;
+  font-size: 14px;
+}
+.fact b {
+  font-weight: 500;
+}
+.veil {
+  position: absolute;
+  inset: 0;
+  background: #0d152947;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  z-index: 10;
+  padding: 12px;
+}
+.sheet {
+  width: min(100%, 384px);
+  max-height: 100%;
+  overflow: auto;
+  background: var(--bg);
+  border-radius: 20px;
+  padding: 20px;
+  box-shadow: 0 12px 40px #10182424;
+}
+.android .veil {
+  align-items: flex-end;
+  border-radius: 38px;
+  inset: 7px;
+  padding: 0;
+  overflow: hidden;
+}
+.android .sheet {
+  width: 100%;
+  padding: 20px 20px 36px;
+  border-radius: 24px 24px 0 0;
+}
+.sheet h2 {
+  font-size: 20px;
+  line-height: 1.25;
+}
+.sheet p {
+  margin: 12px 0 20px;
+  color: var(--sub);
+  line-height: 1.5;
+}
+.sheet small {
+  display: block;
+  margin-top: 12px;
+}
+.sheet input:not([type='range']) {
+  width: 100%;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 8px;
+}
+.primary,
+.secondary {
+  width: 100%;
+  margin-top: 12px;
+  font-weight: 500;
+  padding: 12px 8px;
+  min-height: 44px;
+  border-radius: 12px;
+}
+.secondary,
+.presets button:not(.selected) {
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.secondary:hover,
+.presets button:hover {
+  background: var(--hover);
+}
+.detail {
+  margin: 16px 0;
+  gap: 16px;
+  color: var(--sub);
+}
+.detail h3 {
+  color: var(--ink);
+}
+.detail img {
+  width: 84px;
+  border-radius: 8px;
+}
+.speedEdit {
+  margin: 12px 0;
+}
+.speedEdit strong {
+  font-size: 24px;
+}
+.presets {
+  gap: 8px;
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+.presets button {
+  height: 40px;
+  flex: 1 0 20%;
+  font-size: 14px;
+}
+.toast {
+  position: absolute;
+  bottom: 40px;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 12px 16px;
+  border-radius: 12px;
+  width: max-content;
+  max-width: 90%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  font-size: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+.qr svg {
+  width: 180px;
+  margin: auto;
+}
+.code,
+#expiry {
+  display: block;
+  margin: 8px auto;
+  text-align: center;
+}
+.code {
+  font:
+    600 22px ui-monospace,
+    monospace;
+}
+@media (max-width: 708px) {
+  .tools {
+    justify-content: center;
+    margin-bottom: 12px;
+  }
+  .tools nav button {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .tools nav,
+  .scenes {
+    gap: 0;
+  }
+  .tools .scenes select {
+    height: 32px;
+    font-size: 13px;
+  }
+  .tools .iconBtn {
+    height: 32px;
+  }
+}
+@media (max-width: 400px) {
+  .tools nav button svg {
+    display: none;
+  }
+  .tools nav button {
+    padding: 0 10px;
+  }
+  .tools nav button {
+    height: 32px;
+  }
+}
+@container (max-width:370px) {
+  .pixel {
+    border-width: 4px;
+    border-radius: 32px;
+    height: 800px;
+  }
+  .scroll {
+    padding: 0 14px;
+  }
+  .appHead {
+    padding: 0 8px;
+  }
+  .handoff,
+  .mac .handoff {
+    font-size: 13px;
+  }
+  .handoff button {
+    gap: 4px;
+  }
+  .handoff .linkBtn svg {
+    display: none;
+  }
+  .deviceBtn {
+    gap: 2px;
+  }
+  .android .veil {
+    inset: 4px;
+  }
+  .bookRow .iconBtn {
+    width: 32px;
+  }
+  .rowTitle {
+    gap: 8px;
+  }
+  .meta small {
+    font-size: 11px;
+  }
+  .rowTitle img {
+    width: 48px;
+  }
+  .chapterPick {
+    gap: 8px;
+  }
+  .whole span + span {
+    font-size: 12px;
+  }
+}
+
+.macWindow {
+  --mac-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --mac-t: 150ms;
+  width: 100%;
+  height: 736px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  container-type: inline-size;
+  container-name: mac;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.macWindow :where(button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.macIconBtn:active,
+.macToolBtn:active,
+.macSkipBtn:active,
+.macPlayBtn:active,
+.macNotchPlay:active {
+  transform: scale(0.97);
+}
+
+.macWindow svg {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.macTabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Full macOS Window (s.mode === 'mac')
+   ========================================================================== */
+
+.macTopbar {
+  flex: 0 0 auto;
+  height: 52px;
+  padding: 0 12px 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.macTopLeft,
+.macTopRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.macTopLeft {
+  flex: 1 1 auto;
+}
+
+.macTopRight {
+  flex: 0 0 auto;
+}
+
+.macTraffic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+  flex: 0 0 auto;
+}
+
+.macDot {
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+
+.macDot-close {
+  background: #ff5f57;
+}
+
+.macDot-min {
+  background: #febc2e;
+}
+
+.macDot-zoom {
+  background: #28c840;
+}
+
+.macDot-sm {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+
+.macTitleGroup {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.macTopTitle {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macTopMeta {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macTopSep {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  flex: 0 0 auto;
+}
+
+.macIconBtn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--sub);
+  transition:
+    background-color var(--mac-t) var(--mac-ease),
+    color var(--mac-t) var(--mac-ease),
+    border-color var(--mac-t) var(--mac-ease),
+    transform var(--mac-t) var(--mac-ease);
+}
+
+.macIconBtn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.macIconBtn-sm {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.macIconBtn-active {
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.macIconBtn-active:hover {
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.macBtnBadge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--warn);
+}
+
+.macToolBtn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+  white-space: nowrap;
+  transition:
+    background-color var(--mac-t) var(--mac-ease),
+    border-color var(--mac-t) var(--mac-ease),
+    color var(--mac-t) var(--mac-ease),
+    transform var(--mac-t) var(--mac-ease);
+}
+
+.macToolBtn:hover {
+  background: var(--hover);
+}
+
+.macToolBtn-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--sub);
+  font-weight: 400;
+  padding: 0 8px;
+}
+
+.macToolBtn-quiet:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.macToolBtn-accent {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--onAccent);
+}
+
+.macToolBtn-accent:hover {
+  opacity: 0.92;
+  background: var(--accent);
+}
+
+.macModeGroup {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.macModeGroup .macIconBtn {
+  width: 28px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.macBtnMenu,
+.macBtnChaptersNarrow {
+  display: none;
+}
+
+/* Main 3-column body */
+
+.macBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.macSidebar {
+  flex: 0 0 236px;
+  width: 236px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 16px 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.macNavGroup + .macNavGroup {
+  margin-top: 24px;
+}
+
+.macNavLabel {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--sub);
+  padding: 0 10px;
+  margin: 0 0 8px;
+}
+
+.macNavList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.macNavItem {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--ink);
+  text-align: left;
+  transition:
+    background-color var(--mac-t) var(--mac-ease),
+    color var(--mac-t) var(--mac-ease),
+    transform var(--mac-t) var(--mac-ease);
+}
+
+.macNavItem:hover {
+  background: var(--hover);
+}
+
+.macNavIcon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sub);
+  flex: 0 0 16px;
+}
+
+.macNavText {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macNavItem-active {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.macNavItem-active:hover {
+  background: var(--tint);
+}
+
+.macNavItem-active .macNavIcon {
+  color: var(--accent);
+}
+
+.macStatusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  flex: 0 0 6px;
+}
+
+.macStatusDot-live {
+  background: var(--accent);
+}
+
+.macStatusDot-warn {
+  background: var(--warn);
+}
+
+.macSidebarFoot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Center content & compact dock */
+
+.macCenter {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.macScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.macStage {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.macStage-library {
+  max-width: 840px;
+}
+
+.macPageBack {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.macPageBackMeta {
+  font-size: 12px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macDock {
+  flex: 0 0 auto;
+  padding: 12px 20px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+
+.macDockInner {
+  width: 100%;
+  max-width: 840px;
+  margin: 0 auto;
+}
+
+/* Right chapters inspector */
+
+.macInspector {
+  flex: 0 0 276px;
+  width: 276px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+.macInspHead {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 8px 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.macInspTitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macInspBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+/* ==========================================================================
+   Signature Detail: Chapter-Segmented Book Progress Bar
+   ========================================================================== */
+
+.macBookBar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: 4px;
+}
+
+.macBookSeg {
+  position: relative;
+  height: 4px;
+  min-width: 4px;
+  background: var(--track);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.macBookSeg:first-child {
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
+}
+
+.macBookSeg:last-child {
+  border-top-right-radius: 2px;
+  border-bottom-right-radius: 2px;
+}
+
+.macBookSegFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 180ms var(--mac-ease);
+}
+
+/* ==========================================================================
+   Desktop Stage (shared by Mini-Player & Notch modes)
+   ========================================================================== */
+
+.macDeskBar {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.macDeskBrand {
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.macDeskMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Classic Floating Mini-Player (s.mode === 'mini')
+   ========================================================================== */
+
+.macMiniStage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  gap: 16px;
+  background: var(--bg);
+}
+
+.macMiniCard {
+  width: min(352px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.macMiniBar {
+  height: 40px;
+  padding: 0 8px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.macMiniBarLeft,
+.macMiniBarRight {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.macMiniState {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: 4px;
+}
+
+.macMiniBook {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 12px 12px 16px;
+}
+
+.macCoverBox {
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.macCoverBox img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.macMiniCover {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+}
+
+.macMiniMeta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+
+.macMiniTitle {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macMiniAuthor {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macMiniChapter {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--sub);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macMiniProgress {
+  padding: 4px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.macMiniTimeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--sub);
+}
+
+.macMiniTimeNow {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.macMiniTimeMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.macMiniControls {
+  padding: 4px 16px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.macSkipBtn {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  gap: 4px;
+  transition:
+    background-color var(--mac-t) var(--mac-ease),
+    transform var(--mac-t) var(--mac-ease);
+}
+
+.macSkipBtn:hover {
+  background: var(--hover);
+}
+
+.macPlayBtn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--onAccent);
+  transition:
+    opacity var(--mac-t) var(--mac-ease),
+    transform var(--mac-t) var(--mac-ease);
+}
+
+.macPlayBtn:hover {
+  opacity: 0.92;
+}
+
+.macMiniFoot {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.macMiniFootRight {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.macStageReturn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   Notch Companion (s.mode === 'notch') — Physical Cutout Strictly Unobstructed
+   ========================================================================== */
+
+.macNotchStage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--bg);
+}
+
+.macNotchTopWrap {
+  width: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.macNotchMenuBar {
+  width: 100%;
+  height: 32px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.macNotchShell {
+  width: min(608px, calc(100% - 24px));
+  margin-top: -32px;
+  position: relative;
+  z-index: 2;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: none;
+  border-radius: 0 0 16px 16px;
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+
+.macNotchWings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px minmax(0, 1fr);
+  align-items: stretch;
+  min-height: 44px;
+}
+
+.macNotchLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  min-width: 0;
+}
+
+.macNotchCover {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+
+.macNotchBookInfo {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.macNotchTitle {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macNotchAuthor {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Hardware camera housing: always matte black, zero interactive UI inside */
+.macNotchCutout {
+  height: 34px;
+  align-self: start;
+  background: #0a0a0c;
+  border-radius: 0 0 12px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.macNotchCamera {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: #17191f;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.macNotchRight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 14px 8px 10px;
+  min-width: 0;
+}
+
+.macNotchTime {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+.macNotchPlay {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--onAccent);
+  transition:
+    opacity var(--mac-t) var(--mac-ease),
+    transform var(--mac-t) var(--mac-ease);
+}
+
+.macNotchPlay:hover {
+  opacity: 0.92;
+}
+
+.macNotchTray {
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.macNotchChapterRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--sub);
+}
+
+.macNotchChapterName {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macNotchChapterMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.macNotchTimeNarrow {
+  display: none;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.macNotchActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.macNotchActLeft,
+.macNotchActRight {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.macNotchNote {
+  margin-top: auto;
+  padding: 20px 16px;
+  font-size: 12px;
+  color: var(--sub);
+  text-align: center;
+}
+
+/* ==========================================================================
+   Responsive Container Breakpoints (320px to 1152px)
+   ========================================================================== */
+
+@container mac (max-width: 940px) {
+  .macInspector,
+  .macBtnRightDesktop {
+    display: none;
+  }
+
+  .macBtnChaptersNarrow {
+    display: flex;
+  }
+
+  .macSidebar {
+    flex: 0 0 216px;
+    width: 216px;
+  }
+
+  .macTopMeta {
+    display: none;
+  }
+}
+
+@container mac (max-width: 638px) {
+  .macSidebar,
+  .macBtnLeftDesktop {
+    display: none;
+  }
+
+  .macBtnMenu {
+    display: flex;
+  }
+
+  .macSyncLabel {
+    display: none;
+  }
+
+  .macToolBtn-sync {
+    width: 32px;
+    padding: 0;
+  }
+
+  .macScroll {
+    padding: 16px;
+  }
+
+  .macDock {
+    padding: 10px 14px;
+  }
+}
+
+@container mac (max-width: 580px) {
+  .macNotchMenuBar {
+    display: none;
+  }
+
+  .macNotchShell {
+    width: calc(100% - 16px);
+    margin-top: 0;
+  }
+
+  .macNotchWings {
+    grid-template-columns: minmax(0, 1fr) 108px minmax(0, 1fr);
+  }
+
+  .macNotchCutout {
+    height: 30px;
+    border-radius: 0 0 10px 10px;
+  }
+
+  .macNotchTime {
+    display: none;
+  }
+
+  .macNotchTimeNarrow {
+    display: inline;
+  }
+
+  .macNotchLabelHide {
+    display: none;
+  }
+
+  .macNotchToolCompact {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+  }
+}
+
+@container mac (max-width: 480px) {
+  .macTopbar {
+    height: 48px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .macTraffic,
+  .macTopSep {
+    display: none;
+  }
+
+  .macTopLeft {
+    gap: 6px;
+  }
+
+  .macTopRight {
+    gap: 4px;
+  }
+
+  .macTopTitle {
+    font-size: 13px;
+  }
+
+  .macScroll {
+    padding: 12px;
+  }
+
+  .macDock {
+    padding: 8px 10px;
+  }
+}
+
+@container mac (max-width: 410px) {
+  .macMiniStage {
+    padding: 16px 8px;
+  }
+
+  .macMiniBook {
+    padding: 12px 10px 10px 12px;
+    gap: 10px;
+  }
+
+  .macMiniCover {
+    width: 52px;
+    height: 52px;
+  }
+
+  .macMiniProgress {
+    padding: 4px 12px 10px;
+  }
+
+  .macMiniControls {
+    padding: 4px 12px 12px;
+    gap: 12px;
+  }
+
+  .macMiniFoot {
+    padding: 8px 10px;
+  }
+
+  .macNotchShell {
+    width: calc(100% - 12px);
+  }
+
+  .macNotchWings {
+    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr);
+    min-height: 40px;
+  }
+
+  .macNotchLeft {
+    padding: 6px 6px 6px 8px;
+    gap: 6px;
+  }
+
+  .macNotchRight {
+    padding: 6px 8px 6px 6px;
+    gap: 4px;
+  }
+
+  .macNotchCover {
+    width: 28px;
+    height: 28px;
+  }
+
+  .macNotchAuthor {
+    display: none;
+  }
+
+  .macNotchCutout {
+    height: 26px;
+    border-radius: 0 0 8px 8px;
+  }
+
+  .macNotchPlay {
+    width: 28px;
+    height: 28px;
+  }
+
+  .macNotchTray {
+    padding: 8px 10px 10px;
+  }
+}
+
+.scenes label {
+  color: var(--sub);
+  padding-left: 12px;
+  font-size: 13px;
+}
+.macMode-mini {
+  height: 488px;
+}
+.macMode-notch {
+  height: 264px;
+}
+.stage:is(.mini, .notch):has(.veil) .macWindow {
+  height: 660px;
+}
+.macNotchMenuBar .macDeskBrand,
+.macNotchMenuBar .macDeskMeta {
+  display: none;
+}
+@container mac (min-width:920px) {
+  .macNotchMenuBar .macDeskBrand,
+  .macNotchMenuBar .macDeskMeta {
+    display: block;
+  }
+}
+@container mac (max-width:680px) {
+  .macMiniFoot .macToolBtn {
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .macMiniFoot {
+    gap: 4px;
+  }
+  .macNotchActions {
+    gap: 0;
+  }
+  .macNotchLabelHide {
+    display: none;
+  }
+  .macNotchToolCompact {
+    width: 28px;
+    padding: 0;
+  }
+}
+@container mac (max-width:370px) {
+  .macMiniFootRight span:not(.macStatusDot) {
+    display: none;
+  }
+  .macMiniFootRight .macToolBtn {
+    width: 32px;
+  }
+  .macNotchActRight .macToolBtn span {
+    display: none;
+  }
+  .macNotchActRight .macToolBtn {
+    width: 28px;
+    padding: 0;
+  }
+}
+@media (max-width: 780px) {
+  .tools {
+    justify-content: center;
+  }
+  .tools nav button {
+    padding-inline: 8px;
+  }
+  .scenes label {
+    padding-left: 8px;
+  }
+}
+@media (max-width: 340px) {
+  .tools nav button {
+    padding-inline: 8px;
+  }
+  .scenes label {
+    font-size: 12px;
+  }
+  .scenes select {
+    padding-inline: 4px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .tools {
+    --panel: #23262c;
+    --line: #393f47;
+    --ink: #f2f3f5;
+    --sub: #b1bac8;
+    --hover: #343a41;
+    color-scheme: dark;
+  }
+  .tools nav .selected {
+    background: #444b55;
+  }
+  .caption {
+    color: #acb2ba;
+  }
+}
+.scenes select {
+  max-width: 184px;
+  padding-inline: 8px;
+}
+@media (max-width: 360px) {
+  .scenes select {
+    max-width: 158px;
+  }
+}
+
+/* ==========================================================================
+   Additional Views & States (Import, Library, Details, Player, Devices, Data)
+   ========================================================================== */
+
+.noCover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  color: var(--sub);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.reader > .noCover {
+  display: flex;
+  box-shadow: none;
+}
+.reader > .noCover svg {
+  width: 56px;
+  height: 56px;
+  stroke-width: 1.4;
+}
+.rowTitle .noCover {
+  width: clamp(44px, 17cqw, 76px);
+  aspect-ratio: 1;
+  border-radius: 6px;
+}
+.openMini .noCover {
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+}
+.detail .noCover {
+  width: 84px;
+  height: 84px;
+  border-radius: 8px;
+}
+.detail .noCover svg {
+  width: 28px;
+  height: 28px;
+}
+.macCoverBox .noCover {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+.macNotchCover .noCover svg {
+  width: 16px;
+  height: 16px;
+}
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 16px;
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--warn);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.banner span {
+  flex: 1;
+  min-width: 0;
+}
+.banner .linkBtn {
+  color: var(--warn);
+  min-height: 36px;
+  padding-inline: 8px;
+  flex-shrink: 0;
+}
+.railInk .farMark {
+  width: 3px;
+  height: 12px;
+  top: -3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.numbers > .far {
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+}
+.numbers .linkBtn {
+  min-height: 32px;
+  margin-block: -8px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.unknownLen {
+  font-size: 14px;
+  color: var(--sub);
+}
+.reader.underBanner > .jacket {
+  width: 199px;
+}
+.mac .reader.underBanner > .jacket {
+  width: 187px;
+}
+.searchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.searchRow .search {
+  flex: 1;
+  min-width: 0;
+}
+.addBtn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.addBtn:hover {
+  background: var(--hover);
+}
+.filters {
+  gap: 8px;
+}
+.filters .iconBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+.filters select {
+  flex: 0 1 auto;
+}
+.filters .spacer {
+  flex: 1;
+}
+.filters .on,
+.marked {
+  color: var(--accent);
+}
+.filters .on {
+  background: var(--tint);
+}
+.activeFilters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 13px;
+}
+.activeFilters .linkBtn {
+  min-height: 32px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.seriesBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.seriesBar .linkBtn {
+  min-height: 32px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.selbar {
+  min-height: 36px;
+  font-size: 14px;
+}
+.selbar b {
+  flex: 1;
+}
+.groupHead {
+  width: 100%;
+  padding: 12px 0 8px;
+  text-align: left;
+  justify-content: flex-start;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.groupHead > span {
+  flex: 1;
+  min-width: 0;
+}
+.groupHead b,
+.groupHead small {
+  display: block;
+}
+.groupHead svg {
+  margin-top: 2px;
+  color: var(--sub);
+}
+h3.groupHead {
+  font-size: 14px;
+  color: var(--sub);
+  margin: 8px 0 0;
+}
+.fixRow {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.fixRow p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--sub);
+}
+.fixRow .linkBtn {
+  margin-left: -8px;
+  padding: 0 8px;
+}
+.importBar {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  font-size: 14px;
+}
+.importBar .linkBtn {
+  min-height: 32px;
+  padding-inline: 8px;
+}
+.importBar .importActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.blockPage {
+  max-width: 440px;
+  margin: auto;
+  padding: 48px 0 32px;
+}
+.blockPage > svg {
+  color: var(--accent);
+}
+.blockPage.isWarn > svg {
+  color: var(--warn);
+}
+.blockPage h2 {
+  margin-top: 20px;
+  font-size: 24px;
+  line-height: 1.25;
+}
+.blockPage p {
+  margin: 12px 0 20px;
+  color: var(--sub);
+  line-height: 1.5;
+}
+.blockPage .lineAction {
+  margin-top: 12px;
+}
+.choice {
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 16px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  justify-content: flex-start;
+  text-align: left;
+}
+.choice:hover {
+  background: var(--hover);
+}
+.choice b,
+.sheet .choice small,
+.blockPage .choice small {
+  display: block;
+  margin: 0;
+}
+.choice b {
+  font-weight: 500;
+}
+.sheetHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sheetHead h2 {
+  flex: 1;
+  min-width: 0;
+}
+.sheet .setting small {
+  display: inline;
+  margin: 0;
+}
+.sheet input[type='checkbox'],
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+}
+.sheet .field {
+  display: block;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.sheet .field input {
+  margin-top: 4px;
+  font-size: 15px;
+  color: var(--ink);
+}
+.sheet > h3 {
+  margin: 20px 0 4px;
+  font-size: 14px;
+  color: var(--sub);
+}
+.sheet .lineAction {
+  margin-top: 4px;
+}
+.sheet .setting {
+  height: auto;
+  min-height: 48px;
+  padding-block: 8px;
+}
+.sheet .setting > span:first-child {
+  text-align: left;
+}
+.sheet .setting select {
+  width: 172px;
+  max-width: 56%;
+  padding-inline: 8px;
+}
+.sheet .detailRows {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.fileRow {
+  min-height: 52px;
+  border-bottom: 1px solid var(--line);
+  gap: 4px;
+  padding-block: 4px;
+}
+.fileRow > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.sheet .fileRow small {
+  display: block;
+  margin: 0;
+}
+.fileRow button:disabled {
+  opacity: 0.3;
+  pointer-events: none;
+}
+.danger {
+  color: var(--warn);
+}
+.sheet .primary.danger {
+  background: var(--warn);
+  color: var(--bg);
+}
+.lock {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 40px 0 8px;
+}
+.lockTime {
+  text-align: center;
+  font-size: 72px;
+  line-height: 1;
+  font-weight: 300;
+}
+.lockDate {
+  margin: 8px 0 40px;
+  text-align: center;
+  color: var(--sub);
+}
+.lockCard {
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.lockCard .between:first-child {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.lockCard img,
+.lockCard .noCover {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.lockCard .lockMeta {
+  min-width: 0;
+  flex: 1;
+}
+.lockCard .lockMeta b,
+.lockCard .lockMeta small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lockCard .transport {
+  margin: 12px auto 0;
+}
+.lockCard .playBig {
+  width: 56px;
+  height: 56px;
+}
+.lockCard .primary {
+  margin-top: 16px;
+}
+.lock > .lineAction {
+  margin: auto auto 0;
+}
+@container (max-width:370px) {
+  .rowTitle .noCover {
+    width: 48px;
+  }
+  .filters {
+    gap: 4px;
+  }
+  .filters select {
+    padding: 8px 2px;
+    font-size: 12px;
+  }
+  .filters .iconBtn {
+    width: 32px;
+    height: 32px;
+  }
+  .lockTime {
+    font-size: 64px;
+  }
+}
+
+</style>
+</head>
+<body>
+<div id="demo"></div>
+<!--
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
+<script>
+'use strict'
+const icons={"skip-back":"<path d=\"M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z\" />\n  <path d=\"M3 20V4\" />","skip-forward":"<path d=\"M21 4v16\" />\n  <path d=\"M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z\" />","play":"<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" />","pause":"<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />\n  <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />","rotate-cw":"<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\" />\n  <path d=\"M21 3v5h-5\" />","rotate-ccw":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" />\n  <path d=\"M3 3v5h5\" />","book":"<path d=\"M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20\" />","list-music":"<path d=\"M16 5H3\" />\n  <path d=\"M11 12H3\" />\n  <path d=\"M11 19H3\" />\n  <path d=\"M21 16V5\" />\n  <circle cx=\"18\" cy=\"16\" r=\"3\" />","smartphone":"<rect x=\"6\" y=\"2\" width=\"12\" height=\"20\" rx=\"2\" ry=\"2\" />\n  <path d=\"M12 18h.01\" />","laptop":"<path d=\"M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z\" />\n  <path d=\"M20.054 15.987H3.946\" />","chevron-down":"<path d=\"m6 9 6 6 6-6\" />","circle-alert":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\" />\n  <line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\" />","arrow-right-left":"<path d=\"m16 3 4 4-4 4\" />\n  <path d=\"M20 7H4\" />\n  <path d=\"m8 21-4-4 4-4\" />\n  <path d=\"M4 17h16\" />","monitor-smartphone":"<path d=\"M10 14v4\" />\n  <path d=\"M18 5a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h7\" />\n  <path d=\"M7 18h4\" />\n  <rect x=\"15\" y=\"9\" width=\"7\" height=\"12\" rx=\"2\" />","audio-lines":"<path d=\"M2 10v3\" />\n  <path d=\"M6 6v11\" />\n  <path d=\"M10 3v18\" />\n  <path d=\"M14 8v7\" />\n  <path d=\"M18 5v13\" />\n  <path d=\"M22 10v3\" />","pencil":"<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" />\n  <path d=\"m15 5 4 4\" />","plus":"<path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />","info":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 16v-4\" />\n  <path d=\"M12 8h.01\" />","search":"<path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />","filter":"<path d=\"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z\" />","chevron-right":"<path d=\"m9 18 6-6-6-6\" />","signal":"<path d=\"M2 20h.01\" />\n  <path d=\"M7 20v-4\" />\n  <path d=\"M12 20v-8\" />\n  <path d=\"M17 20V8\" />\n  <path d=\"M22 4v16\" />","wifi":"<path d=\"M12 20h.01\" />\n  <path d=\"M2 8.82a15 15 0 0 1 20 0\" />\n  <path d=\"M5 12.859a10 10 0 0 1 14 0\" />\n  <path d=\"M8.5 16.429a5 5 0 0 1 7 0\" />","battery-full":"<path d=\"M10 10v4\" />\n  <path d=\"M14 10v4\" />\n  <path d=\"M22 14v-4\" />\n  <path d=\"M6 10v4\" />\n  <rect x=\"2\" y=\"6\" width=\"16\" height=\"12\" rx=\"2\" />","library":"<path d=\"m16 6 4 14\" />\n  <path d=\"M12 6v14\" />\n  <path d=\"M8 8v12\" />\n  <path d=\"M4 4v16\" />","arrow-left":"<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />","settings-2":"<path d=\"M14 17H5\" />\n  <path d=\"M19 7h-9\" />\n  <circle cx=\"17\" cy=\"17\" r=\"3\" />\n  <circle cx=\"7\" cy=\"7\" r=\"3\" />","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" />\n  <path d=\"M3 3v5h5\" />\n  <path d=\"M12 7v5l4 2\" />","minus":"<path d=\"M5 12h14\" />","edit":"<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\" />\n  <path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\" />","scan":"<path d=\"M3 7V5a2 2 0 0 1 2-2h2\" />\n  <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" />\n  <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" />\n  <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" />","x":"<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />","book-open":"<path d=\"M12 5v16\" />\n  <path d=\"M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z\" />","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 6v6l4 2\" />","users":"<path d=\"M14 22v-1a3 3 0 0 0-3-3H5a3 3 0 0 0-3 3v1\" />\n  <path d=\"M22 16v-1a3 3 0 0 0-3-3h-4\" />\n  <circle cx=\"16\" cy=\"5\" r=\"3\" />\n  <circle cx=\"8\" cy=\"11\" r=\"3\" />","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" />\n  <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" />\n  <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" />","check":"<path d=\"M20 6 9 17l-5-5\" />","panel-left":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />","menu":"<path d=\"M4 5h16\" />\n  <path d=\"M4 12h16\" />\n  <path d=\"M4 19h16\" />","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" />\n  <path d=\"M21 3v5h-5\" />\n  <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" />\n  <path d=\"M8 16H3v5\" />","picture-in-picture-2":"<path d=\"M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4\" />\n  <rect width=\"10\" height=\"7\" x=\"12\" y=\"13\" rx=\"2\" />","panel-top":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M3 9h18\" />","panel-right":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M15 3v18\" />","headphones":"<path d=\"M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3\" />","pin":"<path d=\"M12 17v5\" />\n  <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" />","maximize-2":"<path d=\"M15 3h6v6\" />\n  <path d=\"m21 3-7 7\" />\n  <path d=\"m3 21 7-7\" />\n  <path d=\"M9 21H3v-6\" />","undo":"<path d=\"M3 7v6h6\" />\n  <path d=\"M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13\" />","save":"<path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\" />\n  <path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\" />\n  <path d=\"M7 3v4a1 1 0 0 0 1 1h7\" />","code":"<path d=\"m16 18 6-6-6-6\" />\n  <path d=\"m8 6-6 6 6 6\" />","list-filter":"<path d=\"M3 6h18\" />\n  <path d=\"M7 12h10\" />\n  <path d=\"M10 18h4\" />","list-checks":"<path d=\"m3 17 2 2 4-4\" />\n  <path d=\"m3 7 2 2 4-4\" />\n  <path d=\"M13 6h8\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 18h8\" />","square":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />","square-check":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"m9 12 2 2 4-4\" />","arrow-up":"<path d=\"m5 12 7-7 7 7\" />\n  <path d=\"M12 19V5\" />","arrow-down":"<path d=\"M12 5v14\" />\n  <path d=\"m19 12-7 7-7-7\" />"},codes=[{"key":"U7FN HT2C P4KR","qr":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 25 25\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h25v25H0z\"/><path stroke=\"#000000\" d=\"M2 2.5h7m2 0h2m1 0h1m1 0h7M2 3.5h1m5 0h1m5 0h1m1 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h3m3 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h2m2 0h1m1 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h2m2 0h1m1 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m1 0h1m1 0h1M2 10.5h1m1 0h5m2 0h2m1 0h1m1 0h5M2 11.5h2m1 0h2m4 0h1m2 0h1m2 0h6M3 12.5h2m2 0h3m1 0h1m1 0h1m1 0h2m2 0h1m1 0h1M2 13.5h5m3 0h3m2 0h1m2 0h2m1 0h1M3 14.5h2m3 0h1m2 0h1m1 0h2m3 0h1m2 0h1M10 15.5h2m2 0h1m2 0h3m2 0h1M2 16.5h7m2 0h2m2 0h1m1 0h1m1 0h2m1 0h1M2 17.5h1m5 0h1m1 0h3m1 0h1m1 0h2m3 0h1M2 18.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m3 0h2m1 0h1M2 19.5h1m1 0h3m1 0h1m1 0h1m3 0h1m1 0h1m2 0h1M2 20.5h1m1 0h3m1 0h1m1 0h1m1 0h1m2 0h2m3 0h1M2 21.5h1m5 0h1m2 0h1m5 0h2m3 0h1M2 22.5h7m1 0h9m1 0h1\"/></svg>\n"},{"key":"DN4T 3G7X 6KPZ","qr":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 25 25\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h25v25H0z\"/><path stroke=\"#000000\" d=\"M2 2.5h7m2 0h1m1 0h1m2 0h7M2 3.5h1m5 0h1m2 0h1m1 0h2m1 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h1m3 0h1m1 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h1m2 0h1m2 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h1m3 0h1m1 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h3m1 0h1m1 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m3 0h1M2 10.5h1m1 0h5m3 0h1m1 0h1m1 0h5M2 11.5h1m1 0h3m4 0h2m1 0h1m4 0h4M2 12.5h1m1 0h2m1 0h7m2 0h2m1 0h1m1 0h1M2 13.5h2m3 0h1m2 0h1m1 0h1m1 0h3m2 0h1m1 0h1M3 14.5h1m2 0h1m1 0h1m1 0h2m4 0h1m1 0h1m2 0h1M10 15.5h1m1 0h4m2 0h2m2 0h1M2 16.5h7m4 0h1m1 0h1m1 0h1m1 0h2m1 0h1M2 17.5h1m5 0h1m1 0h1m1 0h4m5 0h1M2 18.5h1m1 0h3m1 0h1m1 0h1m1 0h1m2 0h2m1 0h3m1 0h1M2 19.5h1m1 0h3m1 0h1m1 0h1m1 0h2m4 0h1M2 20.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h3m3 0h1M2 21.5h1m5 0h1m3 0h3m2 0h1m1 0h2m1 0h1M2 22.5h7m1 0h1m2 0h1m2 0h2\"/></svg>\n"},{"key":"AV7H JS42 QW9E","qr":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 25 25\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h25v25H0z\"/><path stroke=\"#000000\" d=\"M2 2.5h7m2 0h1m1 0h1m2 0h7M2 3.5h1m5 0h1m2 0h1m1 0h2m1 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h2m1 0h1m2 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h2m4 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h1m1 0h1m1 0h1m1 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m1 0h1m1 0h1M2 10.5h1m1 0h5m5 0h1m1 0h5M2 11.5h1m3 0h1m3 0h2m2 0h9M3 12.5h2m3 0h1m2 0h2m3 0h1m2 0h1m1 0h1M2 13.5h1m6 0h5m1 0h1m3 0h1m1 0h1M2 14.5h5m1 0h1m5 0h1m1 0h2m3 0h1M10 15.5h1m2 0h2m2 0h3m2 0h1M2 16.5h7m7 0h2m1 0h2m1 0h1M2 17.5h1m5 0h1m1 0h1m4 0h2m1 0h1m2 0h1M2 18.5h1m1 0h3m1 0h1m1 0h2m3 0h1m1 0h1m1 0h2m1 0h1M2 19.5h1m1 0h3m1 0h1m1 0h2m1 0h2m1 0h1m2 0h2M2 20.5h1m1 0h3m1 0h1m1 0h7m1 0h2M2 21.5h1m5 0h1m3 0h2m4 0h1m3 0h1M2 22.5h7m1 0h1m2 0h6\"/></svg>\n"}]
+const $ = (q) => document.querySelector(q)
+const esc = (x) =>
+  String(x).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+const icon = (name, size = 20) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${['skip-back', 'skip-forward', 'play', 'pause'].includes(name) ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || ''}</svg>`
+const action = (a, html, cls = '', label = '') =>
+  `<button data-a="${esc(a)}" class="${cls}" ${label ? 'aria-label="' + esc(label) + '" title="' + esc(label) + '"' : ''}>${html}</button>`
+const btn = (a, label, name) => action(a, icon(name), 'iconBtn', label)
+const pad = (n) => String(n).padStart(2, '0')
+function time(n) {
+  n = Math.floor(n)
+  return (n >= 3600 ? Math.floor(n / 3600) + ':' : '') + pad(Math.floor(n / 60) % 60) + ':' + pad(n % 60)
+}
+function duration(n) {
+  let m = Math.ceil(n / 60)
+  return (m >= 60 ? Math.floor(m / 60) + ' godz. ' : '') + (m % 60) + ' min'
+}
+const rate = (n) =>
+  Number(n).toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + '×'
+const books = [
+  [
+    'Solaris',
+    'Stanisław Lem',
+    'Michał Żebrowski',
+    29340,
+    11743,
+    1.25,
+    '',
+    'Przybysz|Solaryści|Goście|Sartorius|Harey|Mały apokryf|Narada|Potwory|Ciekły tlen|Rozmowa|Myśliciele|Sny|Zwycięstwo|Stary mimoid',
+    'both',
+    3,
+    'solaris',
+    'MP3',
+    6,
+    false,
+    false,
+    false,
+  ],
+  [
+    'Diuna',
+    'Frank Herbert',
+    'Miłogost Reczek',
+    80280,
+    51240,
+    1.1,
+    'Kroniki Diuny · tom 1',
+    'Diuna|Muad’Dib|Prorok',
+    'both',
+    4,
+    'diuna',
+    'MP3',
+    5,
+    false,
+    false,
+    false,
+  ],
+  [
+    'Bieguni',
+    'Olga Tokarczuk',
+    'Danuta Stenka',
+    41940,
+    6382,
+    1,
+    '',
+    'Tu jestem|Świat w głowie|Cudowna podróż|Północ|Powrót',
+    'both',
+    1,
+    'bieguni',
+    'M4B',
+    4,
+    false,
+    false,
+    false,
+  ],
+  [
+    'Niezwyciężony',
+    'Stanisław Lem',
+    'Krystyna Czubówna',
+    21120,
+    0,
+    1,
+    '',
+    'Czarny deszcz|Wśród ruin|Chmura|Wyprawa|Niezwyciężony',
+    'both',
+    3,
+    'niezwyciezony',
+    'MP3',
+    1,
+    false,
+    false,
+    false,
+  ],
+  [
+    'Mesjasz Diuny',
+    'Frank Herbert',
+    'Miłogost Reczek',
+    34680,
+    0,
+    1,
+    'Kroniki Diuny · tom 2',
+    'Prolog|Spisek|Pustynia',
+    'mac',
+    1,
+    'mesjasz-diuny',
+    'M4B',
+    2,
+    false,
+    false,
+    false,
+  ],
+  [
+    'Lalka',
+    'Bolesław Prus',
+    'Krzysztof Gosztyła',
+    115800,
+    115800,
+    1,
+    '',
+    'Jak wygląda firma|Rządy starego subiekta|Pamiętnik starego subiekta',
+    'both',
+    6,
+    'lalka',
+    'MP3',
+    3,
+    true,
+    false,
+    false,
+  ],
+  [
+    'Faraon',
+    'Bolesław Prus',
+    'Adam Ferency',
+    102420,
+    0,
+    1,
+    '',
+    'Wstęp|Ramzes|Świątynia',
+    'none',
+    5,
+    'faraon',
+    'WAV',
+    0,
+    false,
+    false,
+    false,
+  ],
+  [
+    'Bóg Imperator Diuny',
+    'Frank Herbert',
+    'Miłogost Reczek',
+    54720,
+    0,
+    1,
+    'Kroniki Diuny · tom 4',
+    'Kroniki|Cytadela|Siona|Złoty Szlak',
+    'both',
+    1,
+    'bog-imperator-diuny',
+    'M4B',
+    0,
+    false,
+    false,
+    false,
+  ],
+  [
+    'Cyberiada',
+    'Stanisław Lem',
+    'Jerzy Stuhr',
+    26400,
+    0,
+    1,
+    '',
+    'Jak ocalał świat|Maszyna Trurla|Wyprawa pierwsza|Wyprawa druga',
+    'both',
+    4,
+    'cyberiada',
+    'MP3',
+    0,
+    false,
+    false,
+    true,
+  ],
+  [
+    'Opowieści o pilocie Pirxie',
+    'Stanisław Lem',
+    'Zbigniew Zapasiewicz',
+    31200,
+    0,
+    1,
+    '',
+    'Test|Patrol|Albatros',
+    'both',
+    3,
+    'pirx',
+    'MP3',
+    0,
+    false,
+    true,
+    false,
+  ],
+  [
+    'Nagrania z wakacji',
+    'Nieznany autor',
+    'Brak danych',
+    18600,
+    0,
+    1,
+    '',
+    'Część 1|Część 2|Część 3',
+    'both',
+    24,
+    'wakacje',
+    'MP3',
+    0,
+    false,
+    true,
+    true,
+  ],
+]
+function collection() {
+  return books.map(
+    ([title, author, reader, len, pos, speed, series, names, on, parts, file, format, last, isDone, hidden, noCover], id) => {
+      let list = names.split('|'),
+        starts = id
+          ? list.map((_, i) => Math.floor((len * i) / list.length))
+          : [0, 1780, 4155, 6168, 8600, 10989, 12870, 14945, 17432, 19785, 21511, 23455, 25215, 27040]
+      return {
+        title,
+        author,
+        reader,
+        len,
+        pos,
+        far: pos,
+        speed,
+        series,
+        id,
+        on,
+        parts,
+        file,
+        format,
+        last,
+        done: isDone,
+        hidden,
+        noCover,
+        chapters: list.map((name, i) => ({ name, start: starts[i] })),
+        history: id === 0 ? [9840] : [],
+        aside: false,
+      }
+    },
+  )
+}
+function artwork(id, customTitle, customAuthor) {
+  if (!customTitle && books[id]?.[15]) return ''
+  const title = customTitle || books[id][0],
+    author = customAuthor || books[id][1],
+    palettes = [
+      ['#efe8d6', '#102033', '#ec4021'],
+      ['#ebb068', '#341d23', '#b74419'],
+      ['#16604e', '#fff3d4', '#9dceae'],
+      ['#172933', '#f3d9aa', '#ee5a35'],
+      ['#d5e0dc', '#172330', '#347c87'],
+      ['#7c2931', '#fff1d2', '#d89279'],
+      ['#ffe69f', '#1a313a', '#ac5424'],
+      ['#e5d5b7', '#261d17', '#a65324'],
+      ['#d8e2ec', '#162436', '#2c688a'],
+      ['#d8e2ec', '#162436', '#c8553d'],
+      ['#e8e4dc', '#1e242b', '#4d6a87'],
+    ],
+    [paper, ink, spot] = palettes[id] || palettes[0]
+  const circle = (x, y, r, c) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`
+  let art = '',
+    seed = 431
+  function rand() {
+    seed = (seed * 16807) % 2147483647
+    return seed / 2147483647
+  }
+  if (id === 0) {
+    art += circle(300, 365, 136, spot) + circle(477, 244, 24, ink)
+    for (let i = 0; i < 52; i++) {
+      let y = 361 + i * 6,
+        p = '',
+        amp = 4 + Math.min(i, 30) * 0.82
+      for (let x = -4; x < 612; x += 4) {
+        let h =
+          y +
+          amp *
+            (Math.sin(x / 58 + i / 6) + 0.52 * Math.cos(x / 27 - i / 9) + 0.15 * Math.sin(x / 7 + i / 5)) +
+          (rand() - 0.5) * (i / 4 + 5)
+        p += (x === -4 ? 'M' : 'L') + x + ' ' + Math.round(h)
+      }
+      art +=
+        '<path d="' +
+        p +
+        'V700H-4Z" fill="' +
+        ink +
+        '" stroke="' +
+        (i % 5 === 1 ? spot : paper) +
+        '" stroke-width="' +
+        (i % 4 === 0 ? 2 : 1) +
+        '"/>'
+    }
+    for (let i = 0; i < 280; i++) {
+      const x = 300 + (rand() - 0.5) * Math.max(14, 195 - i * 0.7),
+        y = 365 + rand() * 172
+      art +=
+        '<path d="M' +
+        Math.round(x) +
+        ' ' +
+        Math.round(y) +
+        'h' +
+        Math.round(rand() * 28 + 2) +
+        '" stroke="' +
+        spot +
+        '" stroke-width="2"/>'
+    }
+  } else {
+    art += circle(310, 380, 148, spot)
+    for (let i = 0; i < 16; i++) {
+      let y = 250 + i * 21
+      art +=
+        id === 2 || id === 5 || id === 7
+          ? `<ellipse cx="300" cy="400" rx="${205 - i * 8}" ry="100" transform="rotate(${i * 12} 300 400)" stroke="${ink}" stroke-width="4" fill="none"/>`
+          : `<path d="M-20 ${y}Q${180 + i * 20} ${y + 300} 620 ${y - 40}V800H-20Z" fill="${ink}" stroke="${paper}" stroke-width="3"/>`
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><rect width="600" height="600" fill="${paper}"/><g text-anchor="middle" fill="${ink}"><text x="300" y="66" font-family="Arial,sans-serif" letter-spacing="5" font-size="29">${esc(author.toLocaleUpperCase('pl'))}</text><text x="300" y="184" font-family="${id % 2 ? 'Georgia,serif' : 'Arial,sans-serif'}" font-size="${Math.min(138, 745 / Math.max(4, title.length))}" font-weight="bold" letter-spacing="-3">${esc(title.toLocaleUpperCase('pl'))}</text></g>${art}</svg>`
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+}
+const covers = books.map((_, i) => artwork(i))
+function cover(b = book()) {
+  const src = b.customCover || (!b.noCover && covers[b.id])
+  if (!src)
+    return `<span class="jacket noCover" role="img" aria-label="Brak okładki książki ${esc(b.title)}">${icon('book', 24)}</span>`
+  return `<img class="jacket" alt="Okładka książki ${esc(b.title)}" src="${src}">`
+}
+const defaultSources = () => [
+  {
+    name: 'Audiobooki',
+    ids: [0, 1, 2, 3, 4, 5, 7, 8],
+    sub: ['Sci-Fi', 'Klasyka', 'Proza'],
+    subIds: [[0, 1, 3, 4, 7, 8], [5], [2]],
+    in: [true, true, true],
+    lost: false,
+  },
+  {
+    name: 'Pobrane',
+    ids: [0],
+    sub: [],
+    subIds: [],
+    in: [],
+    lost: false,
+  },
+  {
+    name: 'Stare nagrania',
+    ids: [6],
+    sub: [],
+    subIds: [],
+    in: [],
+    lost: true,
+  },
+]
+const defaults = () => ({
+  mode: 'android',
+  page: 'player',
+  left: true,
+  right: true,
+  pin: false,
+  id: 0,
+  items: collection(),
+  filter: 'Kontynuuj',
+  all: false,
+  query: '',
+  themes: ['light', 'light'],
+  hide: [false, false],
+  prev: 15,
+  next: 15,
+  defaultSpeed: 1,
+  source: null,
+  state: 'ready',
+  dialog: '',
+  note: '',
+  busy: false,
+  views: {},
+  sources: defaultSources(),
+  copy: 'Audiobooki',
+  import: null,
+  fault: '',
+  faultId: 0,
+  rewind: {
+    on: true,
+    steps: [
+      { after: 30, back: 3 },
+      { after: 300, back: 10 },
+      { after: 3600, back: 180 },
+    ],
+  },
+  incoming: { place1: 'here', place2: 'here', data: 'here', deleted: false },
+  backups: ['31 grudnia, 8:02', '30 grudnia, 21:14', '29 grudnia, 20:50'],
+  group: true,
+  folded: [],
+  picked: null,
+  undecided: true,
+  codeUsed: false,
+  cycles: false,
+  started: false,
+  wakeUntil: 0,
+  savedAt: null,
+  scene: 'ready',
+  backFromAddress: 'devices',
+})
+let s = defaults()
+const book = () => s.items[s.id],
+  phone = () => s.mode === 'android',
+  device = () => (phone() ? 'android' : 'mac'),
+  other = () => (phone() ? 'mac' : 'android')
+const local = () => (phone() ? 'Pixel 9' : 'MacBook Pro'),
+  peer = () => (phone() ? 'MacBook Pro' : 'Pixel 9'),
+  where = (d) => (d === 'android' ? 'na telefonie' : 'na Macu')
+const playing = () => s.source === device(),
+  remote = () => s.source === other() && !['offline', 'unpaired', 'lid', 'version'].includes(s.state)
+const chapterIndex = () => Math.max(0, book().chapters.findLastIndex((c) => c.start <= book().pos))
+const chapter = () => book().chapters[chapterIndex()],
+  end = (i) => book().chapters[i + 1]?.start ?? book().len
+const left = (b) => duration(Math.max(0, b.len - b.pos) / b.speed)
+const percent = (b) => (b.done ? 100 : Math.floor((100 * b.far) / b.len))
+const done = (b) => !!b.done
+const seriesOf = (b) => b.series.split(' · tom ')[0]
+const volume = (b) => parseFloat((b.series.split(' · tom ')[1] || '').replace(',', '.'))
+const plural = (n, one, few, many) =>
+  n +
+  ' ' +
+  (n === 1 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? few : many)
+const onlyOn = (b) => ({ mac: 'Tylko na Macu', android: 'Tylko na telefonie' })[b.on]
+const fault = () =>
+  ['damaged', 'nolen', 'changed'].includes(s.fault) && s.faultId !== s.id ? '' : s.fault
+const blocked = () => ['empty', 'baddb'].includes(s.fault)
+const transferFault = () => ['storage', 'damaged', 'changed'].find((f) => f === fault())
+const issueNow = () => s.state !== 'ready' || !!transferFault()
+const problems = {
+  offline: 'Brak połączenia',
+  missing: 'Brak plików',
+  different: 'Inne wydanie',
+  conflict: 'Różne pozycje',
+  unknown: 'Brak potwierdzenia',
+  unpaired: 'Brak pary',
+  lid: 'Zamknięta pokrywa',
+  version: 'Inna wersja',
+}
+const peerLabel = () => (s.state === 'asleep' ? 'Uśpiony' : problems[s.state])
+const faultLabel = () =>
+  ({ storage: 'Błąd zapisu', damaged: 'Uszkodzony plik', changed: 'Zmieniony plik' })[transferFault()] || ''
+const transferText = () =>
+  s.busy
+    ? 'Przenoszenie…'
+    : faultLabel() ||
+      (s.state === 'asleep' && phone()
+        ? 'Wybudź i przenieś'
+        : s.state === 'unknown'
+          ? 'Sprawdź wynik'
+          : s.state === 'conflict'
+            ? 'Wybierz pozycję'
+            : s.state === 'unpaired'
+              ? 'Połącz urządzenia'
+              : problems[s.state] ||
+                (remote()
+                  ? phone()
+                    ? 'Przejmij z Maca'
+                    : 'Przejmij z telefonu'
+                  : (s.source ? 'Przenieś ' : 'Kontynuuj ') + where(other())))
+const listViews = [
+  'Kontynuuj',
+  'Wszystkie książki',
+  'Ostatnio dodane',
+  'Autorzy',
+  'Serie',
+  'Ukończone',
+  'Wymaga uwagi',
+]
+function options(items, current) {
+  return items
+    .map((item) => {
+      if (item && typeof item === 'object' && !Array.isArray(item) && item.group)
+        return `<optgroup label="${esc(item.group)}">${options(item.items, current)}</optgroup>`
+      const [key, label] = Array.isArray(item) ? item : [item, item]
+      return `<option value="${esc(key)}" ${current == key ? 'selected' : ''}>${esc(label)}</option>`
+    })
+    .join('')
+}
+function select(id, label, items, current) {
+  return `<select id="${id}" aria-label="${esc(label)}">${options(items, current)}</select>`
+}
+const primary = (a, label) => action(a, label, 'primary')
+const secondary = (a, label) => action(a, label, 'secondary')
+const fact = (name, value) => '<div class="between fact"><span>' + name + '</span><b>' + value + '</b></div>'
+const row = (a, name, value = '') =>
+  action(
+    a,
+    name + '<span>' + value + icon('chevron-right', 16) + '</span>',
+    'between setting',
+  )
+const choice = (a, name, text) =>
+  action(a, '<span><b>' + name + '</b><small>' + text + '</small></span>', 'choice')
+const optionRow = (name, key, items, current) =>
+  setting(name, `<select data-k="${esc(key)}" aria-label="${esc(name)}">${options(items, current)}</select>`)
+const checkRow = (name, key, on) =>
+  setting(name, `<input type="checkbox" data-k="${esc(key)}" ${on ? 'checked' : ''}>`)
+const field = (id, name, value) =>
+  `<label class="field">${name}<input id="${id}" maxlength="120" value="${esc(value)}"></label>`
+
+const fileCount = (b) => plural(b.parts, 'plik', 'pliki', 'plików')
+function files(b) {
+  const each = Math.floor(b.len / b.parts)
+  return (b.order ?? [...Array(b.parts).keys()]).map((k) => ({
+    name: b.parts > 1 ? pad(k + 1) + ' ' + b.file + '.' + b.format.toLowerCase() : b.file + '.' + b.format.toLowerCase(),
+    k,
+    len: each,
+  }))
+}
+const fileAt = (b) => Math.min(b.parts - 1, Math.floor(b.pos / (b.len / b.parts)))
+const fileBounds = (b) => {
+  const each = Math.floor(b.len / b.parts),
+    idx = fileAt(b)
+  return [idx * each, idx === b.parts - 1 ? b.len : (idx + 1) * each]
+}
+function playBtn(big = false) {
+  return action(
+    'play',
+    icon(playing() ? 'pause' : 'play', big ? 32 : 20),
+    big ? 'playBig' : 'iconBtn round',
+    playing() ? 'Pauza' : remote() ? 'Przejmij odtwarzanie' : 'Odtwórz',
+  )
+}
+function jump(forward) {
+  const n = forward ? s.next : s.prev
+  return action(
+    forward ? 'next15' : 'back15',
+    icon(forward ? 'rotate-cw' : 'rotate-ccw', 32) + '<b>' + n + '</b>',
+    'jump',
+    (forward ? 'Przewiń o ' : 'Cofnij o ') + n + ' s',
+  )
+}
+function farSlot(b) {
+  if (b.pending)
+    return '<span class="far">' + action('bigJump', 'Zalicz postęp', 'linkBtn', 'Zalicz postęp po dużym skoku') + '</span>'
+  return b.far - b.pos > 60
+    ? '<span class="far">' +
+        action('toFar', 'Wróć do ' + time(b.far), 'linkBtn', 'Wróć do najdalszego postępu') +
+        '</span>'
+    : ''
+}
+function timeline(type, from, to) {
+  const b = book(),
+    full = type === 'book',
+    label = full ? 'Cała książka' : 'Rozdział',
+    val = Math.max(0, Math.min(to - from, b.pos - from)),
+    max = Math.max(1, to - from)
+  const marks = full
+    ? b.chapters
+        .slice(1)
+        .map((c) => `<i style="left:${(c.start / b.len) * 100}%"></i>`)
+        .join('') +
+      (b.far > b.pos || b.pending
+        ? `<i class="farMark" style="left:${(b.far / b.len) * 100}%"></i>`
+        : '')
+    : ''
+  return `<div class="timeline ${type}"><div class="rail" style="--pct:${(100 * val) / max}%"><div class="railInk">${marks}</div><input aria-label="${label}" type="range" min="0" max="${max}" value="${val}" data-from="${from}" data-type="${type}"></div><div class="between numbers"><span data-time="${type}">${time(val)}</span>${full ? farSlot(b) : ''}<span>${time(max)}</span></div></div>`
+}
+function unknownLength(b) {
+  return `<div class="between whole"><span>Cała książka</span><span>Łączny czas nieznany</span></div><div class="between unknownLen"><span>Plik ${fileAt(b) + 1} z ${b.parts}</span>${action('nolenRetry', 'Sprawdź ponownie', 'linkBtn')}</div>`
+}
+function player() {
+  const b = book(),
+    i = chapterIndex(),
+    c = chapter(),
+    noLen = fault() === 'nolen',
+    [fStart, fEnd] = fileBounds(b),
+    hasIssue = !!problems[s.state] || !!transferFault()
+  return `<section class="reader ${s.fault === 'storage' ? 'underBanner' : ''}">
+ ${s.hide[+phone()] ? '' : cover()}
+ ${action('details', '<strong>' + esc(b.title) + '</strong><span>' + esc(b.author) + '</span>', 'bookTitle', 'Szczegóły książki')}
+ <div class="between chapLine">${action('chapters', icon('list-music') + '<span>' + (i + 1) + '. ' + esc(c.name) + '</span>', 'chapBtn', 'Rozdziały')}${action('speed', rate(b.speed), 'speed', 'Prędkość')}</div>
+ ${noLen ? timeline('chapter', fStart, fEnd) : timeline('chapter', c.start, end(i))}
+ <div class="transport">${btn('prev', 'Poprzedni rozdział', 'skip-back')}${jump(false)}${playBtn(true)}${jump(true)}${btn('next', 'Następny rozdział', 'skip-forward')}</div>
+ ${noLen ? unknownLength(b) : `<div class="between whole"><span>Cała książka</span><span data-left>Pozostało ${left(b)}</span></div>\n ${timeline('book', 0, b.len)}`}
+ <div class="between handoff ${hasIssue ? 'issue' : ''}">${action('devices', icon((remote() ? !phone() : phone()) ? 'smartphone' : 'laptop', 18) + (s.state === 'unknown' ? 'Wstrzymano' : remote() ? 'Gra ' + where(other()) : local()) + icon('chevron-down', 16), 'deviceBtn')}${action('transfer', icon(hasIssue ? 'circle-alert' : 'arrow-right-left', 16) + transferText(), 'linkBtn')}</div>
+ </section>`
+}
+function compact() {
+  if (!available(book())) return ''
+  return `<div class="compact">${action('player', (s.hide[+phone()] ? '' : cover()) + '<span><b>' + esc(book().title) + '</b><small>' + esc(chapter().name) + '</small></span>', 'openMini')}${playBtn()}${btn('devices', 'Urządzenia', 'monitor-smartphone')}</div>`
+}
+function chapters() {
+  return `<div class="chapterList">${book()
+    .chapters.map(
+      (c, i) =>
+        `<div class="chapterRow ${i === chapterIndex() ? 'selected' : ''}">${action('chapter:' + i, (i === chapterIndex() ? icon('audio-lines', 16) : '<span>' + (i + 1) + '</span>') + '<b>' + esc(c.name) + '</b><small>' + time(end(i) - c.start) + '</small>', 'chapterPick')}${c.manual ? btn('edit:' + i, 'Edytuj rozdział', 'pencil') : ''}</div>`,
+    )
+    .join('')}${action('add', icon('plus', 18) + 'Dodaj rozdział', 'lineAction')}</div>`
+}
+
+const norm = (str) =>
+  String(str)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replaceAll('ł', 'l')
+function excluded(b) {
+  const matching = s.sources.filter((src) => src.ids.includes(b.id) && !src.lost)
+  if (!matching.length) return false
+  return matching.every((src) => {
+    if (!src.sub.length) return false
+    const k = src.subIds.findIndex((ids) => ids.includes(b.id))
+    return k >= 0 && !src.in[k]
+  })
+}
+const visible = (b) =>
+  !b.hidden &&
+  !excluded(b) &&
+  !(s.import?.fresh && b.id < 9 && b.id >= Math.ceil((9 * s.import.n) / s.import.total))
+const available = (b) => visible(b) && (b.on === 'both' || b.on === device())
+
+/* Biblioteka: widoki, sortowanie, filtry, serie, wielokrotny wybór, problemy */
+const blankView = () => ({
+  sort: 'auto',
+  desc: '',
+  status: '',
+  where: '',
+  author: '',
+  series: '',
+  reader: '',
+  format: '',
+  source: '',
+  trouble: false,
+})
+const view = () => (s.views[device() + s.filter] ??= blankView())
+const filterCount = () =>
+  Object.entries(view()).filter(([k, v]) => !['sort', 'desc'].includes(k) && v).length
+const statusOf = (b) => (b.done ? 'Ukończona' : b.aside ? 'Odłożona' : b.pos ? 'W trakcie' : 'Nierozpoczęta')
+const sourceOf = (b) => s.sources.find((src) => src.ids.includes(b.id))
+const sorts = [
+  ['auto', 'Domyślne dla widoku'],
+  ['title', 'Tytuł'],
+  ['author', 'Autor'],
+  ['series', 'Seria i tom'],
+  ['added', 'Data dodania'],
+  ['last', 'Ostatnie słuchanie'],
+  ['len', 'Długość'],
+  ['left', 'Pozostały czas'],
+  ['far', 'Postęp'],
+]
+const comparers = {
+  title: (a, b) => a.title.localeCompare(b.title, 'pl'),
+  author: (a, b) => a.author.localeCompare(b.author, 'pl') || a.title.localeCompare(b.title, 'pl'),
+  series: (a, b) =>
+    !a.series - !b.series ||
+    seriesOf(a).localeCompare(seriesOf(b), 'pl') ||
+    (isNaN(volume(a)) ? 9999 : volume(a)) - (isNaN(volume(b)) ? 9999 : volume(b)) ||
+    a.title.localeCompare(b.title, 'pl'),
+  added: (a, b) => a.id - b.id,
+  last: (a, b) => a.last - b.last,
+  len: (a, b) => a.len - b.len,
+  left: (a, b) => (a.len - a.pos) / a.speed - (b.len - b.pos) / b.speed,
+  far: (a, b) => percent(a) - percent(b),
+}
+function troubles() {
+  const list = s.items
+    .filter((b) => visible(b) && b.on === 'none')
+    .map((b) => ({
+      id: b.id,
+      title: b.title,
+      text: 'Brak dostępu do folderu. Postęp i historia są zachowane.',
+      act: 'restoreAccess:' + b.id,
+      label: 'Przywróć dostęp',
+    }))
+  const at = s.items[s.faultId] || book()
+  const byFault = {
+    damaged: ['Plik ' + (fileAt(at) + 1) + ' jest uszkodzony.', 'files:' + at.id, 'Pokaż pliki'],
+    nolen: ['Nie udało się odczytać długości jednego pliku.', 'nolenRetry', 'Sprawdź ponownie'],
+    changed: ['Plik 2 ma inną zawartość niż wcześniej.', 'changed', 'Sprawdź zmianę'],
+  }[s.fault]
+  if (byFault) list.unshift({ id: at.id, title: at.title, text: byFault[0], act: byFault[1], label: byFault[2] })
+  if (s.state === 'different')
+    list.unshift({
+      id: s.id,
+      title: book().title,
+      text: 'Pliki na telefonie i Macu się różnią. Pozycja nie przenosi się automatycznie.',
+      act: 'devices',
+      label: 'Pokaż różnicę',
+    })
+  if (s.state === 'conflict')
+    list.unshift({
+      id: s.id,
+      title: book().title,
+      text: s.cycles
+        ? 'Telefon i Mac mają zmiany w różnych cyklach słuchania.'
+        : 'Telefon i Mac mają różne miejsca w książce.',
+      act: 'conflict',
+      label: 'Wybierz pozycję',
+    })
+  if (s.undecided)
+    list.unshift({
+      title: 'Nagrania z wakacji',
+      text: '24 pliki MP3 w 3 podfolderach. Nie wiadomo, czy to jedna książka.',
+      act: 'split',
+      label: 'Rozstrzygnij',
+    })
+  return list
+}
+function refine(items) {
+  const v = view()
+  items = items.filter(
+    (b) =>
+      (!v.status || statusOf(b) === v.status) &&
+      (!v.where ||
+        {
+          local: available(b),
+          both: b.on === 'both',
+          other: b.on === other(),
+          none: b.on === 'none',
+        }[v.where]) &&
+      (!v.author || b.author === v.author) &&
+      (!v.series || (v.series === '-' ? !b.series : seriesOf(b) === v.series)) &&
+      (!v.reader || b.reader === v.reader) &&
+      (!v.format || b.format === v.format) &&
+      (!v.source || s.sources.some((src) => src.name === v.source && src.ids.includes(b.id))) &&
+      (!v.trouble || troubles().some((x) => x.id === b.id)),
+  )
+  if (v.sort !== 'auto') items = [...items].sort(comparers[v.sort])
+  if (v.desc) items = [...items].reverse()
+  return items
+}
+function bookRow(b) {
+  const prob = troubles().find((x) => x.id === b.id)
+  const info = !available(b)
+    ? onlyOn(b) || 'Utracono dostęp do plików'
+    : s.fault === 'nolen' && s.faultId === b.id
+      ? 'Łączny czas nieznany'
+      : b.aside
+        ? 'Odłożona'
+        : b.done
+          ? 'Ukończona'
+          : left(b) + (b.pos ? ' do końca' : '')
+  const picked = s.picked?.includes(b.id)
+  const warnRow = !available(b) || (prob && b.on !== 'none')
+  const body =
+    (s.hide[+phone()] ? '' : cover(b)) +
+    `<span class="meta"><strong>${esc(b.title)}</strong><span>${esc(b.author)}</span>${b.series ? '<small>' + esc(b.series) + '</small>' : ''}<span class="progress"><i style="width:${percent(b)}%"></i></span><small class="${warnRow ? 'warn' : ''}">${percent(b)}% · ${esc(info)}</small></span>`
+  if (s.picked)
+    return `<div class="bookRow">${action('mark:' + b.id, body + `<span class="${picked ? 'marked' : ''}">${icon(picked ? 'square-check' : 'square', 22)}</span>`, 'rowTitle', b.title + (picked ? ', zaznaczona' : ', niezaznaczona'))}</div>`
+  return `<div class="bookRow">${action('open:' + b.id, body, 'rowTitle')}${available(b) ? btn('listen:' + b.id, b.id === s.id && playing() ? 'Pauza' : 'Słuchaj', b.id === s.id && playing() ? 'pause' : 'play') : ''}${btn('info:' + b.id, 'Szczegóły', 'info')}</div>`
+}
+function seriesHead(name, open) {
+  const all = s.items.filter((b) => visible(b) && b.series && seriesOf(b) === name).sort(comparers.series)
+  const sum = (f) => all.reduce((n, b) => n + f(b), 0)
+  const finished = all.filter(done).length
+  const now = all.find((b) => !b.done)
+  const vols = all.map(volume).filter((n) => !isNaN(n))
+  const gaps = []
+  if (vols.length > 1) {
+    const intVols = vols.filter((n) => Number.isInteger(n))
+    if (intVols.length > 1)
+      for (let n = Math.min(...intVols) + 1; n < Math.max(...intVols); n++)
+        if (!intVols.includes(n)) gaps.push(n)
+  }
+  const hasUnknown = all.some((b) => s.fault === 'nolen' && s.faultId === b.id)
+  const totalLen = Math.max(1, sum((b) => b.len))
+  const pct = Math.floor((100 * sum((b) => (b.done ? b.len : b.far))) / totalLen)
+  return action(
+    'fold:' + name,
+    `<span><b>${esc(name)}</b><small>Ukończone ${finished} z ${all.length}${now && !isNaN(volume(now)) ? ' · teraz tom ' + String(volume(now)).replace('.', ',') : ''} · ${pct}%</small><small>Razem ${duration(sum((b) => b.len))} · pozostało ${duration(sum((b) => (b.done ? 0 : (b.len - b.pos) / b.speed)))}</small>${gaps.length ? '<small class="warn">Możliwy brak: tom ' + gaps.join(', ') + '</small>' : ''}${hasUnknown ? '<small class="warn">Niepełne dane o czasie</small>' : ''}</span>${icon(open ? 'chevron-down' : 'chevron-right', 18)}`,
+    'groupHead',
+  )
+}
+function listBooks(items) {
+  if (!items.length)
+    return (
+      '<p class="empty">Brak książek w tym widoku</p>' +
+      (filterCount() ? action('clearView', 'Wyczyść filtry', 'lineAction') : '')
+    )
+  const grouped = !s.query && view().sort === 'auto'
+  if (grouped && s.filter === 'Serie' && s.group) {
+    const names = [...new Set(items.map(seriesOf))].sort((a, b) => a.localeCompare(b, 'pl'))
+    return names
+      .map((name) => {
+        const open = !s.folded.includes(name)
+        return (
+          seriesHead(name, open) +
+          (open
+            ? items
+                .filter((b) => seriesOf(b) === name)
+                .sort(comparers.series)
+                .map(bookRow)
+                .join('')
+            : '')
+        )
+      })
+      .join('')
+  }
+  if (grouped && s.filter === 'Autorzy')
+    return [...new Set(items.map((b) => b.author))]
+      .map(
+        (name) =>
+          `<h3 class="groupHead">${esc(name)}</h3>` +
+          items
+            .filter((b) => b.author === name)
+            .map(bookRow)
+            .join(''),
+      )
+      .join('')
+  return items.map(bookRow).join('')
+}
+function attention() {
+  return (
+    troubles()
+      .map(
+        (x) =>
+          `<div class="fixRow"><strong>${esc(x.title)}</strong><p>${esc(x.text)}</p>${action(x.act, x.label, 'linkBtn')}</div>`,
+      )
+      .join('') || '<p class="empty">Nic nie wymaga uwagi</p>'
+  )
+}
+function rows() {
+  const filter = s.filter,
+    v = view()
+  if (filter === 'Wymaga uwagi' && !s.query) return attention()
+  const includeUnavailable = s.all || ['other', 'none'].includes(v.where) || v.trouble
+  let items = s.items.filter((b) => visible(b) && (available(b) || includeUnavailable))
+  if (s.query)
+    items = items.filter((b) =>
+      norm(s.query)
+        .split(' ')
+        .filter(Boolean)
+        .every((q) =>
+          norm([b.title, b.author, b.series, b.reader, b.file, sourceOf(b)?.name || ''].join(' ')).includes(q),
+        ),
+    )
+  else if (filter === 'Kontynuuj') items = items.filter((b) => b.pos > 0 && !b.done && !b.aside)
+  else if (filter === 'Ukończone') items = items.filter((b) => b.done)
+  else if (filter === 'Serie') items = items.filter((b) => b.series)
+  if (['Wszystkie książki', 'Autorzy'].includes(filter))
+    items.sort(
+      (a, b) =>
+        (filter === 'Autorzy' ? a.author.localeCompare(b.author, 'pl') : 0) ||
+        a.title.localeCompare(b.title, 'pl'),
+    )
+  if (filter === 'Serie') items.sort(comparers.series)
+  if (filter === 'Ostatnio dodane') items = [...items].reverse()
+  return listBooks(refine(items))
+}
+const importText = () =>
+  s.import.run
+    ? `Importowanie · ${s.import.n} z ${s.import.total} plików`
+    : `Import przerwany · ${s.import.n} z ${s.import.total} plików`
+function importBar() {
+  if (!s.import) return ''
+  return `<div class="importBar"><div class="between"><span data-import>${importText()}</span><div class="importActions">${action(s.import.run ? 'importStop' : 'importGo', s.import.run ? 'Przerwij' : 'Wznów', 'linkBtn')}${s.import.run ? '' : btn('importDismiss', 'Anuluj import', 'x')}</div></div><div class="progress"><i style="width:${(100 * s.import.n) / s.import.total}%"></i></div></div>`
+}
+function libraryTools() {
+  if (s.picked)
+    return `<div class="between filters selbar"><b>Zaznaczone: ${s.picked.length}</b>${s.picked.length ? action('bulk', 'Działania', 'linkBtn') : ''}${btn('pickEnd', 'Zakończ zaznaczanie', 'x')}</div>`
+  const n = filterCount(),
+    fixes = s.filter === 'Wymaga uwagi' && !s.query
+  return `<div class="between filters">${select('filter', 'Widok biblioteki', listViews, s.filter)}${
+    fixes
+      ? ''
+      : select(
+          'scope',
+          'Dostępność',
+          [
+            [0, 'Lokalnie'],
+            [1, 'Wspólny katalog'],
+          ],
+          +s.all,
+        ) +
+        '<span class="spacer"></span>' +
+        action(
+          'arrange',
+          icon('list-filter'),
+          'iconBtn' + (n || view().sort !== 'auto' || view().desc ? ' on' : ''),
+          'Sortuj i filtruj' + (n ? ', włączone filtry: ' + n : ''),
+        ) +
+        btn('pick', 'Zaznacz książki', 'list-checks')
+  }</div>`
+}
+function library() {
+  const n = filterCount(),
+    fixes = s.filter === 'Wymaga uwagi' && !s.query,
+    showSeriesToggle = s.filter === 'Serie' && !s.query && view().sort === 'auto' && !s.picked
+  return `<section class="library">
+ <div class="searchRow"><label class="search">${icon('search', 18)}<input type="search" id="query" placeholder="Szukaj w bibliotece" aria-label="Szukaj w bibliotece" value="${esc(s.query)}"></label>${action('import', icon('plus', 20), 'addBtn', 'Dodaj książki')}</div>
+ ${importBar()}
+ ${libraryTools()}
+ ${!fixes && n ? `<div class="activeFilters"><span>Aktywne filtry: ${n}</span>${action('clearView', 'Wyczyść filtry', 'linkBtn')}</div>` : ''}
+ ${showSeriesToggle ? `<div class="seriesBar"><span>${s.group ? 'Widok zgrupowany według serii' : 'Płaska lista tomów'}</span>${action('toggleGroup', s.group ? 'Lista płaska' : 'Grupuj serie', 'linkBtn')}</div>` : ''}
+ <div id="rows">${rows()}</div></section>`
+}
+function setting(name, html) {
+  return '<label class="between setting"><span>' + name + '</span>' + html + '</label>'
+}
+function settings() {
+  const steps = [5, 10, 15, 30, 60, 120, 180].map((n) => [n, n + ' s'])
+  return `<section class="prefs">
+ <h3>Odtwarzanie</h3>
+ ${setting('Cofnięcie', select('prev', 'Cofnięcie', steps, s.prev))}
+ ${setting('Przewinięcie', select('next', 'Przewinięcie', steps, s.next))}
+ ${action('speed', 'Prędkość książki<span>' + rate(book().speed) + icon('chevron-right', 16) + '</span>', 'between setting')}
+ ${row('defaultSpeed', 'Domyślna prędkość nowych książek', rate(s.defaultSpeed))}
+ ${row('rewind', 'Cofanie po przerwie', s.rewind.on ? 'Włączone' : 'Wyłączone')}
+ <h3>Biblioteka</h3>
+ ${row('sources', 'Foldery z książkami', s.sources.length)}
+ ${row('import', 'Dodaj książki')}
+ <h3>Na tym urządzeniu</h3>
+ ${setting(
+   'Motyw',
+   select(
+     'theme',
+     'Motyw',
+     [
+       ['auto', 'Systemowy'],
+       ['light', 'Jasny'],
+       ['dark', 'Ciemny'],
+     ],
+     s.themes[+phone()],
+   ),
+ )}
+ ${setting('Pokaż okładkę', `<input type="checkbox" id="art" ${s.hide[+phone()] ? '' : 'checked'}>`)}
+ <h3>Urządzenia</h3>
+ ${action('devices', peer() + '<span>' + (peerLabel() || 'Połączono') + icon('chevron-right', 16) + '</span>', 'between setting')}
+ ${s.state === 'unpaired' ? action('pair', phone() ? 'Połącz z Makiem' : 'Dodaj telefon', 'lineAction') : action('unpair', 'Odłącz urządzenie', 'lineAction')}
+ <h3>Dane</h3>
+ ${row('backups', 'Kopie zapasowe', s.backups[0])}
+ ${row('export', 'Eksportuj bibliotekę')}
+ ${row('preview', 'Importuj z pliku')}
+ ${row('report', 'Raport diagnostyczny')}
+ </section>`
+}
+function blockPage() {
+  if (s.fault === 'empty')
+    return `<section class="blockPage">${icon('headphones', 40)}<h2>Zacznij od swoich książek</h2><p>Wskaż folder z audiobookami. Aplikacja tylko czyta pliki i niczego w nich nie zmienia.</p>${choice('addLibrary', 'Dodaj bibliotekę', 'Znajdzie wszystkie książki w folderze i podfolderach')}${choice('addBook', 'Dodaj książkę', 'Potraktuje cały wskazany folder jako jedną książkę')}${action('pair', icon(phone() ? 'laptop' : 'smartphone', 18) + (phone() ? 'Połącz z Makiem' : 'Dodaj telefon'), 'lineAction')}</section>`
+  return `<section class="blockPage isWarn">${icon('circle-alert', 40)}<h2>Nie można otworzyć biblioteki</h2><p>Plik z danymi jest uszkodzony. Został zabezpieczony razem z dziennikiem zmian, a nagrania są bezpieczne. Wybierz, skąd przywrócić postęp.</p>${choice('restore:0', 'Ostatnia poprawna kopia', 'Kopia z ' + s.backups[1] + ' · na tym urządzeniu')}${choice('restore:1', 'Dane z drugiego urządzenia', peer() + ' · zapis z dzisiaj, 9:38')}${choice('restore:2', 'Plik eksportu', 'Wskaż zapisany wcześniej plik')}${choice('restore:3', 'Pusta biblioteka', 'Bez postępu i historii')}</section>`
+}
+function banner() {
+  return s.fault === 'storage'
+    ? `<div class="banner" role="status">${icon('circle-alert', 18)}<span>Postęp nie zapisuje się. Możesz słuchać dalej.</span>${action('storage', 'Szczegóły', 'linkBtn')}</div>`
+    : ''
+}
+function lock() {
+  const b = book()
+  const head = (top, sub) =>
+    `<div class="between">${s.hide[1] ? '' : cover()}<span class="lockMeta"><b>${top}</b><small>${sub}</small></span></div>`
+  return `<section class="lock"><div class="lockTime">9:41</div><div class="lockDate">czwartek, 31 grudnia</div>
+ <div class="lockCard">${
+   remote()
+     ? head('Gra na Macu', esc(b.title) + ' · ' + esc(chapter().name)) +
+       action('transfer', 'Przejmij', 'primary')
+     : head(esc(b.title), esc(chapter().name)) +
+       `<div class="transport">${btn('prev', 'Poprzedni rozdział', 'skip-back')}${jump(false)}${playBtn(true)}${jump(true)}${btn('next', 'Następny rozdział', 'skip-forward')}</div>`
+ }</div>${action('player', 'Odblokuj telefon', 'lineAction')}</section>`
+}
+function androidView() {
+  if (blocked())
+    return `<div class="pixel"><div class="status between">9:41<i></i><span>${icon('signal', 16)}${icon('wifi', 16)}${icon('battery-full', 20)}</span></div><div class="scroll">${blockPage()}</div><div class="gesture"></div></div>`
+  if (s.page === 'lock')
+    return `<div class="pixel"><div class="status between">9:41<i></i><span>${icon('signal', 16)}${icon('wifi', 16)}${icon('battery-full', 20)}</span></div><div class="scroll">${lock()}</div><div class="gesture"></div></div>`
+  const title = {
+    player: 'Biblioteka',
+    library: 'Biblioteka',
+    chapters: 'Rozdziały',
+    settings: 'Ustawienia',
+  }[s.page]
+  return `<div class="pixel">
+ <div class="status between">9:41<i></i><span>${icon('signal', 16)}${icon('wifi', 16)}${icon('battery-full', 20)}</span></div>
+ <div class="appHead between">${action(s.page === 'player' ? 'library' : 'player', icon('arrow-left', 22) + title, 'backLink')}${s.page === 'settings' ? '' : '<div>' + (s.page === 'player' ? btn('details', 'Szczegóły książki', 'info') : '') + btn('settings', 'Ustawienia', 'settings-2') + '</div>'}</div>
+ ${banner()}
+ <div class="scroll">${{ player, library, chapters, settings }[s.page]()}</div>
+ ${['settings', 'library'].includes(s.page) ? compact() : ''}<div class="gesture"></div>
+ </div>`
+}
+const nextVolume = (b) =>
+  b.series &&
+  s.items
+    .filter((n) => available(n) && seriesOf(n) === seriesOf(b) && volume(n) > volume(b) && !n.done)
+    .sort(comparers.series)[0]
+function dialog() {
+  const idx = s.dialog.indexOf(':'),
+    kind = idx < 0 ? s.dialog : s.dialog.slice(0, idx),
+    num = idx < 0 ? '' : s.dialog.slice(idx + 1),
+    i = Number(num),
+    b = s.items[i] || book(),
+    at = s.items[s.faultId] || book()
+  const confirmText = 'Zmienimy pozycję na obu urządzeniach. Obie wersje zostaną w historii.'
+  let title = '',
+    body = '',
+    back = ''
+  switch (kind) {
+    case 'details':
+      title = 'Szczegóły książki'
+      body = `<div class="detail">${cover(b)}<div><h3>${esc(b.title)}</h3>${esc(b.author)}${b.series ? '<br>' + esc(b.series) : ''}</div></div>
+ ${fact('Czyta', esc(b.reader))}${fact('Długość', s.fault === 'nolen' && s.faultId === b.id ? 'Nieznana' : time(b.len))}${fact('Rozdziały', b.chapters.length)}${fact('Format', esc(b.format) + ' · ' + fileCount(b))}${fact('Postęp', percent(b) + '%')}${fact('Pozycja', time(b.pos))}
+ ${
+   !available(b)
+     ? '<p class="warn">' +
+       (onlyOn(b)
+         ? 'Ta książka jest tylko ' + (b.on === 'mac' ? 'na Macu' : 'na telefonie') + '. Skopiuj pliki na to urządzenie.'
+         : 'Brak dostępu do folderu. Postęp i historia są zachowane.') +
+       '</p>' +
+       (b.on === 'none' ? primary('restoreAccess:' + b.id, 'Przywróć dostęp') : '')
+     : primary('open:' + b.id, 'Otwórz odtwarzacz')
+ }
+ <div class="detailRows">
+ ${row('editBook:' + b.id, 'Edytuj dane')}
+ ${row('files:' + b.id, 'Pliki i kolejność', fileCount(b))}
+ ${b.history.length ? row('history:' + b.id, 'Historia pozycji', b.history.length) : ''}
+ </div>
+ ${b.done ? secondary('unfinish:' + b.id, 'Cofnij ukończenie') : secondary('finish:' + b.id, 'Oznacz jako ukończoną')}
+ ${b.pos && !b.done ? secondary('aside:' + b.id, b.aside ? 'Przywróć do Kontynuuj' : 'Odłóż książkę') : ''}
+ ${b.on === 'none' ? action('forget:' + b.id, 'Usuń dane książki', 'secondary danger') : ''}`
+      break
+    case 'history':
+      title = 'Historia pozycji'
+      back = 'details:' + b.id
+      body =
+        b.history
+          .map((v, k) => fact(time(v), action('undo:' + b.id + ',' + k, 'Przywróć', 'linkBtn')))
+          .join('') || '<p>Brak zapisanych wcześniejszych miejsc.</p>'
+      break
+    case 'restart':
+      title = 'Rozpocząć ponownie?'
+      body =
+        '<p>Poprzednie słuchanie książki „' +
+        esc(b.title) +
+        '” zostanie w historii.</p>' +
+        primary('restart:' + i, 'Rozpocznij ponownie') +
+        secondary('close', 'Anuluj')
+      break
+    case 'speed':
+    case 'defaultSpeed': {
+      const isDef = kind === 'defaultSpeed',
+        val = isDef ? s.defaultSpeed : b.speed
+      title = isDef ? 'Domyślna prędkość nowych książek' : 'Prędkość odtwarzania'
+      body = `<div class="between speedEdit">${btn('slower', 'Zwolnij', 'minus')}<strong>${rate(val)}</strong>${btn('faster', 'Przyspiesz', 'plus')}</div>
+ <input id="rate" aria-label="Prędkość" type="range" min="0.5" max="3" step="0.05" value="${val}">
+ <div class="presets">${[1, 1.1, 1.2, 1.25, 1.5, 1.75, 2].map((n) => action('rate:' + n, rate(n), n === val ? 'selected' : '')).join('')}</div>
+ <p>${isDef ? 'Obowiązuje dla nowo dodanych książek.' : 'Pozostało ' + left(b)}</p>${primary('close', 'Gotowe')}`
+      break
+    }
+    case 'seek':
+      title = 'Przejść do ' + time(s.target) + '?'
+      body =
+        '<p>' +
+        esc(book().chapters.findLast((c) => c.start <= s.target)?.name || chapter().name) +
+        ' · teraz ' +
+        time(book().pos) +
+        '</p>' +
+        (s.target > book().far + 300
+          ? '<small>Skok przekracza najdalszy postęp o ponad 5 min. Postęp zaktualizuje się po 30 s słuchania lub po akceptacji.</small>'
+          : '') +
+        primary('seekOk', 'Przejdź do nowego miejsca') +
+        secondary('close', 'Zostań tutaj')
+      break
+    case 'edit':
+    case 'add': {
+      const existing = kind === 'edit' ? book().chapters[i] : null
+      title = existing ? 'Edytuj rozdział' : 'Dodaj rozdział'
+      body =
+        '<p>Pozycja ' +
+        time(existing?.start ?? s.mark) +
+        '</p><input id="name" aria-label="Nazwa rozdziału" maxlength="64" placeholder="Nazwa rozdziału" value="' +
+        esc(existing?.name || '') +
+        '">' +
+        primary('save:' + (existing ? i : ''), 'Zapisz') +
+        (existing ? secondary('remove:' + i, 'Usuń rozdział') : '')
+      break
+    }
+    case 'devices': {
+      title = 'Urządzenia'
+      body =
+        fact(local(), playing() ? 'Gra tutaj' : 'Pauza') +
+        fact(peer(), remote() ? 'Odtwarza' : peerLabel() || 'Gotowe')
+      if (s.state === 'unpaired')
+        body +=
+          '<p>Możesz słuchać lokalnie bez parowania.</p>' +
+          primary('pair', phone() ? 'Połącz z Makiem' : 'Dodaj telefon')
+      else if (s.state === 'asleep')
+        body +=
+          '<p>MacBook Pro jest uśpiony. Wybudzenie trwa do 30 s, a telefon w tym czasie gra dalej.</p>' +
+          primary('transfer', 'Wybudź i przenieś') +
+          secondary('close', 'Zostań na telefonie')
+      else if (s.state === 'lid')
+        body +=
+          '<p>MacBook Pro ma zamkniętą pokrywę i nie jest podłączony do monitora zewnętrznego. Przeniesienie jest niedostępne, bo dźwięk cichnie po około 10 s. Telefon gra dalej.</p>' +
+          primary('retry', 'Sprawdź ponownie') +
+          secondary('close', 'Wróć do słuchania')
+      else if (s.state === 'version')
+        body +=
+          fact('To urządzenie', phone() ? 'Wersja 1.2' : 'Wersja 1.1') +
+          fact(peer(), phone() ? 'Wersja 1.1' : 'Wersja 1.2') +
+          '<p>Wersje aplikacji się różnią. Zaktualizuj aplikację na Macu, aby wznowić synchronizację. Możesz słuchać lokalnie.</p>' +
+          primary('retry', 'Sprawdź ponownie') +
+          secondary('close', 'Wróć do słuchania')
+      else if (s.state === 'different') {
+        const otherPos = Math.max(0, b.pos > 600 ? b.pos - 520 : b.pos + 420)
+        body +=
+          fact('Pozycja ' + where(other()), time(otherPos) + ' (informacja)') +
+          '<p>Pliki różnią się od tych na drugim urządzeniu, więc pozycja nie przenosi się automatycznie. Możesz przewinąć ręcznie albo użyć identycznej kopii w tej samej kolejności.</p>' +
+          primary('retry', 'Sprawdź ponownie') +
+          secondary('close', 'Wróć do słuchania')
+      } else if (['offline', 'missing'].includes(s.state)) {
+        body +=
+          '<p>' +
+          {
+            offline: 'Sprawdź, czy oba urządzenia są w tej samej sieci i mają otwartą aplikację.',
+            missing: 'Skopiuj pliki książki na drugie urządzenie. Aplikacja nie wysyła nagrań.',
+          }[s.state] +
+          ' Możesz słuchać lokalnie.</p>' +
+          primary('retry', 'Sprawdź ponownie') +
+          (s.state === 'offline'
+            ? secondary('address:devices', phone() ? 'Wpisz adres Maca ręcznie' : 'Pokaż adres tego Maca')
+            : '') +
+          secondary('close', 'Wróć do słuchania')
+      } else if (['unknown', 'conflict'].includes(s.state)) body += primary(s.state, transferText())
+      else if (transferFault()) body += primary(transferFault(), faultLabel())
+      else
+        body +=
+          '<p>' +
+          esc(b.title) +
+          ' · ' +
+          time(b.pos) +
+          ' · ' +
+          rate(b.speed) +
+          '</p>' +
+          primary('transfer', transferText()) +
+          secondary('sync', 'Synchronizuj') +
+          '<small>Synchronizuj zapisuje pozycję ' +
+          where(other()) +
+          ' bez uruchamiania dźwięku.</small>' +
+          (!phone() ? action('address:devices', 'Pokaż adres tego Maca', 'lineAction') : '')
+      break
+    }
+    case 'conflict':
+      title = s.cycles ? 'Dwa różne cykle słuchania' : 'Gdzie kontynuować?'
+      body = s.cycles
+        ? '<p>Urządzenia mają niezależne zmiany w różnych cyklach książki „' +
+          esc(b.title) +
+          '”. Do Twojej decyzji nic się nie zmienia. Drugi cykl pozostanie w historii.</p>' +
+          primary('resolve:android', 'Pixel 9 · cykl 1 · ' + time(s.positions.android)) +
+          secondary('resolve:mac', 'MacBook Pro · nowy cykl 2 · ' + time(s.positions.mac)) +
+          secondary('close', 'Zdecyduję później')
+        : '<p>Oba urządzenia mają ten sam postęp, ale zatrzymały się w innych miejscach. ' +
+          confirmText +
+          '</p>' +
+          primary('resolve:android', 'Pixel 9 · ' + time(s.positions.android)) +
+          secondary('resolve:mac', 'MacBook Pro · ' + time(s.positions.mac)) +
+          secondary('close', 'Zdecyduję później')
+      break
+    case 'active':
+      title = 'Trwa odtwarzanie ' + where(other())
+      body =
+        '<p>Synchronizacja zmieni pozycję na aktywnym urządzeniu. Możesz zostawić słuchanie bez zmian.</p>' +
+        primary('close', 'Zostaw bez zmian') +
+        secondary('syncOk', 'Wstrzymaj i synchronizuj')
+      break
+    case 'notice':
+      title = 'Gra na Macu'
+      body =
+        Date.now() >= s.noticeUntil
+          ? '<p>Powiadomienie wygasło. Odtwarzanie na Macu trwa nadal.</p>' +
+            primary('close', 'Otwórz odtwarzacz')
+          : fact(esc(b.title), rate(b.speed)) +
+            '<p>Dotknij, aby kontynuować na telefonie. Do tego czasu Mac będzie grał.</p>' +
+            primary(
+              'noticeAccept',
+              'Przejmij · <span id="noticeTime">' +
+                time(Math.ceil((s.noticeUntil - Date.now()) / 1000)) +
+                '</span>',
+            ) +
+            secondary('noticeCancel', 'Zostaw na Macu')
+      break
+    case 'unknown':
+      title = 'Czy odtwarzanie się zaczęło?'
+      body =
+        '<p>Brak potwierdzenia z ' +
+        (s.origin === 'android' ? 'Maca' : 'telefonu') +
+        '. Odtwarzanie ' +
+        where(s.origin) +
+        ' pozostaje wstrzymane do sprawdzenia wyniku.</p>' +
+        primary('verify', 'Sprawdź wynik') +
+        secondary('close', 'Zamknij')
+      break
+    case 'unpair':
+      title = 'Odłączyć urządzenie?'
+      body =
+        '<p>' +
+        peer() +
+        ' straci dostęp do nowych zmian. Książki i postęp pozostaną na obu urządzeniach.</p>' +
+        primary('disconnect', 'Odłącz urządzenie') +
+        secondary('close', 'Anuluj')
+      break
+    case 'pair':
+      title = phone() ? 'Połącz z Makiem' : 'Dodaj telefon'
+      body = s.codeUsed
+        ? '<p class="warn">Ten kod został już wykorzystany. Wygeneruj nowy kod na Macu.</p>' +
+          primary('renew', 'Nowy kod na Macu')
+        : expired()
+          ? '<p class="warn">Kod wygasł. Poproś o nowy kod na Macu.</p>' + primary('renew', 'Nowy kod na Macu')
+          : phone()
+            ? (s.addressFound
+                ? '<p>Znaleziono Maca. Wpisz teraz 12 znaków kodu z jego ekranu.</p>'
+                : '<p>Na Macu wybierz „Dodaj telefon”. Zeskanuj kod QR lub wpisz 12 znaków z ekranu Maca.</p>') +
+              action('showMac', 'Pokaż kod na Macu', 'lineAction') +
+              primary('scan', 'Symuluj skanowanie QR') +
+              '<input id="code" maxlength="14" placeholder="Kod z Maca" aria-label="Kod z Maca">' +
+              secondary('manual', 'Sprawdź kod') +
+              action('address:pair', 'Wpisz adres Maca ręcznie', 'lineAction') +
+              '<small id="pairError" role="alert"></small>'
+            : '<p>Zeskanuj kod w aplikacji na telefonie. Oba urządzenia muszą być w tej samej sieci.</p><div class="qr">' +
+              codes[s.code].qr +
+              '</div><strong class="code">' +
+              codes[s.code].key +
+              '</strong><p id="expiry">Kod jednorazowy · ' +
+              time(remaining()) +
+              '</p>' +
+              primary('showPhone', 'Przejdź na telefon') +
+              action('address:pair', 'Pokaż adres tego Maca', 'lineAction')
+      break
+    case 'confirmPair':
+      title = 'Połączyć te urządzenia?'
+      body =
+        '<p>Pixel 9 i MacBook Pro będą wymieniać katalog, pozycje i ustawienia w sieci lokalnej. Pliki audio pozostaną na urządzeniach.</p>' +
+        primary('confirm', 'Połącz') +
+        secondary('close', 'Anuluj')
+      break
+    case 'mobileMenu':
+      title = 'PG Audiobook Player'
+      body = ['player', 'library', 'settings', 'chapters', 'mini', 'notch']
+        .map((a, k) =>
+          secondary(a, ['Odtwarzacz', 'Biblioteka', 'Ustawienia', 'Rozdziały', 'Miniodtwarzacz', 'Notch'][k]),
+        )
+        .join('')
+      break
+    case 'import':
+      title = 'Dodaj książki'
+      body =
+        choice('addLibrary', 'Dodaj bibliotekę', 'Skanuje folder i podfoldery w poszukiwaniu wszystkich książek') +
+        choice('addBook', 'Dodaj książkę', 'Traktuje cały wybrany folder jako jedną książkę') +
+        '<div class="detailRows">' +
+        row('sources', 'Foldery z książkami', s.sources.length) +
+        '</div>' +
+        '<small>Pliki pozostają na swoim miejscu. Aplikacja tylko je czyta.</small>'
+      break
+    case 'split':
+      title = 'Jak podzielić te pliki?'
+      body =
+        '<p>Nagrania z wakacji · 24 pliki MP3 w 3 podfolderach. Wybór zapamiętamy dla tego folderu.</p>' +
+        choice('splitOk:1', 'Jedna książka', 'Wszystkie pliki po kolei') +
+        choice('splitOk:3', 'Książka na podfolder', '3 książki') +
+        choice('splitOk:24', 'Książka na plik', '24 książki') +
+        choice('splitOk:0', 'Pomiń', 'Nie dodawaj tych plików')
+      break
+    case 'sources':
+      title = 'Foldery z książkami'
+      body =
+        (s.sources
+          .map((src, k) =>
+            row(
+              'source:' + k,
+              esc(src.name),
+              src.lost ? 'Brak dostępu' : plural(src.ids.length, 'książka', 'książki', 'książek'),
+            ),
+          )
+          .join('') || '<p>Brak dodanych folderów.</p>') +
+        primary('import', 'Dodaj książki') +
+        secondary('rescan', 'Sprawdź zmiany teraz') +
+        '<small>Foldery sprawdzamy też przy uruchomieniu i powrocie do aplikacji.</small>'
+      break
+    case 'source': {
+      const src = s.sources[i]
+      if (!src) {
+        title = 'Foldery z książkami'
+        body = '<p>Folder został usunięty.</p>' + primary('sources', 'Wróć do listy')
+        break
+      }
+      title = esc(src.name)
+      back = 'sources'
+      body =
+        (src.lost
+          ? '<p class="warn">Brak dostępu do folderu. Postęp i historia są zachowane.</p>' +
+            primary('restoreAccess:' + src.ids[0], 'Przywróć dostęp')
+          : src.sub.length
+            ? '<h3>Podfoldery w bibliotece</h3>' +
+              src.sub.map((name, k) => checkRow(esc(name), `sources.${i}.in.${k}`, src.in[k])).join('') +
+              '<small>Odznaczenie ukrywa podfolder. Nie usuwa plików ani historii.</small>'
+            : '<p>Folder zawiera ' + plural(src.ids.length, 'książkę', 'książki', 'książek') + '.</p>') +
+        secondary('rescan', 'Sprawdź zmiany teraz') +
+        secondary('moved:' + i, 'Zmień lokalizację') +
+        action('dropSource:' + i, 'Usuń z biblioteki', 'secondary danger')
+      break
+    }
+    case 'dropSource':
+      title = 'Usunąć folder z biblioteki?'
+      back = 'source:' + i
+      body =
+        '<p>Książki z folderu „' +
+        esc(s.sources[i]?.name || '') +
+        '” będą niedostępne na tym urządzeniu. Pliki, postęp i historia pozostaną.</p>' +
+        primary('dropSourceOk:' + i, 'Usuń z biblioteki') +
+        secondary('source:' + i, 'Anuluj')
+      break
+    case 'arrange': {
+      const v = view(),
+        visBooks = s.items.filter(visible),
+        any = (label, list) => [
+          ['', label],
+          ...[...new Set(list)].filter(Boolean).sort((a, b) => a.localeCompare(b, 'pl')),
+        ]
+      title = 'Sortuj i filtruj'
+      body =
+        optionRow('Sortowanie', 'view.sort', sorts, v.sort) +
+        optionRow(
+          'Kierunek',
+          'view.desc',
+          [
+            ['', 'Rosnąco'],
+            ['1', 'Malejąco'],
+          ],
+          v.desc,
+        ) +
+        (s.filter === 'Serie' ? checkRow('Grupuj serie', 'group', s.group) : '') +
+        '<h3>Filtry</h3>' +
+        optionRow(
+          'Stan',
+          'view.status',
+          [['', 'Każdy'], 'Nierozpoczęta', 'W trakcie', 'Ukończona', 'Odłożona'],
+          v.status,
+        ) +
+        optionRow(
+          'Dostępność',
+          'view.where',
+          [
+            ['', 'Każda'],
+            ['local', 'Lokalnie'],
+            ['other', phone() ? 'Tylko na Macu' : 'Tylko na telefonie'],
+            ['both', 'Na obu urządzeniach'],
+            ['none', 'Niedostępne'],
+          ],
+          v.where,
+        ) +
+        optionRow('Autor', 'view.author', any('Każdy', visBooks.map((x) => x.author)), v.author) +
+        optionRow(
+          'Seria',
+          'view.series',
+          [...any('Każda', visBooks.map(seriesOf)), ['-', 'Bez serii']],
+          v.series,
+        ) +
+        optionRow('Lektor', 'view.reader', any('Każdy', visBooks.map((x) => x.reader)), v.reader) +
+        optionRow('Format', 'view.format', any('Każdy', visBooks.map((x) => x.format)), v.format) +
+        optionRow('Folder', 'view.source', any('Każdy', s.sources.map((x) => x.name)), v.source) +
+        checkRow('Tylko z problemami', 'view.trouble', v.trouble) +
+        primary('close', 'Pokaż książki') +
+        (filterCount() ? secondary('clearView', 'Wyczyść filtry') : '')
+      break
+    }
+    case 'bulk':
+      title = 'Zaznaczone: ' + (s.picked?.length || 0)
+      body =
+        secondary('bulkDo:done', 'Oznacz jako ukończone') +
+        secondary('bulkDo:aside', 'Odłóż') +
+        secondary('bulkSeries', 'Przypisz serię') +
+        secondary('bulkDo:tags', 'Odśwież metadane') +
+        secondary('bulkDo:check', 'Sprawdź pliki')
+      break
+    case 'bulkSeries':
+      title = 'Przypisz serię'
+      back = 'bulk'
+      body =
+        field('e-series', 'Nazwa serii', '') +
+        '<small>Numery tomów ustawisz w szczegółach każdej książki.</small>' +
+        primary('bulkDo:series', 'Zapisz')
+      break
+    case 'editBook':
+      title = 'Edytuj dane książki'
+      back = 'details:' + i
+      body =
+        field('e-title', 'Tytuł', b.title) +
+        field('e-author', 'Autor', b.author) +
+        field('e-series', 'Seria', seriesOf(b)) +
+        field('e-vol', 'Tom', isNaN(volume(b)) ? '' : String(volume(b)).replace('.', ',')) +
+        '<small id="editError" class="warn" role="alert"></small>' +
+        primary('saveBook:' + i, 'Zapisz') +
+        secondary('pickCover:' + i, 'Wybierz okładkę z pliku') +
+        (b.original ? secondary('fromFiles:' + i, 'Przywróć dane z plików') : '')
+      break
+    case 'files': {
+      const bad = s.fault === 'damaged' && s.faultId === i,
+        unknownDur = s.fault === 'nolen' && s.faultId === i,
+        list = files(b)
+      title = 'Pliki i kolejność'
+      back = 'details:' + i
+      body =
+        list
+          .map(
+            (f, k) =>
+              `<div class="between fileRow"><span>${esc(f.name)}<small class="${(bad && k === fileAt(b)) || (unknownDur && k === list.length - 1) ? 'warn' : ''}">${bad && k === fileAt(b) ? 'Nie można odczytać' : unknownDur && k === list.length - 1 ? 'Nieznana długość' : time(f.len)}</small></span>${
+                list.length > 1
+                  ? btn(`up:${i},${k}`, 'Wyżej', 'arrow-up').replace('<button', '<button' + (k ? '' : ' disabled')) +
+                    btn(`down:${i},${k}`, 'Niżej', 'arrow-down').replace(
+                      '<button',
+                      '<button' + (k < list.length - 1 ? '' : ' disabled'),
+                    )
+                  : ''
+              }</div>`,
+          )
+          .join('') +
+        (b.id === 0
+          ? '<h3>Kopie na tym urządzeniu</h3>' +
+            optionRow('Preferowana lokalizacja', 'copy', ['Audiobooki', 'Pobrane'], s.copy)
+          : fact('Folder', esc(sourceOf(b)?.name || 'Brak dostępu'))) +
+        (bad ? primary('damagedRetry', 'Spróbuj ponownie') : '') +
+        (unknownDur ? primary('nolenRetry', 'Sprawdź ponownie') : '') +
+        (b.order ? secondary('fileOrder:' + i, 'Przywróć kolejność z plików') : '') +
+        '<small>Kolejność jest wspólna dla telefonu i Maca. Nazwy plików się nie zmieniają.</small>'
+      break
+    }
+    case 'forget':
+      title = 'Usunąć dane książki?'
+      back = 'details:' + i
+      body =
+        '<p>Postęp, historia i rozdziały książki „' +
+        esc(b.title) +
+        '” znikną z telefonu i Maca. Tego nie można cofnąć. Jeśli pliki wrócą, zaczniesz od początku.</p>' +
+        action('forgetOk:' + i, 'Usuń dane książki', 'primary danger') +
+        secondary('details:' + i, 'Zostaw')
+      break
+    case 'finished': {
+      const next = nextVolume(b)
+      title = 'Ukończono książkę'
+      body = next
+        ? '<p>Następny tom: ' +
+          esc(next.title) +
+          (next.series ? ' (' + esc(next.series) + ')' : '') +
+          ' · ' +
+          duration(next.len / next.speed) +
+          '</p>' +
+          primary('open:' + next.id, 'Otwórz następny tom') +
+          secondary('close', 'Nie teraz') +
+          '<small>Odtwarzanie nie zacznie się samo.</small>'
+        : '<p>Oznaczono „' + esc(b.title) + '” jako ukończoną.</p>' + primary('close', 'Gotowe')
+      break
+    }
+    case 'bigJump':
+      title = 'Zaliczyć postęp do ' + time(b.pos) + '?'
+      body =
+        '<p>Najdalszy postęp to ' +
+        time(b.far) +
+        '. Po dużym skoku zmieni się po 30 s słuchania bez przerwy albo od razu, gdy go zaliczysz.</p>' +
+        primary('acceptFar', 'Zalicz postęp') +
+        secondary('toFar', 'Wróć do ' + time(b.far)) +
+        secondary('close', 'Nie teraz')
+      break
+    case 'finishAsk':
+      title = 'Oznaczyć jako ukończoną?'
+      body =
+        '<p>Koniec nagrania został osiągnięty po dużym skoku. Najdalszy postęp nadal wynosi ' +
+        percent(b) +
+        '%.</p>' +
+        primary('finish:' + s.id, 'Oznacz jako ukończoną') +
+        secondary('toFar', 'Wróć do ' + time(b.far))
+      break
+    case 'damaged':
+      title = 'Nie można odtworzyć pliku'
+      body =
+        '<p>' +
+        esc(files(at)[fileAt(at)].name) +
+        ' jest uszkodzony. Odtwarzanie zatrzymano na ' +
+        time(at.pos) +
+        '.</p>' +
+        primary('damagedRetry', 'Spróbuj ponownie') +
+        (fileAt(at) < at.parts - 1 ? secondary('skipFile', 'Pomiń plik') : '') +
+        secondary('files:' + at.id, 'Pokaż szczegóły')
+      break
+    case 'changed':
+      title = 'Czy to ta sama książka?'
+      body =
+        '<p>' +
+        esc(files(at)[1]?.name || files(at)[0].name) +
+        ' ma inną zawartość niż wcześniej. Do wyboru pozycja nie przenosi się między urządzeniami.</p>' +
+        choice('changedOk:1', 'Tak, to samo nagranie', 'Zachowaj postęp. Poprzednie miejsce zostanie w historii.') +
+        choice('changedOk:0', 'Nie, inne nagranie', 'Dodaj jako osobną książkę. Obecny postęp pozostanie.') +
+        secondary('close', 'Zdecyduję później')
+      break
+    case 'storage':
+      title = 'Postęp nie zapisuje się'
+      body =
+        '<p>Na urządzeniu brakuje miejsca. Możesz słuchać dalej, a aplikacja ponawia zapis. Jeśli ją zamkniesz, wrócisz do ' +
+        time(s.savedAt ?? book().pos) +
+        '.</p><p>Przenoszenie i Synchronizuj czekają na udany zapis.</p>' +
+        primary('storageRetry', 'Zapisz teraz') +
+        secondary('close', 'Słuchaj dalej')
+      break
+    case 'wake':
+      title = 'Wybudzanie Maca'
+      body =
+        '<p>Telefon gra dalej, dopóki Mac nie będzie gotowy.</p><p id="wakeTime">Pozostało ' +
+        Math.max(0, Math.ceil((s.wakeUntil - Date.now()) / 1000)) +
+        ' s</p>' +
+        primary('wakeSuccess', 'Symuluj wybudzenie') +
+        secondary('wakeFail', 'Symuluj brak odpowiedzi') +
+        secondary('close', 'Anuluj')
+      break
+    case 'wakeFailed':
+      title = 'Mac się nie wybudził'
+      body =
+        '<p>Telefon gra dalej. Otwórz MacBooka i spróbuj ponownie.</p>' +
+        primary('transfer', 'Wybudź i przenieś') +
+        secondary('close', 'Zostań na telefonie')
+      break
+    case 'both':
+      title = 'Gra na telefonie'
+      body =
+        '<p>Po połączeniu grały oba urządzenia. Mac zatrzymał odtwarzanie i zapisał miejsce ' +
+        time(s.items[1].pos) +
+        ' w książce „' +
+        esc(s.items[1].title) +
+        '”.</p>' +
+        primary('transfer', 'Przejmij z telefonu') +
+        secondary('close', 'Zostaw na telefonie')
+      break
+    case 'address':
+      title = phone() ? 'Adres Maca' : 'Adres tego Maca'
+      back = num || s.backFromAddress || 'devices'
+      body = phone()
+        ? '<p>Znajdziesz go na Macu w oknie Urządzenia.</p>' +
+          field('macAddress', 'Adres w sieci lokalnej', '') +
+          '<small id="addressError" class="warn" role="alert"></small>' +
+          primary('addressOk', 'Połącz')
+        : '<p>Wpisz ten adres na telefonie, jeśli nie może znaleźć Maca w sieci lokalnej.</p><strong class="code">192.168.1.24</strong>' +
+          primary('close', 'Gotowe')
+      break
+    case 'rewind': {
+      const r = s.rewind,
+        backOpts = [0, 3, 5, 10, 15, 30, 60, 180, 300].map((n) => [n, n < 60 ? n + ' s' : n / 60 + ' min'])
+      const line = (k, label, times) =>
+        `<h3>${label}</h3>` +
+        optionRow('Przerwa', `rewind.steps.${k}.after`, times, r.steps[k].after) +
+        optionRow('Cofnij o', `rewind.steps.${k}.back`, backOpts, r.steps[k].back)
+      title = 'Cofanie po przerwie'
+      body =
+        checkRow('Cofaj przy wznowieniu', 'rewind.on', r.on) +
+        (r.on
+          ? '<small>Przerwa do progu krótkiej przerwy nie cofa nagrania.</small>' +
+            line(0, 'Krótka przerwa', [
+              [10, 'ponad 10 s'],
+              [30, 'ponad 30 s'],
+              [60, 'ponad 1 min'],
+            ]) +
+            line(1, 'Dłuższa przerwa', [
+              [120, 'od 2 min'],
+              [300, 'od 5 min'],
+              [900, 'od 15 min'],
+            ]) +
+            line(2, 'Długa przerwa', [
+              [1800, 'ponad 30 min'],
+              [3600, 'ponad 1 godz.'],
+              [28800, 'ponad 8 godz.'],
+            ])
+          : '') +
+        '<small>Cofanie nie przechodzi przed początek rozdziału i nie działa przy przenoszeniu. Ustawienie jest wspólne dla telefonu i Maca.</small>' +
+        primary('close', 'Gotowe') +
+        secondary('rewindReset', 'Przywróć domyślne')
+      break
+    }
+    case 'backups':
+      title = 'Kopie zapasowe'
+      body =
+        '<p>Kopia powstaje raz na dobę. Zostają trzy ostatnie.</p>' +
+        s.backups.map((d, k) => row('restore:b' + k, esc(d), 'Przywróć')).join('') +
+        primary('backupNow', 'Utwórz kopię teraz')
+      break
+    case 'restore': {
+      const old = num[0] === 'b',
+        from = old
+          ? 'kopii z ' + s.backups[+num[1]]
+          : ['kopii z ' + s.backups[1], 'danych z drugiego urządzenia', 'pliku eksportu', ''][i]
+      title = from ? 'Przywrócić dane?' : 'Zacząć od pustej biblioteki?'
+      back = old ? 'backups' : ''
+      body =
+        '<p>' +
+        (from
+          ? 'Biblioteka wróci do ' + esc(from) + '. Późniejsze zmiany z tego urządzenia znikną.'
+          : 'Postęp i historia nie zostaną przywrócone. Uszkodzony plik pozostanie zabezpieczony.') +
+        (old ? ' Przed zmianą powstanie kopia obecnych danych.' : '') +
+        '</p>' +
+        primary('restoreOk:' + num, from ? 'Przywróć dane' : 'Zacznij od nowa') +
+        secondary(old ? 'backups' : 'close', 'Anuluj')
+      break
+    }
+    case 'export':
+      title = 'Eksportuj bibliotekę'
+      body =
+        '<p>Plik zawiera tytuły, okładki, postęp, historię, rozdziały i ustawienia. <strong>Nie jest zaszyfrowany.</strong></p><p>Nie zawiera nagrań, ścieżek do plików ani danych połączenia.</p>' +
+        primary('exportOk', 'Zapisz plik') +
+        secondary('close', 'Anuluj')
+      break
+    case 'preview':
+      title = 'Podgląd importu'
+      body =
+        fact('Nowe książki', 3) +
+        fact('Nowszy postęp', 2) +
+        fact('Bez zmian', 4) +
+        '<h3>Różne miejsca</h3>' +
+        optionRow(
+          'Diuna',
+          'incoming.place1',
+          [
+            ['here', 'Tutaj · 14:14:00'],
+            ['file', 'Z pliku · 13:02:40'],
+          ],
+          s.incoming.place1,
+        ) +
+        optionRow(
+          'Solaris',
+          'incoming.place2',
+          [
+            ['here', 'Tutaj · 3:15:43'],
+            ['file', 'Z pliku · 2:48:10'],
+          ],
+          s.incoming.place2,
+        ) +
+        '<h3>Różne dane książki</h3>' +
+        optionRow(
+          'Bieguni',
+          'incoming.data',
+          [
+            ['here', 'Zachowaj obecne'],
+            ['file', 'Weź z pliku'],
+          ],
+          s.incoming.data,
+        ) +
+        '<h3>Usunięte tutaj po eksporcie</h3>' +
+        checkRow('Przywróć „Ferdydurke”', 'incoming.deleted', s.incoming.deleted) +
+        primary('previewOk', 'Wprowadź zmiany') +
+        secondary('close', 'Anuluj') +
+        '<small>Najpierw powstanie kopia. Niewybrane miejsce trafi do historii. Usunięcia z pliku nie kasują obecnych książek.</small>'
+      break
+    case 'report':
+      title = 'Raport diagnostyczny'
+      body =
+        '<p>Zawiera wersje aplikacji i systemu, model urządzenia, ostatnie błędy oraz stan bazy, plików, synchronizacji i przeniesień.</p><p>Nie zawiera nagrań, tytułów, pełnych ścieżek ani danych połączenia. Aplikacja nigdzie go nie wysyła.</p>' +
+        primary('reportOk', 'Zapisz raport') +
+        secondary('close', 'Anuluj')
+      break
+  }
+  return `<div class="veil"><section class="sheet" data-kind="${esc(s.dialog)}" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><div class="sheetHead">${back ? btn(back, 'Wróć', 'arrow-left') : ''}<h2 id="dialogTitle">${title}</h2>${btn('close', 'Zamknij', 'x')}</div>${body}</section></div>`
+}
+
+let MAC_LIBRARY_VIEWS = [
+  { name: 'Kontynuuj', icon: 'book-open' },
+  { name: 'Wszystkie książki', icon: 'library' },
+  { name: 'Ostatnio dodane', icon: 'clock' },
+  { name: 'Autorzy', icon: 'users' },
+  { name: 'Serie', icon: 'layers' },
+  { name: 'Ukończone', icon: 'check' },
+  { name: 'Wymaga uwagi', icon: 'circle-alert', warn: true },
+]
+
+function macTrafficHtml(small) {
+  let sz = small ? ' macDot-sm' : ''
+  return (
+    '<div class="macTraffic" aria-hidden="true">' +
+    '<span class="macDot macDot-close' +
+    sz +
+    '"></span>' +
+    '<span class="macDot macDot-min' +
+    sz +
+    '"></span>' +
+    '<span class="macDot macDot-zoom' +
+    sz +
+    '"></span>' +
+    '</div>'
+  )
+}
+
+function macChapterBarHtml(b, posSec) {
+  const total = b.len
+  const segs = b.chapters.map(({ start }, i) => ({ start, end: end(i), weight: end(i) - start }))
+
+  let html =
+    '<div class="macBookBar" role="progressbar" aria-label="Postęp książki z podziałem na rozdziały" aria-valuemin="0" aria-valuemax="' +
+    Math.round(total) +
+    '" aria-valuenow="' +
+    Math.round(posSec) +
+    '">'
+
+  for (let k = 0; k < segs.length; k++) {
+    let seg = segs[k]
+    let width = Math.max(1, seg.end - seg.start)
+    let ratio = Math.max(0, Math.min(1, (posSec - seg.start) / width))
+    html +=
+      '<span class="macBookSeg" style="flex:' +
+      seg.weight +
+      ' 1 0">' +
+      '<span class="macBookSegFill" style="transform:scaleX(' +
+      ratio.toFixed(4) +
+      ')"></span>' +
+      '</span>'
+  }
+
+  return html + '</div>'
+}
+
+function macPageTitle() {
+  if (s.page === 'library') return s.filter || 'Wszystkie książki'
+  if (s.page === 'settings') return 'Ustawienia'
+  if (s.page === 'chapters') return 'Rozdziały'
+  return 'Odtwarzacz'
+}
+
+function macIconAction(act, label, iconName, extraClass, pressed, size, warnDot) {
+  let cls = 'macIconBtn' + (extraClass ? ' ' + extraClass : '')
+  let ariaPressed = typeof pressed === 'boolean' ? ' aria-pressed="' + (pressed ? 'true' : 'false') + '"' : ''
+  return (
+    '<button type="button" class="' +
+    cls +
+    '" data-a="' +
+    esc(act) +
+    '" aria-label="' +
+    esc(label) +
+    '" title="' +
+    esc(label) +
+    '"' +
+    ariaPressed +
+    '>' +
+    icon(iconName, size || 16) +
+    (warnDot ? '<span class="macBtnBadge" aria-hidden="true"></span>' : '') +
+    '</button>'
+  )
+}
+
+function macTopbarHtml(b) {
+  let showRightActive = !!(s.right && s.page !== 'chapters')
+  let chaptersPageActive = s.page === 'chapters'
+  let metaText = s.page === 'player' ? '' : b.title
+  let issue = issueNow()
+
+  return (
+    '<header class="macTopbar">' +
+    '<div class="macTopLeft">' +
+    macTrafficHtml(false) +
+    macIconAction(
+      'toggleLeft',
+      s.left ? 'Ukryj nawigację' : 'Pokaż nawigację',
+      'panel-left',
+      'macBtnLeftDesktop' + (s.left ? ' macIconBtn-active' : ''),
+      !!s.left,
+      16,
+      false,
+    ) +
+    macIconAction('mobileMenu', 'Otwórz menu', 'menu', 'macBtnMenu', null, 18, false) +
+    '<div class="macTitleGroup">' +
+    '<span class="macTopTitle">' +
+    esc(macPageTitle()) +
+    '</span>' +
+    (metaText ? '<span class="macTopMeta">' + esc(metaText) + '</span>' : '') +
+    '</div>' +
+    '</div>' +
+    '<div class="macTopRight">' +
+    '<button type="button" class="macToolBtn macToolBtn-sync" data-a="sync" aria-label="Synchronizuj" title="Synchronizuj pozycję bez odtwarzania">' +
+    icon(issue ? 'circle-alert' : 'refresh-cw', 16) +
+    '<span class="macSyncLabel">Synchronizuj</span>' +
+    '</button>' +
+    macIconAction('devices', 'Urządzenia i parowanie', 'smartphone', '', null, 16, issue) +
+    '<span class="macTopSep" aria-hidden="true"></span>' +
+    '<div class="macModeGroup" role="group" aria-label="Tryb okna macOS">' +
+    macIconAction('mini', 'Miniodtwarzacz', 'picture-in-picture-2', '', false, 16, false) +
+    macIconAction('notch', 'Tryb przy notchu', 'panel-top', '', false, 16, false) +
+    '</div>' +
+    '<span class="macTopSep" aria-hidden="true"></span>' +
+    macIconAction(
+      'toggleRight',
+      showRightActive ? 'Ukryj rozdziały' : 'Pokaż rozdziały',
+      'panel-right',
+      'macBtnRightDesktop' + (showRightActive ? ' macIconBtn-active' : ''),
+      showRightActive,
+      16,
+      false,
+    ) +
+    macIconAction(
+      'chapters',
+      'Rozdziały',
+      'list-music',
+      'macBtnChaptersNarrow' + (chaptersPageActive ? ' macIconBtn-active' : ''),
+      chaptersPageActive,
+      16,
+      false,
+    ) +
+    '</div>' +
+    '</header>'
+  )
+}
+
+function macNavBtnHtml(act, label, iconName, active, dotClass) {
+  return (
+    '<button type="button" class="macNavItem' +
+    (active ? ' macNavItem-active' : '') +
+    '" data-a="' +
+    esc(act) +
+    '"' +
+    (active ? ' aria-current="page"' : '') +
+    '>' +
+    '<span class="macNavIcon">' +
+    icon(iconName, 16) +
+    '</span>' +
+    '<span class="macNavText">' +
+    esc(label) +
+    '</span>' +
+    (dotClass ? '<span class="macStatusDot ' + dotClass + '" aria-hidden="true"></span>' : '') +
+    '</button>'
+  )
+}
+
+function macSidebarHtml(isPlaying) {
+  let activeFilter = s.filter || 'Wszystkie książki'
+  let issue = issueNow()
+  let hasTroubles = troubles().length > 0
+  let libraryRows = ''
+
+  for (let i = 0; i < MAC_LIBRARY_VIEWS.length; i++) {
+    let v = MAC_LIBRARY_VIEWS[i]
+    let isCurrent = s.page === 'library' && activeFilter === v.name
+    libraryRows += macNavBtnHtml(
+      'filter:' + v.name,
+      v.name,
+      v.icon,
+      isCurrent,
+      v.warn && hasTroubles ? 'macStatusDot-warn' : '',
+    )
+  }
+
+  return (
+    '<aside class="macSidebar" aria-label="Nawigacja">' +
+    '<div class="macNavGroup">' +
+    '<div class="macNavLabel">Słuchanie</div>' +
+    '<div class="macNavList">' +
+    macNavBtnHtml(
+      'player',
+      'Odtwarzacz',
+      'headphones',
+      s.page === 'player',
+      isPlaying ? 'macStatusDot-live' : '',
+    ) +
+    macNavBtnHtml('details', 'Szczegóły książki', 'info', false, '') +
+    '</div>' +
+    '</div>' +
+    '<div class="macNavGroup">' +
+    '<div class="macNavLabel">Biblioteka</div>' +
+    '<div class="macNavList">' +
+    libraryRows +
+    '</div>' +
+    '</div>' +
+    '<div class="macSidebarFoot">' +
+    macNavBtnHtml('devices', 'Urządzenia', 'smartphone', false, issue ? 'macStatusDot-warn' : '') +
+    macNavBtnHtml('settings', 'Ustawienia', 'settings-2', s.page === 'settings', '') +
+    '</div>' +
+    '</aside>'
+  )
+}
+
+function macMainHtml(b) {
+  let content = ''
+  let stageCls = 'macStage'
+
+  if (s.page === 'library') {
+    stageCls += ' macStage-library'
+    content = library()
+  } else if (s.page === 'settings') {
+    content = settings()
+  } else if (s.page === 'chapters') {
+    content =
+      '<div class="macPageBack">' +
+      '<button type="button" class="macToolBtn macToolBtn-quiet" data-a="player">' +
+      icon('arrow-left', 16) +
+      '<span>Wróć do odtwarzacza</span>' +
+      '</button>' +
+      '<span class="macPageBackMeta">' +
+      esc(b.title) +
+      '</span>' +
+      '</div>' +
+      chapters()
+  } else {
+    content = player()
+  }
+
+  let dock =
+    s.page !== 'player'
+      ? '<div class="macDock" aria-label="Kompaktowy odtwarzacz"><div class="macDockInner">' +
+        compact() +
+        '</div></div>'
+      : ''
+
+  return (
+    '<main class="macCenter">' +
+    banner() +
+    '<div class="macScroll scroll">' +
+    '<div class="' +
+    stageCls +
+    '">' +
+    content +
+    '</div>' +
+    '</div>' +
+    dock +
+    '</main>'
+  )
+}
+
+function macInspectorHtml() {
+  return (
+    '<aside class="macInspector" aria-label="Rozdziały">' +
+    '<div class="macInspHead">' +
+    '<span class="macInspTitle">Rozdziały</span>' +
+    macIconAction('toggleRight', 'Ukryj rozdziały', 'x', 'macIconBtn-sm', null, 16, false) +
+    '</div>' +
+    '<div class="macInspBody">' +
+    chapters() +
+    '</div>' +
+    '</aside>'
+  )
+}
+
+function macFullView() {
+  if (blocked()) {
+    return (
+      '<div class="macWindow macMode-mac">' +
+      '<header class="macTopbar"><div class="macTopLeft">' +
+      macTrafficHtml(false) +
+      '<div class="macTitleGroup"><span class="macTopTitle">PG Audiobook Player</span></div></div></header>' +
+      '<div class="macBody"><main class="macCenter"><div class="macScroll scroll"><div class="macStage">' +
+      blockPage() +
+      '</div></div></main></div></div>'
+    )
+  }
+  let b = book()
+  let isPlaying = playing()
+  let showRight = !!(s.right && s.page !== 'chapters')
+
+  return (
+    '<div class="macWindow macMode-mac">' +
+    macTopbarHtml(b) +
+    '<div class="macBody">' +
+    (s.left ? macSidebarHtml(isPlaying) : '') +
+    macMainHtml(b) +
+    (showRight ? macInspectorHtml() : '') +
+    '</div>' +
+    '</div>'
+  )
+}
+
+function macMiniView() {
+  if (blocked()) return macFullView()
+  let b = book()
+  let ch = chapter()
+  let isPlaying = playing()
+  let posSec = book().pos
+  let speedLabel = rate(book().speed)
+  let issue = issueNow()
+  let backStep = s.prev
+  let nextStep = s.next
+
+  return (
+    '<div class="macWindow macMode-mini">' +
+    '<div class="macDeskBar" aria-hidden="true">' +
+    '<span class="macDeskBrand">PG Audiobook</span>' +
+    '<span class="macDeskMeta">' +
+    (s.pin ? 'Miniodtwarzacz na wierzchu' : 'Miniodtwarzacz') +
+    '</span>' +
+    '</div>' +
+    '<div class="macMiniStage">' +
+    '<section class="macMiniCard" aria-label="Miniodtwarzacz">' +
+    '<div class="macMiniBar">' +
+    '<div class="macMiniBarLeft">' +
+    macTrafficHtml(true) +
+    '<span class="macMiniState">' +
+    (s.pin ? 'Na wierzchu' : 'Miniodtwarzacz') +
+    '</span>' +
+    '</div>' +
+    '<div class="macMiniBarRight">' +
+    macIconAction(
+      'pin',
+      s.pin ? 'Odepnij z wierzchu' : 'Zawsze na wierzchu',
+      'pin',
+      'macIconBtn-sm' + (s.pin ? ' macIconBtn-active' : ''),
+      !!s.pin,
+      16,
+      false,
+    ) +
+    macIconAction('notch', 'Przełącz na tryb przy notchu', 'panel-top', 'macIconBtn-sm', null, 16, false) +
+    macIconAction('mac', 'Wróć do pełnego okna', 'maximize-2', 'macIconBtn-sm', null, 16, false) +
+    '</div>' +
+    '</div>' +
+    '<div class="macMiniBook">' +
+    (s.hide[0] ? '' : '<div class="macCoverBox macMiniCover">' + cover() + '</div>') +
+    '<div class="macMiniMeta">' +
+    '<div class="macMiniTitle">' +
+    esc(b.title) +
+    '</div>' +
+    (b.author ? '<div class="macMiniAuthor">' + esc(b.author) + '</div>' : '') +
+    '<div class="macMiniChapter">' +
+    esc(ch.name) +
+    '</div>' +
+    '</div>' +
+    macIconAction('details', 'Szczegóły książki', 'info', 'macIconBtn-sm', null, 16, false) +
+    '</div>' +
+    '<div class="macMiniProgress">' +
+    macChapterBarHtml(b, posSec) +
+    '<div class="macMiniTimeRow">' +
+    '<span class="macMiniTimeNow macTabular">' +
+    esc(time(posSec)) +
+    '</span>' +
+    '<span class="macMiniTimeMeta">' +
+    '<span class="macTabular">' +
+    esc(speedLabel) +
+    '</span>' +
+    (isPlaying ? '<span class="macStatusDot macStatusDot-live" aria-hidden="true"></span>' : '') +
+    '<span>' +
+    (isPlaying ? 'Odtwarzanie' : remote() ? 'Gra na telefonie' : 'Pauza') +
+    '</span>' +
+    '</span>' +
+    '</div>' +
+    '</div>' +
+    '<div class="macMiniControls">' +
+    '<button type="button" class="macSkipBtn macTabular" data-a="back15" aria-label="Cofnij o ' +
+    backStep +
+    ' s" title="Cofnij o ' +
+    backStep +
+    ' s">' +
+    icon('rotate-ccw', 16) +
+    '<span>' +
+    backStep +
+    '</span>' +
+    '</button>' +
+    '<button type="button" class="macPlayBtn" data-a="play" aria-label="' +
+    (isPlaying ? 'Pauza' : remote() ? 'Przejmij z telefonu' : 'Odtwórz') +
+    '" title="' +
+    (isPlaying ? 'Pauza' : remote() ? 'Przejmij z telefonu' : 'Odtwórz') +
+    '">' +
+    icon(isPlaying ? 'pause' : 'play', 20) +
+    '</button>' +
+    '<button type="button" class="macSkipBtn macTabular" data-a="next15" aria-label="Przewiń o ' +
+    nextStep +
+    ' s" title="Przewiń o ' +
+    nextStep +
+    ' s">' +
+    '<span>' +
+    nextStep +
+    '</span>' +
+    icon('rotate-cw', 16) +
+    '</button>' +
+    '</div>' +
+    '<div class="macMiniFoot">' +
+    '<button type="button" class="macToolBtn" data-a="transfer" aria-label="Przenieś odtwarzanie">' +
+    icon(issue ? 'circle-alert' : 'arrow-right-left', 16) +
+    '<span>' +
+    transferText() +
+    '</span>' +
+    '</button>' +
+    '<div class="macMiniFootRight">' +
+    '<button type="button" class="macToolBtn macToolBtn-quiet" data-a="devices" aria-label="Urządzenia i parowanie">' +
+    icon('smartphone', 16) +
+    '<span>Urządzenia</span>' +
+    (issue ? '<span class="macStatusDot macStatusDot-warn" aria-hidden="true"></span>' : '') +
+    '</button>' +
+    '</div>' +
+    '</div>' +
+    '</section>' +
+    '<div class="macStageReturn">' +
+    '<button type="button" class="macToolBtn macToolBtn-quiet" data-a="mac">' +
+    icon('maximize-2', 16) +
+    '<span>Otwórz pełne okno</span>' +
+    '</button>' +
+    '</div>' +
+    '</div>' +
+    '</div>'
+  )
+}
+
+function macNotchView() {
+  if (blocked()) return macFullView()
+  let b = book()
+  let ch = chapter()
+  let isPlaying = playing()
+  let posSec = book().pos
+  let timeStr = time(posSec)
+  let speedLabel = rate(book().speed)
+  let issue = issueNow()
+  let backStep = s.prev
+  let nextStep = s.next
+
+  return (
+    '<div class="macWindow macMode-notch">' +
+    '<div class="macNotchStage">' +
+    '<div class="macNotchTopWrap">' +
+    '<div class="macNotchMenuBar" aria-hidden="true">' +
+    '<span class="macDeskBrand">PG Audiobook</span>' +
+    '<span class="macDeskMeta">' +
+    (s.pin ? 'Przy notchu · na wierzchu' : 'Przy notchu') +
+    '</span>' +
+    '</div>' +
+    '<section class="macNotchShell" aria-label="Odtwarzacz przy notchu">' +
+    '<div class="macNotchWings">' +
+    '<div class="macNotchLeft">' +
+    (s.hide[0] ? '' : '<div class="macCoverBox macNotchCover">' + cover() + '</div>') +
+    '<div class="macNotchBookInfo">' +
+    '<div class="macNotchTitle">' +
+    esc(b.title) +
+    '</div>' +
+    (b.author ? '<div class="macNotchAuthor">' + esc(b.author) + '</div>' : '') +
+    '</div>' +
+    '</div>' +
+    '<div class="macNotchCutout" aria-hidden="true">' +
+    '<span class="macNotchCamera"></span>' +
+    '</div>' +
+    '<div class="macNotchRight">' +
+    macIconAction('back15', 'Cofnij o ' + backStep + ' s', 'rotate-ccw', 'macIconBtn-sm', null, 16, false) +
+    '<button type="button" class="macNotchPlay" data-a="play" aria-label="' +
+    (isPlaying ? 'Pauza' : remote() ? 'Przejmij z telefonu' : 'Odtwórz') +
+    '" title="' +
+    (isPlaying ? 'Pauza' : remote() ? 'Przejmij z telefonu' : 'Odtwórz') +
+    '">' +
+    icon(isPlaying ? 'pause' : 'play', 16) +
+    '</button>' +
+    macIconAction('next15', 'Przewiń o ' + nextStep + ' s', 'rotate-cw', 'macIconBtn-sm', null, 16, false) +
+    '<span class="macNotchTime macTabular">' +
+    esc(timeStr) +
+    '</span>' +
+    '</div>' +
+    '</div>' +
+    '<div class="macNotchTray">' +
+    macChapterBarHtml(b, posSec) +
+    '<div class="macNotchChapterRow">' +
+    '<span class="macNotchChapterName">' +
+    esc(ch.name) +
+    '</span>' +
+    '<span class="macNotchChapterMeta">' +
+    '<span class="macNotchTimeNarrow macTabular">' +
+    esc(timeStr) +
+    '</span>' +
+    '<span class="macTabular">' +
+    esc(speedLabel) +
+    '</span>' +
+    (isPlaying ? '<span class="macStatusDot macStatusDot-live" aria-hidden="true"></span>' : '') +
+    '</span>' +
+    '</div>' +
+    '<div class="macNotchActions">' +
+    '<div class="macNotchActLeft">' +
+    '<button type="button" class="macToolBtn macNotchToolCompact" data-a="transfer" aria-label="Przenieś odtwarzanie" title="Przenieś odtwarzanie">' +
+    icon(issue ? 'circle-alert' : 'arrow-right-left', 16) +
+    '<span class="macNotchLabelHide">' +
+    transferText() +
+    '</span>' +
+    '</button>' +
+    macIconAction('devices', 'Urządzenia i parowanie', 'smartphone', 'macIconBtn-sm', null, 16, issue) +
+    macIconAction('details', 'Szczegóły książki', 'info', 'macIconBtn-sm', null, 16, false) +
+    '</div>' +
+    '<div class="macNotchActRight">' +
+    macIconAction(
+      'pin',
+      s.pin ? 'Odepnij z wierzchu' : 'Zawsze na wierzchu',
+      'pin',
+      'macIconBtn-sm' + (s.pin ? ' macIconBtn-active' : ''),
+      !!s.pin,
+      16,
+      false,
+    ) +
+    macIconAction(
+      'mini',
+      'Klasyczny miniodtwarzacz',
+      'picture-in-picture-2',
+      'macIconBtn-sm',
+      null,
+      16,
+      false,
+    ) +
+    '<button type="button" class="macToolBtn macToolBtn-quiet" data-a="mac" aria-label="Wróć do pełnego okna" title="Wróć do pełnego okna">' +
+    icon('maximize-2', 16) +
+    '<span>Pełne okno</span>' +
+    '</button>' +
+    '</div>' +
+    '</div>' +
+    '</div>' +
+    '</section>' +
+    '</div>' +
+    '</div>' +
+    '</div>'
+  )
+}
+
+function macView() {
+  if (s.mode === 'mini') return macMiniView()
+  if (s.mode === 'notch') return macNotchView()
+  return macFullView()
+}
+
+const scenes = [
+  {
+    group: 'Podstawowe',
+    items: [['ready', 'Połączone']],
+  },
+  {
+    group: 'Import i biblioteka',
+    items: [
+      ['empty', 'Pierwsze uruchomienie'],
+      ['importing', 'Trwający import'],
+      ['split', 'Niejednoznaczny folder'],
+      ['seriesGap', 'Serie z luką w tomach'],
+      ['noCover', 'Książka bez okładki'],
+      ['attention', 'Wymaga uwagi'],
+    ],
+  },
+  {
+    group: 'Odtwarzacz i pliki',
+    items: [
+      ['rewound', 'Cofnięcie za postęp'],
+      ['bigJump', 'Duży skok (D-07)'],
+      ['finishAsk', 'Koniec po dużym skoku'],
+      ['damaged', 'Uszkodzony plik'],
+      ['nolen', 'Nieznana długość'],
+      ['changed', 'Zmieniony plik'],
+      ['storage', 'Błąd zapisu'],
+    ],
+  },
+  {
+    group: 'Urządzenia i transfer',
+    items: [
+      ['offline', 'Brak połączenia'],
+      ['asleep', 'Uśpiony Mac'],
+      ['lid', 'Zamknięta pokrywa (D-14)'],
+      ['version', 'Różne wersje aplikacji'],
+      ['missing', 'Brak plików'],
+      ['different', 'Różne wydania (D-03)'],
+      ['conflict', 'Konflikt pozycji'],
+      ['cycles', 'Konflikt cykli (D-08)'],
+      ['both', 'Grały oba urządzenia (D-08)'],
+      ['notice', 'Powiadomienie Androida'],
+      ['unknown', 'Nieznany wynik · brak startu'],
+      ['unknownPlays', 'Nieznany wynik · odbiorca gra'],
+      ['unpaired', 'Parowanie'],
+      ['usedCode', 'Użyty kod parowania'],
+      ['lock', 'Ekran blokady · lokalnie'],
+      ['session', 'Ekran blokady · gra na Macu'],
+    ],
+  },
+  {
+    group: 'Dane i awarie',
+    items: [
+      ['preview', 'Podgląd importu z pliku'],
+      ['baddb', 'Uszkodzona baza'],
+    ],
+  },
+]
+const modes = [
+  ['android', 'Android', 'smartphone'],
+  ['mac', 'macOS', 'laptop'],
+  ['mini', 'Mini', 'picture-in-picture-2'],
+  ['notch', 'Notch', 'panel-top'],
+]
+let toast,
+  timer,
+  drag = false
+const remaining = () => Math.max(0, Math.ceil((s.expires - Date.now()) / 1000))
+const expired = () => remaining() === 0
+function issueCode() {
+  s.code = ((s.code ?? -1) + 1) % codes.length
+  s.expires = Date.now() + 120000
+  s.addressFound = false
+  s.codeUsed = false
+}
+const sceneNow = () =>
+  s.fault ||
+  (s.dialog === 'both'
+    ? 'both'
+    : s.dialog === 'preview'
+      ? 'preview'
+      : s.dialog === 'split'
+        ? 'split'
+        : s.dialog === 'finishAsk'
+          ? 'finishAsk'
+          : s.import
+            ? 'importing'
+            : s.page === 'lock'
+              ? remote()
+                ? 'session'
+                : 'lock'
+              : s.state === 'unpaired' && s.codeUsed
+                ? 'usedCode'
+                : s.state === 'conflict' && s.cycles
+                  ? 'cycles'
+                  : s.state === 'unknown' && s.started
+                    ? 'unknownPlays'
+                    : s.state !== 'ready'
+                      ? s.state
+                      : s.scene)
+function render() {
+  drag = false
+
+  const theme = s.themes[+phone()],
+    dark = theme === 'dark' || (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+  const oldScroll = $('.scroll')?.scrollTop || 0,
+    oldSheet = $('.sheet')?.dataset.kind === s.dialog ? $('.sheet').scrollTop : 0,
+    oldKey = document.activeElement?.dataset?.k
+  $('#demo').innerHTML =
+    `<div class="tools"><nav aria-label="Widok makiety">${modes.map(([key, label, glyph]) => action(key, icon(glyph, 16) + label, key === s.mode ? 'selected' : '')).join('')}</nav><div class="scenes"><label for="scene">Scenariusz</label>${select('scene', 'Scenariusz makiety', scenes, sceneNow())}${btn('reset', 'Zacznij od nowa', 'rotate-ccw')}</div></div>
+ <div class="stage ${s.mode} ${dark ? 'dark' : ''}">${phone() ? androidView() : macView()}${s.dialog ? dialog() : ''}${s.note && !s.dialog ? '<div role="status" class="toast">' + esc(s.note) + '</div>' : ''}</div>
+ <div class="caption">Makieta interaktywna · przykładowe dane · bez dźwięku</div>`
+  if ($('.scroll') && s.keepScroll) $('.scroll').scrollTop = oldScroll
+  s.keepScroll = false
+  if (s.dialog) {
+    $('.stage').firstElementChild.inert = true
+    const fieldEl =
+      (oldKey && $(`.sheet [data-k="${oldKey}"]`)) ||
+      $('.sheet input:not([type=range])') || $('.sheet .primary') || $('.sheet button:not([disabled])')
+    fieldEl?.focus({ preventScroll: true })
+    $('.sheet').scrollTop = oldSheet
+  }
+}
+function message(text) {
+  s.note = text
+  clearTimeout(toast)
+  if (!text) {
+    $('.toast')?.remove()
+    return
+  }
+  toast = setTimeout(() => {
+    s.note = ''
+    $('.toast')?.remove()
+  }, 3600)
+}
+function remember(b = book()) {
+  b.history.unshift(Math.floor(b.pos))
+  b.history = b.history.slice(0, 12)
+}
+function seek(target, confirm = true) {
+  const b = book()
+  target = Math.max(0, Math.min(target, b.len - 1))
+  if (confirm && Math.abs(target - b.pos) > 300) {
+    s.target = target
+    s.dialog = 'seek'
+    return
+  }
+  remember()
+  b.pos = target
+  if (target > b.far + 300) b.pending = { at: target, listened: 0 }
+  else if (target <= b.far) delete b.pending
+  else if (b.pending) b.pending.listened = 0
+  if (s.page === 'chapters') {
+    s.page = 'player'
+    s.keepScroll = false
+  }
+}
+function finish(b) {
+  b.done = true
+  b.aside = false
+  if (nextVolume(b)) s.dialog = 'finished:' + b.id
+  else message('Ukończono książkę')
+}
+function startImport() {
+  if (s.import && !s.import.run) {
+    s.import.run = true
+    return
+  }
+  const fresh = s.fault === 'empty'
+  s.import = { n: 46, total: 320, run: true, on: device(), fresh }
+  if (fresh) {
+    s.fault = ''
+    s.source = null
+  }
+  s.page = 'library'
+  s.filter = 'Wszystkie książki'
+}
+function addImported(id) {
+  const b = s.items[id]
+  if (!b) return
+  b.hidden = false
+  b.on = device()
+  b.speed = s.defaultSpeed
+  if (!sourceOf(b)) s.sources[0]?.ids.push(id)
+}
+function restoreBook(b) {
+  b.on = 'both'
+  let src = sourceOf(b)
+  if (!src) s.sources.push((src = { name: b.title, ids: [b.id], sub: [], subIds: [], in: [], lost: false }))
+  src.lost = false
+}
+function pauseIfGone() {
+  if (available(book())) return
+  s.source = null
+  s.page = 'library'
+  s.all = true
+  s.filter = 'Wszystkie książki'
+}
+function startTransfer() {
+  if (transferFault()) {
+    s.dialog = transferFault()
+    return
+  }
+  if (s.state === 'asleep' && phone()) {
+    s.wakeUntil = Date.now() + 30000
+    s.dialog = 'wake'
+    return
+  }
+  if (book().on !== 'both') {
+    s.state = 'missing'
+    s.dialog = 'devices'
+    return
+  }
+  if (book().done || book().pos >= book().len) {
+    s.dialog = 'restart:' + s.id
+    return
+  }
+  if (s.state !== 'ready') {
+    s.dialog = ['conflict', 'unknown'].includes(s.state) ? s.state : 'devices'
+    return
+  }
+  const target = remote() ? device() : other()
+  s.busy = true
+  message('Sprawdzanie gotowości · ' + (target === 'mac' ? 'MacBook Pro' : 'Pixel 9'))
+  timer = setTimeout(() => {
+    s.source = null
+    message('Zapisano pozycję · ' + time(book().pos))
+    render()
+    timer = setTimeout(() => {
+      s.busy = false
+      s.source = target
+      book().aside = false
+      message('Gra ' + where(target) + ' · ' + time(book().pos) + ' · ' + rate(book().speed))
+      render()
+    }, 550)
+  }, 700)
+}
+function scenario(key) {
+  clearTimeout(timer)
+  const keepMode = s.mode,
+    keepThemes = [...s.themes],
+    keepHide = [...s.hide]
+  s = defaults()
+  s.mode = keepMode
+  s.themes = keepThemes
+  s.hide = keepHide
+  s.scene = key
+  if (['mini', 'notch'].includes(s.mode) && key !== 'ready') s.mode = 'mac'
+  const faults = ['damaged', 'nolen', 'changed', 'storage', 'empty', 'baddb']
+  if (faults.includes(key)) {
+    s.state = 'ready'
+    s.fault = key
+    s.faultId = 0
+  } else if (
+    ['ready', 'offline', 'missing', 'different', 'conflict', 'notice', 'unknown', 'unpaired', 'asleep', 'lid', 'version'].includes(
+      key,
+    )
+  ) {
+    s.state = key
+  } else {
+    s.state = 'ready'
+  }
+  switch (key) {
+    case 'ready':
+      break
+    case 'empty':
+      s.state = 'unpaired'
+      s.page = 'library'
+      break
+    case 'baddb':
+      s.page = 'library'
+      break
+    case 'importing':
+      startImport()
+      break
+    case 'split':
+      s.page = 'library'
+      s.filter = 'Wymaga uwagi'
+      s.dialog = 'split'
+      break
+    case 'seriesGap':
+      s.page = 'library'
+      s.filter = 'Serie'
+      s.all = true
+      break
+    case 'noCover':
+      s.id = 8
+      s.page = 'player'
+      break
+    case 'attention':
+      s.page = 'library'
+      s.filter = 'Wymaga uwagi'
+      break
+    case 'rewound':
+      s.items[0].far = 11743
+      s.items[0].pos = 9720
+      break
+    case 'bigJump':
+      s.items[0].far = 11743
+      s.items[0].pos = 15120
+      s.items[0].pending = { at: 15120, listened: 0 }
+      break
+    case 'finishAsk':
+      s.items[0].far = 11743
+      s.items[0].pos = s.items[0].len
+      s.items[0].pending = { at: s.items[0].len - 10, listened: 10 }
+      s.dialog = 'finishAsk'
+      break
+    case 'damaged':
+      s.dialog = 'damaged'
+      break
+    case 'nolen':
+      break
+    case 'changed':
+      s.dialog = 'changed'
+      break
+    case 'storage':
+      s.source = device()
+      s.savedAt = book().pos
+      break
+    case 'asleep':
+      s.mode = 'android'
+      s.source = 'android'
+      break
+    case 'lid':
+      s.mode = 'android'
+      s.source = 'android'
+      s.dialog = 'devices'
+      break
+    case 'version':
+      s.source = device()
+      s.dialog = 'devices'
+      break
+    case 'notice':
+      s.mode = 'android'
+      s.source = 'mac'
+      s.noticeUntil = Date.now() + 60000
+      s.dialog = 'notice'
+      break
+    case 'conflict':
+      s.positions = {
+        android: book().pos,
+        mac: Math.max(0, book().pos > 430 ? book().pos - 430 : book().pos + 45),
+      }
+      s.dialog = 'conflict'
+      break
+    case 'cycles':
+      s.state = 'conflict'
+      s.cycles = true
+      s.positions = { android: book().pos, mac: 250 }
+      s.dialog = 'conflict'
+      break
+    case 'both':
+      s.state = 'ready'
+      s.mode = 'mac'
+      s.source = 'android'
+      s.dialog = 'both'
+      break
+    case 'unknown':
+      s.origin = device()
+      s.dialog = 'unknown'
+      break
+    case 'unknownPlays':
+      s.state = 'unknown'
+      s.started = true
+      s.origin = device()
+      s.dialog = 'unknown'
+      break
+    case 'unpaired':
+      s.mode = 'mac'
+      s.dialog = 'pair'
+      issueCode()
+      break
+    case 'usedCode':
+      s.state = 'unpaired'
+      s.mode = 'android'
+      issueCode()
+      s.codeUsed = true
+      s.dialog = 'pair'
+      break
+    case 'lock':
+      s.mode = 'android'
+      s.page = 'lock'
+      s.source = 'android'
+      break
+    case 'session':
+      s.mode = 'android'
+      s.page = 'lock'
+      s.source = 'mac'
+      break
+    case 'preview':
+      s.page = 'settings'
+      s.dialog = 'preview'
+      break
+    case 'offline':
+    case 'missing':
+    case 'different':
+      s.source = device()
+      s.dialog = 'devices'
+      break
+  }
+}
+function setOption(t) {
+  const path = t.dataset.k.split('.')
+  let target = s
+  if (path[0] === 'view') {
+    target = view()
+    path.shift()
+  }
+  const last = path.pop()
+  for (const p of path) target = target[p]
+  const raw = t.type === 'checkbox' ? t.checked : t.value
+  target[last] = t.dataset.k.startsWith('rewind.steps.') ? Number(raw) : raw
+  if (t.dataset.k.startsWith('sources.')) pauseIfGone()
+}
+function doAction(value) {
+  const idx = value.indexOf(':'),
+    a = idx < 0 ? value : value.slice(0, idx),
+    arg = idx < 0 ? '' : value.slice(idx + 1),
+    i = Number(arg),
+    b = s.items[i] || book(),
+    cur = book(),
+    before = s.dialog
+  if (s.busy && !['reset', 'android', 'mac', 'notch', 'mini'].includes(a)) return
+  s.keepScroll =
+    !!before ||
+    ['details', 'speed', 'defaultSpeed', 'devices', 'transfer', 'play', 'fold', 'mark', 'pick', 'pickEnd', 'toggleGroup'].includes(a)
+  s.note = ''
+  s.dialog = ''
+  if (before === 'notice' && !['noticeAccept', 'noticeCancel'].includes(a)) s.state = 'ready'
+  if (
+    !blocked() &&
+    !available(cur) &&
+    ['play', 'player', 'back15', 'next15', 'next', 'prev', 'chapter', 'seekOk', 'transfer', 'sync'].includes(a)
+  ) {
+    s.dialog = 'details:' + s.id
+    render()
+    return
+  }
+  const media = [
+    'back15',
+    'next15',
+    'next',
+    'prev',
+    'chapter',
+    'play',
+    'listen',
+    'seekOk',
+    'undo',
+    'restart',
+    'open',
+    'aside',
+  ]
+  if (media.includes(a) && ['unknown', 'conflict'].includes(s.state)) {
+    s.dialog = s.state
+    render()
+    return
+  }
+  if (
+    remote() &&
+    ['back15', 'next15', 'next', 'prev', 'chapter', 'seekOk', 'undo', 'speed', 'aside'].includes(a)
+  ) {
+    s.dialog = 'devices'
+    render()
+    return
+  }
+  switch (a) {
+    case 'reset':
+      clearTimeout(timer)
+      s = defaults()
+      break
+    case 'android':
+    case 'mac':
+    case 'mini':
+    case 'notch':
+      s.mode = a
+      if (blocked() && a !== 'android') s.mode = 'mac'
+      if (a !== 'android' && ['asleep', 'lid'].includes(s.state)) s.state = 'ready'
+      if (a !== 'android' && s.page === 'lock') s.page = 'player'
+      if (!blocked() && !available(book())) {
+        s.page = 'library'
+        s.all = true
+        s.filter = 'Wszystkie książki'
+        s.dialog = 'details:' + s.id
+      }
+      break
+    case 'player':
+    case 'library':
+    case 'settings':
+    case 'chapters':
+      s.page = a
+      s.picked = null
+      break
+    case 'filter':
+      s.page = 'library'
+      s.filter = arg
+      s.query = ''
+      s.picked = null
+      break
+    case 'toggleLeft':
+      s.left = !s.left
+      break
+    case 'toggleRight':
+      if (s.page === 'chapters') {
+        s.page = 'player'
+        s.right = true
+      } else s.right = !s.right
+      break
+    case 'pin':
+      s.pin = !s.pin
+      message(s.pin ? 'Zawsze na wierzchu' : 'Wyłączono przypięcie')
+      break
+    case 'open':
+    case 'listen':
+      if (!available(s.items[i])) {
+        s.dialog = 'details:' + i
+        break
+      }
+      if (i !== s.id) {
+        if (remote()) {
+          s.dialog = 'devices'
+          break
+        }
+        s.source = null
+        s.id = i
+      }
+      if (a === 'open') {
+        s.page = 'player'
+        s.keepScroll = false
+        break
+      }
+    case 'play':
+      if (fault() === 'damaged') {
+        s.dialog = 'damaged'
+        break
+      }
+      if (remote()) {
+        startTransfer()
+        break
+      }
+      if (book().pending && book().pos >= book().len) {
+        s.dialog = 'finishAsk'
+        break
+      }
+      if (book().done || book().pos >= book().len) {
+        s.dialog = 'restart:' + s.id
+        break
+      }
+      s.source = playing() ? null : device()
+      if (book().pending) book().pending.listened = 0
+      book().aside = false
+      break
+    case 'restart':
+      remember(b)
+      b.pos = b.far = 0
+      b.done = false
+      delete b.pending
+      s.source = device()
+      break
+    case 'prev':
+      seek(
+        cur.pos - chapter().start > 5 ? chapter().start : cur.chapters[Math.max(0, chapterIndex() - 1)].start,
+        false,
+      )
+      break
+    case 'next':
+      if (end(chapterIndex()) < cur.len) seek(end(chapterIndex()), false)
+      else message('To ostatni rozdział')
+      break
+    case 'back15':
+      seek(cur.pos - s.prev, false)
+      break
+    case 'next15':
+      seek(cur.pos + s.next, false)
+      break
+    case 'chapter':
+      seek(cur.chapters[i].start)
+      break
+    case 'seekOk':
+      seek(s.target, false)
+      break
+    case 'info':
+      s.dialog = 'details:' + i
+      break
+    case 'aside':
+      s.items[i].aside = !s.items[i].aside
+      if (i === s.id && s.items[i].aside) s.source = null
+      s.page = 'library'
+      break
+    case 'undo': {
+      const [id, k] = arg.split(',').map(Number)
+      if (id !== s.id) s.source = null
+      s.id = id
+      seek(book().history[k], false)
+      s.page = 'player'
+      message('Przywrócono pozycję')
+      break
+    }
+    case 'add':
+      s.mark = Math.floor(cur.pos)
+      if (s.mark <= chapter().start) {
+        message('Tu już zaczyna się rozdział')
+        break
+      }
+      s.dialog = 'add'
+      break
+    case 'save': {
+      const name = $('#name').value.trim()
+      if (!name) {
+        $('#name').placeholder = 'Wpisz nazwę'
+        $('#name').focus()
+        s.dialog = before
+        return
+      }
+      if (arg) cur.chapters[i].name = name
+      else {
+        cur.chapters.push({ name, start: s.mark, manual: true })
+        cur.chapters.sort((l, r) => l.start - r.start)
+      }
+      break
+    }
+    case 'remove':
+      cur.chapters.splice(i, 1)
+      break
+    case 'rate':
+    case 'faster':
+    case 'slower': {
+      const isDef = before === 'defaultSpeed'
+      const curSpeed = isDef ? s.defaultSpeed : cur.speed
+      const nextSpeed =
+        a === 'rate'
+          ? i
+          : Math.min(3, Math.max(0.5, Math.round((curSpeed + (a === 'faster' ? 0.05 : -0.05)) * 100) / 100))
+      if (isDef) s.defaultSpeed = nextSpeed
+      else cur.speed = nextSpeed
+      s.dialog = isDef ? 'defaultSpeed' : 'speed'
+      break
+    }
+    case 'noticeAccept':
+      if (Date.now() >= s.noticeUntil) {
+        s.state = 'ready'
+        message('Powiadomienie wygasło. Mac nadal gra.')
+        break
+      }
+      s.state = 'ready'
+      startTransfer()
+      break
+    case 'noticeCancel':
+      s.state = 'ready'
+      message('Mac nadal gra')
+      break
+    case 'transfer':
+      if (s.page === 'lock') s.page = 'player'
+      startTransfer()
+      break
+    case 'sync':
+    case 'syncOk':
+      if (transferFault()) {
+        s.dialog = transferFault()
+        break
+      }
+      if (cur.on !== 'both') s.state = 'missing'
+      if (s.state !== 'ready') {
+        s.dialog = 'devices'
+        break
+      }
+      if (remote() && a === 'sync') {
+        s.dialog = 'active'
+        break
+      }
+      if (a === 'syncOk') s.source = null
+      message('Zapisano ' + time(cur.pos) + ' ' + where(other()) + ' · bez odtwarzania')
+      break
+    case 'resolve':
+      cur.history.unshift(s.positions.android, s.positions.mac)
+      cur.pos = s.positions[arg]
+      cur.far = s.cycles && arg === 'mac' ? cur.pos : Math.max(cur.far, cur.pos)
+      s.cycles = false
+      s.state = 'ready'
+      s.scene = 'ready'
+      message('Zachowano oba miejsca w historii')
+      break
+    case 'verify':
+      if (s.started) {
+        s.source = s.origin === 'android' ? 'mac' : 'android'
+        s.started = false
+        s.state = 'ready'
+        s.scene = 'ready'
+        message('Odtwarzanie trwa ' + where(s.source))
+      } else {
+        s.source = null
+        s.state = 'ready'
+        s.scene = 'ready'
+        message('Potwierdzono brak startu. Możesz wznowić.')
+      }
+      break
+    case 'retry':
+      if (cur.on !== 'both') cur.on = 'both'
+      s.state = 'ready'
+      s.scene = 'ready'
+      message('Połączono · zgodne pliki')
+      break
+    case 'disconnect':
+      if (['unknown', 'conflict'].includes(s.state)) {
+        s.dialog = s.state
+        break
+      }
+      s.state = 'unpaired'
+      if (remote()) s.source = null
+      s.expires = 0
+      message('Odłączono urządzenie')
+      break
+    case 'renew':
+      s.mode = 'mac'
+      issueCode()
+      s.dialog = 'pair'
+      break
+    case 'pair':
+      if (!s.expires || expired() || s.codeUsed) issueCode()
+      s.dialog = 'pair'
+      break
+    case 'showMac':
+      s.mode = 'mac'
+      s.dialog = 'pair'
+      break
+    case 'showPhone':
+      s.mode = 'android'
+      s.dialog = 'pair'
+      break
+    case 'manual':
+    case 'scan':
+      if (s.codeUsed || expired()) {
+        s.dialog = 'pair'
+        break
+      }
+      if (
+        a === 'manual' &&
+        $('#code').value.toUpperCase().replaceAll(' ', '') !== codes[s.code].key.replaceAll(' ', '')
+      ) {
+        $('#pairError').textContent = 'Nieprawidłowy kod. Sprawdź znaki na Macu.'
+        s.dialog = before
+        return
+      }
+      s.dialog = 'confirmPair'
+      break
+    case 'confirm':
+      if (s.codeUsed || expired()) {
+        s.dialog = 'pair'
+        break
+      }
+      s.state = 'ready'
+      s.scene = 'ready'
+      s.expires = 0
+      if (s.fault === 'empty') {
+        s.fault = ''
+        s.page = 'library'
+        message('Połączono · pobrano katalog z drugiego urządzenia')
+      } else {
+        message('Połączono z ' + (phone() ? 'Makiem' : 'telefonem'))
+      }
+      break
+    /* Akcje importu, biblioteki, szczegółów, odtwarzacza, urządzeń i danych */
+    case 'addLibrary':
+      startImport()
+      break
+    case 'addBook':
+      if (s.fault === 'empty') startImport()
+      else if (s.items[9].hidden) {
+        addImported(9)
+        s.page = 'library'
+        s.filter = 'Wszystkie książki'
+        message('Dodano „' + s.items[9].title + '”')
+      } else message('Ta książka jest już w bibliotece')
+      break
+    case 'importStop':
+      if (s.import) s.import.run = false
+      break
+    case 'importGo':
+      if (s.import) s.import.run = true
+      break
+    case 'importDismiss':
+      s.import = null
+      message('Anulowano import')
+      break
+    case 'splitOk':
+      s.undecided = false
+      s.scene = 'ready'
+      if (i) addImported(10)
+      message(i ? 'Dodano · ' + plural(i, 'książka', 'książki', 'książek') : 'Pominięto folder')
+      break
+    case 'rescan':
+      message('Sprawdzono foldery · bez zmian')
+      break
+    case 'moved':
+      if (s.sources[i]) {
+        s.sources[i].lost = false
+        s.sources[i].ids.forEach((id) => {
+          if (s.items[id].on === 'none') s.items[id].on = 'both'
+        })
+      }
+      message('Rozpoznano te same pliki w nowym miejscu')
+      break
+    case 'dropSourceOk':
+      if (s.sources[i]) {
+        const droppedIds = s.sources[i].ids
+        s.sources.splice(i, 1)
+        droppedIds.forEach((id) => {
+          if (!s.sources.some((src) => !src.lost && src.ids.includes(id))) s.items[id].on = 'none'
+        })
+        pauseIfGone()
+        message('Usunięto folder z biblioteki · postęp zachowany')
+      }
+      break
+    case 'restoreAccess':
+      restoreBook(b)
+      message('Przywrócono dostęp · postęp zachowany')
+      break
+    case 'forgetOk':
+      b.hidden = true
+      s.sources = s.sources.filter((src) => !src.ids.every((id) => s.items[id].hidden))
+      if (b.id === s.id) {
+        s.id = s.items.find((x) => available(x))?.id ?? 0
+      }
+      message('Usunięto dane książki')
+      break
+    case 'clearView': {
+      const { sort, desc } = view()
+      s.views[device() + s.filter] = { ...blankView(), sort, desc }
+      s.dialog = before === 'arrange' ? 'arrange' : ''
+      break
+    }
+    case 'toggleGroup':
+      s.group = !s.group
+      break
+    case 'fold':
+      s.folded = s.folded.includes(arg) ? s.folded.filter((x) => x !== arg) : [...s.folded, arg]
+      break
+    case 'pick':
+      s.picked = []
+      break
+    case 'pickEnd':
+      s.picked = null
+      break
+    case 'mark':
+      if (s.picked) s.picked = s.picked.includes(i) ? s.picked.filter((x) => x !== i) : [...s.picked, i]
+      break
+    case 'bulkDo': {
+      const list = (s.picked || []).map((id) => s.items[id])
+      const name = $('#e-series')?.value.trim()
+      if (arg === 'series' && !name) {
+        $('#e-series').placeholder = 'Wpisz nazwę serii'
+        $('#e-series').focus()
+        s.dialog = before
+        return
+      }
+      for (const x of list) {
+        if (arg === 'done') {
+          x.done = true
+          x.aside = false
+        }
+        if (arg === 'aside' && !x.done) x.aside = true
+        if (['done', 'aside'].includes(arg) && x === cur && playing()) s.source = null
+        if (arg === 'series') {
+          x.original ??= { title: x.title, author: x.author, series: x.series, customCover: x.customCover }
+          x.series = name + (isNaN(volume(x)) ? '' : ' · tom ' + String(volume(x)).replace('.', ','))
+        }
+      }
+      s.picked = null
+      message(
+        {
+          done: 'Oznaczono jako ukończone',
+          aside: 'Odłożono',
+          series: 'Przypisano serię',
+          tags: 'Odświeżono metadane',
+          check: 'Sprawdzono pliki',
+        }[arg] +
+          ' · ' +
+          plural(list.length, 'książka', 'książki', 'książek'),
+      )
+      break
+    }
+    case 'saveBook': {
+      const val = (id) => $('#e-' + id).value.trim(),
+        vol = val('vol').replace(',', '.')
+      const error = !val('title')
+        ? 'Wpisz tytuł.'
+        : vol && !/^\d+(\.\d+)?$/.test(vol)
+          ? 'Numer tomu to liczba, na przykład 0, 2 lub 2,5.'
+          : vol && !val('series')
+            ? 'Wpisz nazwę serii albo usuń numer tomu.'
+            : ''
+      if (error) {
+        $('#editError').textContent = error
+        s.dialog = before
+        return
+      }
+      b.original ??= { title: b.title, author: b.author, series: b.series, customCover: b.customCover }
+      b.title = val('title')
+      b.author = val('author')
+      b.series = val('series') + (vol ? ' · tom ' + String(+vol).replace('.', ',') : '')
+      s.dialog = 'details:' + i
+      message('Zapisano dane książki')
+      break
+    }
+    case 'fromFiles':
+      if (b.original) {
+        Object.assign(b, b.original)
+        delete b.original
+      }
+      s.dialog = 'details:' + i
+      message('Przywrócono dane z plików')
+      break
+    case 'pickCover':
+      b.original ??= { title: b.title, author: b.author, series: b.series, customCover: b.customCover }
+      b.customCover = artwork(8, b.title, b.author)
+      s.dialog = 'editBook:' + i
+      message('Zmieniono okładkę z pliku')
+      break
+    case 'up':
+    case 'down': {
+      const [id, k] = arg.split(',').map(Number),
+        x = s.items[id],
+        order = files(x).map((f) => f.k),
+        to = k + (a === 'up' ? -1 : 1)
+      if (to >= 0 && to < order.length) {
+        ;[order[k], order[to]] = [order[to], order[k]]
+        if (order.every((v, n) => v === n)) delete x.order
+        else x.order = order
+      }
+      s.dialog = 'files:' + id
+      break
+    }
+    case 'fileOrder':
+      delete b.order
+      s.dialog = 'files:' + i
+      message('Przywrócono kolejność z plików')
+      break
+    case 'finish':
+      if (b === cur) s.source = null
+      delete b.pending
+      finish(b)
+      break
+    case 'unfinish':
+      b.done = false
+      if (b.pos >= b.len) b.pos = b.history[0] ?? Math.max(0, b.len - 60)
+      message('Cofnięto ukończenie')
+      break
+    case 'toFar':
+      seek(cur.far, false)
+      s.scene = 'ready'
+      message('Wrócono do najdalszego postępu')
+      break
+    case 'acceptFar':
+      cur.far = Math.max(cur.far, cur.pos)
+      delete cur.pending
+      s.scene = 'ready'
+      message('Zaliczono postęp · ' + percent(cur) + '%')
+      break
+    case 'damagedRetry':
+      s.fault = ''
+      s.scene = 'ready'
+      message('Plik działa. Możesz wznowić.')
+      break
+    case 'skipFile': {
+      const x = s.items[s.faultId] || cur
+      const next = Math.min(x.len - 1, Math.ceil(((fileAt(x) + 1) * x.len) / x.parts))
+      s.fault = ''
+      s.scene = 'ready'
+      if (x === cur) {
+        seek(next, false)
+        s.source = device()
+      }
+      message('Pominięto uszkodzony plik')
+      break
+    }
+    case 'nolenRetry':
+      s.fault = ''
+      s.scene = 'ready'
+      message('Odczytano długość wszystkich plików')
+      break
+    case 'changedOk':
+      if (i) remember(s.items[s.faultId] || cur)
+      s.fault = ''
+      s.scene = 'ready'
+      message(i ? 'Zachowano postęp' : 'Dodano jako osobną książkę')
+      break
+    case 'storageRetry':
+      s.fault = ''
+      s.scene = 'ready'
+      message('Zapisano postęp')
+      break
+    case 'wakeSuccess':
+      s.state = 'ready'
+      s.scene = 'ready'
+      startTransfer()
+      break
+    case 'wakeFail':
+      clearTimeout(timer)
+      s.dialog = 'wakeFailed'
+      break
+    case 'address':
+      s.backFromAddress = arg || 'devices'
+      s.dialog = 'address:' + s.backFromAddress
+      break
+    case 'addressOk':
+      if (!/^(\d{1,3}\.){3}\d{1,3}$/.test($('#macAddress').value.trim())) {
+        $('#addressError').textContent = 'Wpisz adres w postaci 192.168.1.24.'
+        s.dialog = before
+        return
+      }
+      if (s.state === 'unpaired') {
+        s.addressFound = true
+        s.dialog = 'pair'
+        break
+      }
+      s.state = 'ready'
+      s.scene = 'ready'
+      message('Połączono z Makiem')
+      break
+    case 'rewindReset':
+      s.rewind = defaults().rewind
+      s.dialog = 'rewind'
+      message('Przywrócono domyślne cofanie')
+      break
+    case 'backupNow':
+      s.backups = ['31 grudnia, 15:49', ...s.backups].slice(0, 3)
+      s.dialog = 'backups'
+      message('Utworzono i sprawdzono kopię')
+      break
+    case 'restoreOk':
+      if (arg === '3') {
+        s = { ...defaults(), mode: s.mode, themes: [...s.themes], hide: [...s.hide], state: 'unpaired', fault: 'empty', scene: 'empty', page: 'library' }
+        break
+      }
+      s.fault = ''
+      s.scene = 'ready'
+      s.source = null
+      message('Przywrócono bibliotekę · 9 książek')
+      break
+    case 'exportOk':
+      message('Zapisano niezaszyfrowany plik biblioteki')
+      break
+    case 'previewOk':
+      s.scene = 'ready'
+      message('Wprowadzono zmiany · utworzono kopię')
+      break
+    case 'reportOk':
+      message('Zapisano raport diagnostyczny')
+      break
+    case 'close':
+      break
+    default:
+      s.dialog = value
+  }
+  render()
+}
+let hold,
+  swallow = false
+document.addEventListener('pointerdown', (e) => {
+  swallow = false
+  const a = e.target.closest('button[data-a]')?.dataset.a
+  if (
+    !['back15', 'next15'].includes(a) ||
+    blocked() ||
+    !available(book()) ||
+    s.busy ||
+    remote() ||
+    ['unknown', 'conflict'].includes(s.state)
+  )
+    return
+  const step = a === 'next15' ? 1 : -1
+  hold = { to: book().pos, speed: 5 }
+  hold.timer = setTimeout(() => {
+    swallow = true
+    message('')
+    hold.timer = setInterval(() => {
+      hold.to = Math.max(0, Math.min(book().len - 1, hold.to + step * hold.speed))
+      hold.speed = Math.min(60, hold.speed * 1.08)
+      const el =
+        $('.toast') ?? $('.stage').appendChild(Object.assign(document.createElement('div'), { className: 'toast' }))
+      el.textContent = (step > 0 ? 'Przewijanie · ' : 'Cofanie · ') + time(hold.to)
+    }, 120)
+  }, 450)
+})
+for (const type of ['pointerup', 'pointercancel'])
+  document.addEventListener(type, () => {
+    if (!hold) return
+    clearTimeout(hold.timer)
+    clearInterval(hold.timer)
+    const didHold = swallow
+    if (didHold && type === 'pointerup') {
+      seek(hold.to, false)
+      s.keepScroll = true
+      render()
+    } else $('.toast')?.remove()
+    hold = null
+    if (didHold) setTimeout(() => (swallow = false), 0)
+  })
+document.addEventListener('click', (e) => {
+  if (swallow) {
+    swallow = false
+    return
+  }
+  const button = e.target.closest('button[data-a]')
+  if (button) doAction(button.dataset.a)
+  else if (e.target.classList.contains('veil')) doAction('close')
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && s.dialog) doAction('close')
+  if (e.key === 'Enter' && e.target.id === 'code') doAction('manual')
+  if (
+    e.key === 'Enter' &&
+    ['name', 'e-title', 'e-author', 'e-series', 'e-vol', 'macAddress'].includes(e.target.id)
+  ) {
+    const prim = $('.sheet .primary')
+    if (prim) doAction(prim.dataset.a)
+  }
+  if (e.key === 'Tab' && s.dialog) {
+    const focus = [...document.querySelectorAll('.sheet :is(input,button,select):not([disabled])')]
+    if (!focus.length) return
+    if (e.shiftKey && e.target === focus[0]) {
+      e.preventDefault()
+      focus.at(-1).focus()
+    } else if (!e.shiftKey && e.target === focus.at(-1)) {
+      e.preventDefault()
+      focus[0].focus()
+    }
+  }
+})
+function updateRange(input) {
+  const val = Number(input.value)
+  input.parentNode.style.setProperty('--pct', (100 * val) / Math.max(1, input.max) + '%')
+  const el = $('[data-time="' + input.dataset.type + '"]')
+  if (el) el.textContent = time(val)
+}
+document.addEventListener('input', ({ target: t }) => {
+  if (t.id === 'query') {
+    s.query = t.value
+    const r = $('#rows')
+    if (r) r.innerHTML = rows()
+  }
+  if (t.dataset.type) {
+    drag = true
+    updateRange(t)
+  }
+  if (t.id === 'rate') {
+    const el = $('.speedEdit strong')
+    if (el) el.textContent = rate(t.value)
+  }
+})
+document.addEventListener('change', ({ target: t }) => {
+  const val = t.value
+  if (t.dataset.k) {
+    setOption(t)
+    s.keepScroll = true
+  } else if (t.dataset.type) {
+    drag = false
+    if (s.busy || remote() || ['unknown', 'conflict'].includes(s.state)) s.dialog = 'devices'
+    else seek(Number(t.dataset.from) + Number(val))
+  } else
+    switch (t.id) {
+      case 'scene':
+        s.dialog = ''
+        s.note = ''
+        scenario(val)
+        break
+      case 'theme':
+        s.themes[+phone()] = val
+        break
+      case 'art':
+        s.hide[+phone()] = !t.checked
+        break
+      case 'scope':
+        s.all = !!Number(val)
+        break
+      case 'filter':
+        s.filter = val
+        s.query = ''
+        s.picked = null
+        break
+      case 'rate':
+        if (s.dialog === 'defaultSpeed') s.defaultSpeed = Number(val)
+        else book().speed = Number(val)
+        break
+      case 'prev':
+      case 'next':
+        s[t.id] = Number(val)
+        break
+      default:
+        return
+    }
+  render()
+})
+setInterval(() => {
+  if (s.dialog === 'notice' && $('#noticeTime')) {
+    const n = Math.ceil((s.noticeUntil - Date.now()) / 1000)
+    if (n <= 0) render()
+    else $('#noticeTime').textContent = time(n)
+  }
+  if (s.dialog === 'wake' && $('#wakeTime')) {
+    const n = Math.ceil((s.wakeUntil - Date.now()) / 1000)
+    if (n <= 0) {
+      s.dialog = 'wakeFailed'
+      render()
+    } else $('#wakeTime').textContent = 'Pozostało ' + n + ' s'
+  }
+  if (s.dialog === 'pair' && $('#expiry') && !s.codeUsed) {
+    if (expired()) render()
+    else $('#expiry').textContent = 'Kod jednorazowy · ' + time(remaining())
+  }
+  if (s.import?.run) {
+    const beforeCount = s.import.fresh ? Math.ceil((9 * s.import.n) / s.import.total) : 0
+    s.import.n = Math.min(s.import.total, s.import.n + 28)
+    const afterCount = s.import.fresh ? Math.ceil((9 * s.import.n) / s.import.total) : 0
+    if (s.import.n >= s.import.total) {
+      const wasFresh = s.import.fresh
+      s.import = null
+      if (!wasFresh && s.items[9].hidden) addImported(9)
+      s.scene = 'ready'
+      message(wasFresh ? 'Zakończono import · 9 książek' : 'Zakończono import · dodano 1 książkę')
+      if (!s.dialog) render()
+    } else if (afterCount !== beforeCount && s.page === 'library' && !s.dialog) {
+      s.keepScroll = true
+      render()
+    } else {
+      const lbl = $('[data-import]')
+      if (lbl) lbl.textContent = importText()
+      const bar = $('.importBar .progress i')
+      if (bar) bar.style.width = (100 * s.import.n) / s.import.total + '%'
+    }
+  }
+  if (!s.source || drag || blocked()) return
+  const b = book(),
+    was = chapterIndex()
+  b.pos = Math.min(b.len, b.pos + b.speed)
+  if (b.pending) {
+    b.pending.listened = (b.pending.listened || 0) + 1
+    if (b.pending.listened >= 30) {
+      b.far = Math.max(b.far, b.pos)
+      delete b.pending
+      message('Zaliczono postęp · ' + percent(b) + '%')
+      if (!s.dialog) render()
+      return
+    }
+  } else {
+    b.far = Math.max(b.far, b.pos)
+  }
+  if (b.pos >= b.len) {
+    s.source = null
+    if (b.pending) {
+      s.dialog = 'finishAsk'
+      render()
+      return
+    }
+    b.far = b.len
+    finish(b)
+    render()
+    return
+  }
+  if (chapterIndex() !== was && !s.dialog) {
+    s.keepScroll = true
+    render()
+    return
+  }
+  document.querySelectorAll('[data-type]').forEach((t) => {
+    t.value = Math.floor(b.pos) - Number(t.dataset.from)
+    updateRange(t)
+  })
+  document
+    .querySelectorAll('.macNotchTime,.macNotchTimeNarrow,.macMiniTimeNow')
+    .forEach((el) => (el.textContent = time(b.pos)))
+  if ($('.macBookBar')) $('.macBookBar').outerHTML = macChapterBarHtml(b, b.pos)
+  if ($('[data-left]')) $('[data-left]').textContent = 'Pozostało ' + left(b)
+}, 1000)
+render()
+
+</script>
+</body></html>
