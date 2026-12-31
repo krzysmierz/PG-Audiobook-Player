@@ -35,24 +35,30 @@ struct PocPlayerApp: App {
                 if let sync = phone.sync { SyncView(sync: sync, engine: engine).padding([.horizontal, .bottom], 24) }
             }
                 .fixedSize()
-                .task {
-                    delegate.willTerminate = {
-                        if engine.isPlaying { engine.pause() } else { engine.save() }
-                        feed.publish()
-                    }
-                    // Synchronization must not start with an empty library while the saved one is being read.
-                    await engine.restore()
-                    feed.start()
-                    let open = {
-                        openWindow(id: "main")
-                        NSApp.activate()
-                    }
-                    delegate.openMainWindow = open
-                    miniPlayer.start(openMainWindow: open)
-                    phone.start(player: engine)
-                }
+                .onAppear(perform: start)
         }
         .windowResizability(.contentSize)
+    }
+
+    /// Once per process. A task of the view would end with the window and run again in the next one.
+    private func start() {
+        guard delegate.openMainWindow == nil else { return }
+        let open = {
+            openWindow(id: "main")
+            NSApp.activate()
+        }
+        delegate.openMainWindow = open
+        delegate.willTerminate = {
+            if engine.isPlaying { engine.pause() } else { engine.save() }
+            feed.publish()
+        }
+        Task {
+            // Synchronization must not start with an empty library while the saved one is being read.
+            await engine.restore()
+            feed.start()
+            miniPlayer.start(openMainWindow: open)
+            phone.start(player: engine)
+        }
     }
 }
 

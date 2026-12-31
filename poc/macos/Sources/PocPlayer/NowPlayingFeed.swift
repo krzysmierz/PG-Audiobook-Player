@@ -10,6 +10,8 @@ import WidgetKit
     private(set) var now: NowPlaying?
     @ObservationIgnored private let engine: PlayerEngine
     @ObservationIgnored private var isStarted = false
+    /// What the widget can read. Unknown at first, and older than `now` after a failed write.
+    @ObservationIgnored private var written: NowPlaying??
 
     init(engine: PlayerEngine) { self.engine = engine }
 
@@ -30,20 +32,24 @@ import WidgetKit
     }
 
     func publish() {
+        // Before the start the saved book is still being read, so an empty player means nothing.
+        guard isStarted else { return }
         let next = engine.nowPlaying
-        if let next, let now, next.continues(now) { return }
-        guard next != now else { return }
-        now = next
+        let continues = if let next, let now { next.continues(now) } else { next == now }
+        if !continues { now = next }
+        guard written != .some(now) else { return }
         do {
-            if let next {
-                try JSONEncoder().encode(next).write(to: AppData.nowPlaying, options: .atomic)
-            } else {
+            if let now {
+                try JSONEncoder().encode(now).write(to: AppData.nowPlaying, options: .atomic)
+            } else if FileManager.default.fileExists(atPath: AppData.nowPlaying.path) {
                 try FileManager.default.removeItem(at: AppData.nowPlaying)
             }
         } catch {
-            // The widget is an extra, so playback goes on without it.
+            // The widget is an extra, so playback goes on without it. The next save tries again.
             NSLog("Widżet nie dostał stanu: \(error.localizedDescription)")
+            return
         }
+        written = .some(now)
         WidgetCenter.shared.reloadTimelines(ofKind: AppData.widgetKind)
     }
 }

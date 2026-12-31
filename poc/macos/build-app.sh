@@ -3,6 +3,8 @@
 # POC_VARIANT=proba makes a separate copy with its own data. POC_SIGN is a signing identity, ad hoc by default.
 set -eu
 cd "$(dirname "$0")"
+# Anything else could lead `rm -rf` to another app.
+case ${POC_VARIANT:-} in *[!A-Za-z0-9-]*) echo "POC_VARIANT: tylko litery, cyfry i łącznik." >&2; exit 1 ;; esac
 variant=${POC_VARIANT:-}
 sign=${POC_SIGN:--}
 name="PG Audiobook PoC${variant:+ $variant}"
@@ -21,6 +23,7 @@ describe() {
   cp "$1" "$2"
   plutil -replace CFBundleIdentifier -string "$3" "$2"
   plutil -replace CFBundleName -string "$name" "$2"
+  plutil -replace CFBundleDisplayName -string "$name" "$2"
   plutil -replace CFBundleVersion -string "$version" "$2"
   plutil -replace PocDataFolder -string "$name" "$2"
 }

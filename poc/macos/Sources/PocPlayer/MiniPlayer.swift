@@ -9,7 +9,8 @@ import SwiftUI
 
     private(set) var place: Place
     private(set) var isPinned: Bool
-    private(set) var hasNotch = false
+    /// Checked at the start. Until then the window must not claim that there is none.
+    private(set) var hasNotch = true
     @ObservationIgnored private let engine: PlayerEngine
     @ObservationIgnored private let feed: NowPlayingFeed
     @ObservationIgnored private var panel: NSPanel?
@@ -25,10 +26,10 @@ import SwiftUI
     func start(openMainWindow: @escaping () -> Void) {
         guard self.openMainWindow == nil else { return }
         self.openMainWindow = openMainWindow
-        // Closing the lid or unplugging a display moves the panel, because the notch can disappear.
+        // Closing the lid or unplugging a display can take the notch away. The system moves a floating panel by itself.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.show() } }
+        ) { [weak self] _ in MainActor.assumeIsolated { if self?.place == .notch { self?.show() } } }
         show()
     }
 
@@ -80,6 +81,7 @@ private final class NotchPanel: NSPanel {
     private let notch: Notch
     private let controls: Controls
     private let feed: NowPlayingFeed
+    private var isExpanded: Bool?
 
     init(_ notch: Notch, controls: Controls, feed: NowPlayingFeed) {
         self.notch = notch
@@ -103,6 +105,9 @@ private final class NotchPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     private func expand(_ isExpanded: Bool) {
+        // Growing under the pointer can report entering again, and a rebuilt view would drop a click in progress.
+        guard isExpanded != self.isExpanded else { return }
+        self.isExpanded = isExpanded
         let size = isExpanded
             ? NSSize(width: Self.expandedSize.width, height: notch.frame.height + Self.expandedSize.height)
             : NSSize(width: notch.frame.width, height: notch.frame.height + Self.line)
@@ -190,7 +195,11 @@ private struct BookProgress<Bar: View>: View {
     @ViewBuilder let bar: (Double) -> Bar
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in bar(now?.progress(at: context.date) ?? 0) }
+        if let now, now.isPlaying {
+            TimelineView(.periodic(from: .now, by: 30)) { context in bar(now.progress(at: context.date) ?? 0) }
+        } else {
+            bar(now?.progress(at: .now) ?? 0)
+        }
     }
 }
 
