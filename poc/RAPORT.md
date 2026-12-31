@@ -691,12 +691,17 @@ Tabela energii pochodzi sprzed poprawek z przeglądu. Po nich wykonano tylko pr�
 
 Plik dostaje prawa, zanim trafi do niego klucz. Test klucza nie jest już pomijany na takim Macu. Aplikacja nasłuchuje i po ponownym uruchomieniu ma ten sam klucz.
 
-Przegląd znalazł w tej zmianie dwa błędy, które odtworzono i poprawiono:
+Przegląd znalazł trzy błędy, które odtworzono i poprawiono:
 
-- Równoczesny pierwszy start dwóch kopii aplikacji mógł zostawić klucz z prawami `0644` i w kopii Time Machine albo dwa różne klucze. Teraz odczyt i zapis klucza blokują folder. W próbie z 8 procesami naraz stary kod zawiódł w 40 z 40 rund, nowy w żadnej. Po 122 przerwaniach procesu przed jego końcem kolejny start zawsze dawał jeden trwały klucz z prawami `0600`.
+- Równoczesny pierwszy start dwóch kopii aplikacji mógł zostawić klucz z prawami `0644` i w kopii Time Machine albo dwa różne klucze. Teraz odczyt i zapis klucza blokują folder. W próbie z 8 procesami naraz stary kod zawiódł w 40 z 40 rund, nowy w żadnej. Po 890 przerwaniach procesu przed jego końcem kolejny start zawsze dawał jeden trwały klucz z prawami `0600`, poza kopią. W 6 przypadkach został po systemie pusty plik `.dat.nosync…`, bez klucza.
 - Uszkodzona prywatna część klucza przechodziła bez błędu, choć podpisy były wtedy nieprawidłowe. Teraz taki plik daje błąd i nie jest nadpisywany.
+- Pierwsza wersja blokady czekała bez limitu na głównym wątku, więc zawieszona druga kopia aplikacji zatrzymałaby sterowanie. Teraz po 1 s pojawia się błąd ze **Spróbuj ponownie**.
 
-Po poprawkach przeszły 64 testy z 66, dwa pomiary formatów pominięto. Nowy kod otwiera klucz zapisany przed poprawkami. Aplikacji i prób z Pixelem 9 po poprawkach nie powtórzono. Zapisu na Macu z Secure Enclave po tej zmianie nie uruchomiono, a zmiany nikt niezależnie nie oceniał.
+Po poprawkach przeszły 64 testy z 66, dwa pomiary formatów pominięto. Nowy kod otwiera klucz zapisany przed poprawkami. Aplikacji i prób z Pixelem 9 po poprawkach nie powtórzono.
+
+**Zapisu na Macu z Secure Enclave po tej zmianie nie uruchomiono.**
+
+**Przegląd.** Astra 6.3 i Gemini Neon oceniły zmianę niezależnie, w dwóch rundach. W pierwszej oba wymagały zmian. W drugiej Gemini zatwierdziło zmianę, a Astra wskazała czekanie bez limitu, więc jej ostatnim werdyktem pozostaje CHANGES. Limitu dodanego po tej rundzie nikt już niezależnie nie oceniał.
 
 ### Pixel 9 i Mac Pro
 

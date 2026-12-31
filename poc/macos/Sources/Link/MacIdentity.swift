@@ -20,9 +20,14 @@ public struct MacIdentity: @unchecked Sendable {
         let folder = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Another copy of the app may be starting too. Closing the folder, also by a crash, releases the lock.
+        // The caller is the main thread, so a copy that hangs must not hold up local playback.
         let lock = open(folder.path, O_RDONLY | O_CLOEXEC)
         defer { close(lock) }
-        guard flock(lock, LOCK_EX) == 0 else { throw LinkError("Nie udało się zablokować folderu klucza.") }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while flock(lock, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK, .now < deadline else { throw LinkError("Nie udało się zablokować folderu klucza.") }
+            usleep(10_000)
+        }
 
         guard FileManager.default.fileExists(atPath: file.path) else {
             let key = P256.Signing.PrivateKey()
