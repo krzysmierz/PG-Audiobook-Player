@@ -14,6 +14,7 @@ typealias SaveListening = (Book, Listening, [HistoryEntry], Bool) -> Task<Void, 
         var book: Book
         var listening: Listening
         var isPlaying = false
+        /// Of the last write, also a repeated one. Only its success proves that nothing is left to save.
         var number = 0
         var isRefused = false
         /// From refused saves, with the book whose files it points to.
@@ -51,7 +52,6 @@ typealias SaveListening = (Book, Listening, [HistoryEntry], Bool) -> Task<Void, 
         state.listening = listening
         // Until it is on disk, a pause must not hide that the user has listened.
         state.isPlaying = state.isPlaying || isPlaying
-        state.number += 1
         write(state, history)
     }
 
@@ -78,6 +78,7 @@ typealias SaveListening = (Book, Listening, [HistoryEntry], Bool) -> Task<Void, 
     }
 
     private func write(_ state: Unsaved, _ history: [HistoryEntry]) {
+        state.number += 1
         let (book, number, started) = (state.book, state.number, generation)
         let whole = state.history.compactMap { $0.entry.moved(from: $0.book.tracks, to: book.tracks) } + history
         state.history = []

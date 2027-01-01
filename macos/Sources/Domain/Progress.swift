@@ -43,5 +43,9 @@ public struct Progress: Equatable, Sendable {
         needsConfirmation = (distanceMs(from, position, durationsMs) ?? .max) > bigJumpMs
     }
 
+    public mutating func fit(_ durationsMs: [Int64?]) {
+        (furthest, anchor, base) = (furthest.fitted(to: durationsMs), anchor.fitted(to: durationsMs), base?.fitted(to: durationsMs))
+    }
+
     public mutating func accept(_ position: TrackPosition) { self = Progress(furthest: max(furthest, position), anchor: position) }
 }

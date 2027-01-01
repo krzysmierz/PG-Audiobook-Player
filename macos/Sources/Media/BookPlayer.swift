@@ -138,6 +138,9 @@ public struct PlayerState: Equatable, Sendable {
     private func update(_ old: Book, _ new: Book) {
         if old.tracks.map(\.id) == new.tracks.map(\.id), old.tracks.map(\.url) == new.tracks.map(\.url) {
             state.book = new
+            state.listening?.fit(new.durationsMs)
+            progress.fit(new.durationsMs)
+            position = position.fitted(to: new.durationsMs)
             refreshEnds()
             return showChapter()
         }
@@ -151,13 +154,13 @@ public struct PlayerState: Equatable, Sendable {
     }
 
     private func load(_ book: Book, _ listening: Listening) {
+        var listening = listening
+        listening.fit(book.durationsMs)
         clearQueue()
         state = PlayerState(book: book, listening: listening)
         hasReachedEnd = false
         pausedAtMs = listening.pausedAtMs
         position = listening.place
-        // A file turns out shorter once its frames are counted.
-        if let end = book.tracks[position.track].durationMs { position.offsetMs = min(position.offsetMs, end) }
         saved = position
         let same = left.removeValue(forKey: book.id).flatMap {
             $0.tracks == book.tracks.map(\.id) && $0.listening.place == listening.place && $0.listening.furthest == listening.furthest ? $0 : nil
@@ -287,7 +290,8 @@ public struct PlayerState: Equatable, Sendable {
         }
     }
 
-    /// The import has learned new lengths. AVFoundation can stall when the end changes in the file being played.
+    /// The import has learned new lengths. AVFoundation can stall when the end changes in the file being played, so `follow`
+    /// watches that one.
     private func refreshEnds() {
         guard let current, queue.contains(where: { $0.track > current.track && $0.endMs != endMs($0.track) }) else { return }
         for queued in queue where queued.track > current.track { player.remove(queued.item) }
@@ -309,8 +313,15 @@ public struct PlayerState: Equatable, Sendable {
         let isNextFile = current.track != position.track
         position = place
         progress.listen(to: position, durationsMs)
+        if let end = endMs(current.track), end != current.endMs, position.offsetMs >= end {
+            if current.track == book.tracks.count - 1 { return reachEnd() }
+            move(to: TrackPosition(track: current.track + 1, offsetMs: 0))
+            capture()
+            return showChapter()
+        }
         if isNextFile { fillQueue(from: current.track) }
-        if isNextFile || position.offsetMs - saved.offsetMs >= saveEveryMs { capture() }
+        let isNextChapter = book.chapterIndex(at: position) != state.chapter
+        if isNextFile || isNextChapter || position.offsetMs - saved.offsetMs >= saveEveryMs { capture() }
         showChapter()
     }
 

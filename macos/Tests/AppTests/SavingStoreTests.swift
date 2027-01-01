@@ -30,6 +30,7 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
     }
 
     func release() {
+        isSlow = false
         for save in waiting { save.resume() }
         waiting = []
     }
@@ -85,6 +86,24 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         try await Task.sleep(for: .milliseconds(50))
         disk.release()
         try await until { disk.saves.contains { $0.history == [entry] && $0.listening.place == place(0, 200) } }
+        try await until { !store.isNotSaved }
+    }
+
+    @Test func successDoesNotHideARepetitionThatIsRefusedAfterIt() async throws {
+        disk.failure = Disk.Full()
+        let entry = HistoryEntry(cycle: "1", place: place(1, 5), furthest: place(1, 5), atMs: 1)
+        store.save(book, listening(place(0, 100)), [entry], isPlaying: false)
+        (disk.failure, disk.isSlow) = (nil, true)
+        store.save(book, listening(place(0, 200)), [], isPlaying: false)
+        try await until { store.isNotSaved }
+        disk.failure = Disk.Full()
+        store.retryNow()
+        #expect(disk.saves.map(\.history.count) == [1, 0, 1])
+        disk.failure = nil
+        try await Task.sleep(for: .milliseconds(20))
+        disk.release()
+        try await until { disk.saves.count == 4 }
+        #expect(disk.saves.last?.history == [entry])
         try await until { !store.isNotSaved }
     }
 

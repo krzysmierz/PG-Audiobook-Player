@@ -35,6 +35,12 @@ public struct Listening: Equatable, Sendable {
         touch(by: installation)
     }
 
+    /// Not a change made by the user, so the revision stays.
+    public mutating func fit(_ durationsMs: [Int64?]) {
+        (place, furthest, interruption) =
+            (place.fitted(to: durationsMs), furthest.fitted(to: durationsMs), interruption?.fitted(to: durationsMs))
+    }
+
     public mutating func setRate(_ percent: Int, by installation: String) {
         guard percent != ratePercent else { return }
         ratePercent = percent

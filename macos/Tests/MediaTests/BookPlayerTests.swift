@@ -287,6 +287,36 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         player.pause()
     }
 
+    /// The header of a cut MP3 can declare more than its frames hold.
+    @Test func shorterLengthLearnedLaterEndsThePlayedFile() async throws {
+        player.open(try book(seconds: [20, 20], declaredMs: [nil, nil]))
+        player.play()
+        try await until("dźwięk") { player.place > place(0, 200) }
+        player.open(try book(seconds: [20, 20], declaredMs: [1_500, 1_500]))
+        try await until("drugi plik") { player.place > place(1, 100) }
+        #expect(player.state.isPlaying)
+        try await until("koniec") { !player.state.isPlaying }
+        #expect(player.state.listening?.furthest == place(1, 1_500) && player.state.listening?.finishedAtMs != nil)
+    }
+
+    @Test func shorterLengthLearnedInAPauseLimitsTheProgress() throws {
+        player.open(try book(seconds: [20], declaredMs: [nil], at: place(0, 9_000)))
+        player.open(try book(seconds: [20], declaredMs: [6_000]))
+        #expect(player.place == place(0, 6_000) && player.state.listening?.furthest == place(0, 6_000))
+        player.saveNow()
+        #expect(store.saves.last.map { $0.listening.furthest == place(0, 6_000) } ?? true)
+    }
+
+    @Test func nextChapterInTheSameFileIsSavedAtOnce() async throws {
+        let chapters = [ChapterStart(title: "A", place: .start), ChapterStart(title: "B", place: place(0, 1_000))]
+        player.open(try book(seconds: [8], chapters: chapters))
+        player.play()
+        store.saves = []
+        try await until("drugi rozdział") { player.state.chapter == 1 }
+        #expect(store.saves.last.map { $0.listening.place >= place(0, 1_000) } == true)
+        player.pause()
+    }
+
     @Test func otherBookOpensPausedAtItsOwnPlace() async throws {
         player.open(try book(seconds: [5]))
         player.play()

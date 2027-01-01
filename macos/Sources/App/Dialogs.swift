@@ -178,8 +178,8 @@ struct DialogView: View {
 
     @ViewBuilder private var finished: some View {
         let durations = player.durationsMs
-        let length = max(1, bookEnd(durations) ?? 1)
-        Paragraph(tr("finish_text", "\(100 * (globalPosition(durations, furthest) ?? 0) / length)%"))
+        let percent = bookEnd(durations).flatMap { length in globalPosition(durations, furthest).map { 100 * $0 / max(1, length) } }
+        Paragraph(tr("finish_text", percent.map { "\($0)%" } ?? text(furthest)))
         AnswerButton(name: tr("mark_finished")) { navigation.writing(player.finish) }
         AnswerButton(name: tr("back_to", text(furthest)), kind: .secondary) { player.jump(to: furthest) }
     }

@@ -34,9 +34,10 @@ public struct TrackFile: Equatable, Sendable {
 public struct BookFile: Equatable, Sendable {
     public let trackId: Int64
     public let url: URL
+    let size: Int64
 
-    /// Looks at the disk.
-    public var canPlay: Bool { FileTree.canPlay(url) }
+    /// Looks at the disk. A file of another size waits for the import, because it can be another recording.
+    public var canPlay: Bool { FileTree.canPlay(url, size: size) }
 }
 
 /// Another copy of the same book has taken its place.
@@ -137,8 +138,9 @@ public final class Library: @unchecked Sendable {
             """
         }
         let sql = """
-            SELECT e.id, e.title, e.author, e.cover, \(knownSum("")), l.place_ms + \(knownSum("AND position < p.position")),
-                c.furthest_ms + \(knownSum("AND position < u.position")), p.position > 0 OR l.place_ms > 0 OR u.position > 0 OR c.furthest_ms > 0,
+            SELECT e.id, e.title, e.author, e.cover, \(knownSum("")),
+                min(l.place_ms, coalesce(p.duration_ms, l.place_ms)) + \(knownSum("AND position < p.position")),
+                min(c.furthest_ms, coalesce(u.duration_ms, c.furthest_ms)) + \(knownSum("AND position < u.position")), p.position > 0 OR l.place_ms > 0 OR u.position > 0 OR c.furthest_ms > 0,
                 c.finished_at IS NOT NULL, l.rate_percent, e.added_at, l.listened_at, (SELECT count(*) FROM track WHERE edition_id = e.id),
                 \(filesIn("'new', 'ready'")), \(filesIn("'changed'")), \(filesIn("'damaged'")), coalesce(o.value, '0') = '1'
             FROM edition e JOIN listening l ON l.edition_id = e.id JOIN cycle c ON c.edition_id = e.id AND c.id = l.cycle
@@ -197,6 +199,7 @@ public final class Library: @unchecked Sendable {
             listening.spent = row[10]
             listening.ratePercent = row[11]
             listening.rateRevision = try fromJson(row[12])
+            listening.fit(tracks.map(\.durationMs))
             return listening
         }
         guard let listening = found else { return nil }
@@ -213,13 +216,15 @@ public final class Library: @unchecked Sendable {
         let files = try await read { session in
             try session.all(
                 """
-                SELECT cf.track_id, s.location, f.path FROM copy_file cf JOIN file f ON f.id = cf.file_id JOIN copy c ON c.id = cf.copy_id
+                SELECT cf.track_id, s.location, f.path, f.size FROM copy_file cf JOIN file f ON f.id = cf.file_id JOIN copy c ON c.id = cf.copy_id
                     JOIN source s ON s.id = f.source_id JOIN track t ON t.id = cf.track_id
-                WHERE cf.edition_id = ? AND f.state NOT IN ('missing', 'changed') AND (f.state <> 'new' OR t.hash IS NULL OR f.size = t.size)
+                WHERE cf.edition_id = ? AND f.state NOT IN ('missing', 'changed') AND (f.state <> 'new' OR f.size = t.size)
                     AND s.state NOT IN ('unavailable', 'no_permission')
                 ORDER BY f.state NOT IN ('ready', 'new'), c.preferred DESC, c.id
                 """, id
-            ) { BookFile(trackId: $0[0], url: FileTree.url(location: String(decoding: $0[1] as Data, as: UTF8.self), path: $0[2])) }
+            ) {
+                BookFile(trackId: $0[0], url: FileTree.url(location: String(decoding: $0[1] as Data, as: UTF8.self), path: $0[2]), size: $0[3])
+            }
         }
         var known = Set<Int64>()
         return files.filter { known.insert($0.trackId).inserted }
@@ -348,15 +353,15 @@ public final class Library: @unchecked Sendable {
                 Cycle(id: $0[0], startedAt: $0[1], finishedAt: $0[2], track: $0[3], offsetMs: $0[4])
             }
         }
-        let present = Set(try cycles(into).map(\.id))
-        // The first cycle has the same name everywhere. Two of them become one unless that would hide a finished one.
+        let present = try cycles(into)
+        // The first cycle has the same name everywhere. Two of them become one unless that would hide a finished one, now
+        // or with a late save.
         var names: [String: String] = [:]
         for cycle in try cycles(from) {
-            let joins =
-                lostWins && cycle.id == lost.listening.cycle
-                ? cycle.id == kept.listening.cycle && kept.listening.finishedAtMs == nil : cycle.finishedAt == nil
-            let name = !present.contains(cycle.id) || joins ? cycle.id : UUID().uuidString
-            if !present.contains(name) {
+            let same = present.first { $0.id == cycle.id }
+            let joins = lostWins && cycle.id == lost.listening.cycle ? cycle.id == kept.listening.cycle : cycle.finishedAt == nil
+            let name = same == nil || joins && same?.finishedAt == nil ? cycle.id : UUID().uuidString
+            if name != same?.id, !lost.listening.isUntouched {
                 try session.run(
                     "INSERT INTO cycle (edition_id, id, started_at, finished_at, furthest_track, furthest_ms, seq) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     into, name, cycle.startedAt, cycle.finishedAt, tracks[cycle.track], cycle.offsetMs, try session.nextSeq())

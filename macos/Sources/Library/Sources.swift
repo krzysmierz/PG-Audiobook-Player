@@ -53,8 +53,9 @@ enum FileTree {
     }
 
     /// Without the files that the player could not play to their end.
-    static func canPlay(_ url: URL) -> Bool {
-        guard ["m4b", "m4a"].contains(extensionOf(url.path)) else { return url.exists }
+    static func canPlay(_ url: URL, size expected: Int64) -> Bool {
+        guard (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) == expected else { return false }
+        guard ["m4b", "m4a"].contains(extensionOf(url.path)) else { return true }
         guard let file = try? FileHandle(forReadingFrom: url), let size = try? file.seekToEnd() else { return false }
         defer { try? file.close() }
         return (try? file.isCut(size: Int(size))) == false

@@ -71,7 +71,7 @@ public final class Importer: Sendable {
     /// Nothing new when this folder is already in the library.
     public func addSource(_ kind: Source.Kind, _ folder: URL) async throws {
         try await library.write { session in
-            let location = Data(folder.path.utf8)
+            let location = Self.location(folder)
             if try session.has("SELECT 1 FROM source WHERE location = ?", location) { return }
             try session.run("INSERT INTO source (kind, location, name) VALUES (?, ?, ?)", kind.rawValue, location, folder.lastPathComponent)
         }
@@ -84,9 +84,12 @@ public final class Importer: Sendable {
     public func moveSource(_ id: Int64, to folder: URL) async throws {
         try await library.write {
             try $0.run(
-                "UPDATE source SET location = ?, name = ?, state = 'ready' WHERE id = ?", Data(folder.path.utf8), folder.lastPathComponent, id)
+                "UPDATE source SET location = ?, name = ?, state = 'ready' WHERE id = ?", Self.location(folder), folder.lastPathComponent, id)
         }
     }
+
+    /// A link into a disk would hide that the files go away with it.
+    private static func location(_ folder: URL) -> Data { Data(folder.resolvingSymlinksInPath().path.utf8) }
 
     public func undecided() async throws -> [Undecided] {
         try await library.read { session in
@@ -127,7 +130,7 @@ public final class Importer: Sendable {
             let listing = try await Self.list(source.location)
             try await compare(sourceId, listing.audio)
             try await findRenamed(source, listing, report)
-            try await findBooks(source, listing)
+            try await findBooks(source, listing, report)
             try await readFiles(source, listing, report)
             try await library.write { [now] in
                 try $0.run("UPDATE source SET state = 'ready', scanned_at = ? WHERE id = ?", now(), sourceId)
@@ -166,6 +169,12 @@ public final class Importer: Sendable {
                 }
                 if old.size != file.size || old.modifiedMs != file.modifiedMs || old.state == "missing" {
                     try session.run("UPDATE file SET size = ?, modified_at = ?, state = 'new' WHERE id = ?", file.size, file.modifiedMs, old.id)
+                    // What a file said about itself before it was read whole does not hold for another one.
+                    try session.run(
+                        """
+                        UPDATE track SET duration_ms = NULL, duration_source = NULL, size = CASE WHEN ? THEN ? ELSE size END
+                        WHERE hash IS NULL AND id = (SELECT track_id FROM copy_file WHERE file_id = ?)
+                        """, old.state == "damaged", file.size, old.id)
                 }
             }
             for file in known.values {
@@ -242,7 +251,7 @@ public final class Importer: Sendable {
     }
 
     /// Files without a book become books. A file added to the folder of a present book joins it.
-    private func findBooks(_ source: Source, _ listing: Listing) async throws {
+    private func findBooks(_ source: Source, _ listing: Listing, _ report: Report) async throws {
         let hasNew = try await library.read {
             try $0.has("SELECT 1 FROM file WHERE source_id = ? AND state = 'new' AND id NOT IN (SELECT file_id FROM copy_file)", source.id)
         }
@@ -256,6 +265,8 @@ public final class Importer: Sendable {
             ) { Loose(id: $0[0], path: $0[1], edition: $0[2]) }
         }
         let loose = files.filter { $0.edition == nil }
+        // Reading the tags can take long, and the user can stop only an import that shows itself.
+        await report(0, loose.count)
         let folders = Set(loose.map { folderOf($0.path) })
         let neighbours = files.filter { $0.edition != nil && (source.kind == .book || Self.isNear($0.path, folders)) }
         let read = try await readTags((loose + neighbours).map(\.path), listing.audioUrls)
@@ -413,33 +424,49 @@ public final class Importer: Sendable {
         let path: String
         let edition, track: Int64
         let hasDuration: Bool
+        /// The user has accepted another file in place of the one with the known chapters.
+        let isAccepted: Bool
+    }
+
+    private struct FoundChapters {
+        let tracks: [Int64]
+        let paths: [String]
+        let infos: [FileInfo?]
     }
 
     private func readFiles(_ source: Source, _ listing: Listing, _ report: Report) async throws {
         let unread = try await library.read { session in
             try session.all(
                 """
-                SELECT f.id, f.path, cf.edition_id, cf.track_id, t.duration_ms IS NOT NULL
+                SELECT f.id, f.path, cf.edition_id, cf.track_id, t.duration_ms IS NOT NULL, f.hash IS NOT NULL AND t.hash IS NULL
                 FROM file f JOIN copy_file cf ON cf.file_id = f.id JOIN track t ON t.id = cf.track_id
                 WHERE f.source_id = ? AND f.state = 'new' ORDER BY cf.edition_id, t.position
                 """, source.id
-            ) { Unread(fileId: $0[0], path: $0[1], edition: $0[2], track: $0[3], hasDuration: $0[4]) }
+            ) { Unread(fileId: $0[0], path: $0[1], edition: $0[2], track: $0[3], hasDuration: $0[4], isAccepted: $0[5]) }
         }
         let urls = listing.audioUrls
+        var withNewChapters: Int64?
         await report(0, unread.count)
         for (index, file) in unread.enumerated() {
             try Task.checkCancellation()
             var content: Content?
+            var chapters: FoundChapters?
             if let url = urls[file.path] {
                 content = try await readContent(url, in: source)
                 if content != nil, content?.durationMs == nil, !file.hasDuration, let duration = await tags.durationMs(url) {
                     content?.durationMs = duration
                     content?.durationSource = "container"
                 }
+                // All chapters of a book come from all its files, so once is enough.
+                if let content, file.isAccepted || !file.hasDuration && content.durationSource == "container", withNewChapters != file.edition {
+                    chapters = try await readChapters(beside: file.fileId, urls)
+                    withNewChapters = file.edition
+                }
             }
             let isLastOfBook = index + 1 == unread.count || unread[index + 1].edition != file.edition
-            try await identifying { [self, content] session in
+            try await identifying { [self, content, chapters] session in
                 try saveContent(session, file, content)
+                if let chapters { try saveChapters(session, file.edition, chapters.paths, chapters.infos, chapters.tracks) }
                 return isLastOfBook ? [try identify(session, file.edition)] : []
             }
             await report(index + 1, unread.count)
@@ -450,6 +477,19 @@ public final class Importer: Sendable {
                 "SELECT DISTINCT e.id FROM edition e JOIN copy c ON c.edition_id = e.id WHERE e.fingerprint IS NULL AND c.source_id = ?", source.id
             ) { $0[0] as Int64 }.map { try identify(session, $0) }
         }
+    }
+
+    private func readChapters(beside file: Int64, _ urls: [String: URL]) async throws -> FoundChapters {
+        let files = try await library.read { session in
+            try session.all(
+                """
+                SELECT cf.track_id, f.path FROM copy_file cf JOIN file f ON f.id = cf.file_id JOIN track t ON t.id = cf.track_id
+                WHERE cf.copy_id = (SELECT copy_id FROM copy_file WHERE file_id = ?) AND f.state <> 'missing' ORDER BY t.position
+                """, file
+            ) { (track: $0[0] as Int64, path: $0[1] as String) }
+        }
+        let read = try await readTags(files.map(\.path), urls)
+        return FoundChapters(tracks: files.map(\.track), paths: files.map(\.path), infos: files.map { read[$0.path] ?? nil })
     }
 
     /// The player must hear about every merged book.
@@ -503,8 +543,17 @@ public final class Importer: Sendable {
     }
 
     private func saveContent(_ session: Session, _ file: Unread, _ content: Content?) throws {
-        guard let content else { return try session.run("UPDATE file SET state = 'damaged' WHERE id = ?", file.fileId) }
+        guard let content else {
+            try session.run("UPDATE track SET duration_ms = NULL, duration_source = NULL WHERE id = ? AND hash IS NULL", file.track)
+            return try session.run("UPDATE file SET state = 'damaged' WHERE id = ?", file.fileId)
+        }
         try session.run("UPDATE file SET hash = ? WHERE id = ?", content.hash, file.fileId)
+        // Without a hash the size is all that is known about the file that the user has listened to.
+        if try session.has("SELECT 1 FROM track t JOIN file f ON f.id = ? WHERE t.id = ? AND t.hash IS NULL AND t.size <> f.size", file.fileId, file.track),
+            try library.readBook(session, file.edition)?.listening.isUntouched == false
+        {
+            return try session.run("UPDATE file SET state = 'changed' WHERE id = ?", file.fileId)
+        }
         if let duration = content.durationMs {
             try session.run(
                 "UPDATE track SET duration_ms = ?, duration_source = ? WHERE id = ? AND (hash IS NULL OR hash = ?)", duration,

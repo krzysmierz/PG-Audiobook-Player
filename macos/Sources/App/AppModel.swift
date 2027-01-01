@@ -87,6 +87,7 @@ struct Shelf: Equatable {
     func end() {
         player.pause()
         player.saveNow()
+        store.retryNow()
         library.closeNow()
     }
 

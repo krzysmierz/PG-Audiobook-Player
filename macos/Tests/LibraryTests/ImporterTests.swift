@@ -59,7 +59,8 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
     private func books() async throws -> [LibraryBook] { try await library.books().sorted { $0.title < $1.title } }
 
     private func book(_ title: String) async throws -> Book {
-        let id = try #require(try await books().first { $0.title == title }).id
+        // Some tests ask from a report, before the book exists, and only an error they let through is a failure.
+        guard let id = try await books().first(where: { $0.title == title })?.id else { throw CocoaError(.fileNoSuchFile) }
         return try #require(try await library.book(id))
     }
 
@@ -198,6 +199,29 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         #expect(try await book("A").listening.place == place(0, 800))
         #expect(try await book("A").listening.furthest == place(1, 300))
         #expect(try await query("SELECT place_ms FROM history") == ["300"])
+    }
+
+    @Test func lateSaveOfAJoinedCopyKeepsTheFinishedCycle() async throws {
+        try mp3("A/01.mp3", "a")
+        let id = try await source()
+        try await importer.refresh(id)
+        let kept = try await book("A")
+        var finished = kept.listening
+        finished.finish(by: library.installation, nowMs: 2_000)
+        try await library.save(kept, finished, isPlaying: true).value
+        try mp3("B/01.mp3", "a")
+        var open: Book?
+        try await importer.refresh(id) { _, _ in if open == nil { open = try? await self.book("B") } }
+        let late = try #require(open)
+        #expect(try await query("SELECT id FROM cycle") == ["1"])
+        for offset in [800, 900] as [Int64] {
+            var listening = late.listening
+            listening.move(to: place(0, offset), furthest: place(0, offset), interruption: nil, pausedAtMs: 0, by: library.installation)
+            try await library.save(late, listening, isPlaying: true).value
+        }
+        #expect(try await book("A").listening.place == place(0, 900))
+        #expect(try await book("A").listening.finishedAtMs == nil)
+        #expect(try await query("SELECT finished_at FROM cycle ORDER BY finished_at") == [nil, "2000"])
     }
 
     @Test func furthestPlaceOfAnOlderCopyIsKept() async throws {
@@ -385,6 +409,59 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         #expect(try await query("SELECT place_ms FROM history") == ["400"])
     }
 
+    @Test func fileReplacedBeforeItsFirstReadingWaitsForTheUser() async throws {
+        try mp3("Lalka/01.mp3", "a")
+        try mp3("Lalka/02.mp3", "b")
+        let id = try await source()
+        let importing = Task {
+            try await importer.refresh(id) { done, _ in if done == 1 { withUnsafeCurrentTask { $0?.cancel() } } }
+        }
+        await #expect(throws: CancellationError.self) { try await importing.value }
+        try await listen("Lalka", place(1, 1_500))
+        try mp3("Lalka/02.mp3", "x", frames: frames * 2)
+        // Also before the import has noticed.
+        #expect(try await library.files(books()[0].id).map(\.canPlay) == [true, false])
+        try await importer.refresh(id)
+        #expect(try await books().map(\.problem) == [.changed])
+        #expect(try await library.files(books()[0].id).map(\.url.lastPathComponent) == ["01.mp3"])
+        try await importer.acceptChanged(books()[0].id)
+        try await importer.refresh(id)
+        #expect(try await books().map(\.problem) == [nil])
+        #expect(try await book("Lalka").listening.place == place(1, 1_500))
+    }
+
+    @Test func movedSourceDoesNotPlayAnotherRecordingBeforeItIsRead() async throws {
+        try mp3("Lalka/01.mp3", "a")
+        try mp3("inny/Lalka/01.mp3", "x", frames: frames * 2)
+        try await importer.addSource(.book, root.appending(path: "Lalka"))
+        let id = try await importer.sources()[0].id
+        try await importer.refresh(id)
+        #expect(try await library.files(books()[0].id).map(\.canPlay) == [true])
+        try await importer.moveSource(id, to: root.appending(path: "inny/Lalka"))
+        #expect(try await library.files(books()[0].id).map(\.canPlay) == [false])
+    }
+
+    @Test func acceptedFileBringsItsChaptersAndLimitsThePlace() async throws {
+        func write(_ content: Character, _ count: Int, _ start: Int64, _ durationMs: Int64) throws {
+            try self.write("plik.m4b", Data(repeating: content.asciiValue!, count: count))
+            tags.known["plik.m4b"] = FileInfo(
+                tags: Tags(title: "Solaris"), chapters: [FileChapter(title: "\(content)", startMs: start)], durationMs: durationMs)
+        }
+        try write("a", 100, 90_000, 120_000)
+        let id = try await source()
+        try await importer.refresh(id)
+        try await listen("Solaris", place(0, 100_000))
+        try write("b", 200, 30_000, 60_000)
+        try await importer.refresh(id)
+        try await importer.acceptChanged(books()[0].id)
+        try await importer.refresh(id)
+        let book = try await book("Solaris")
+        #expect(book.embeddedChapters == [ChapterStart(title: "b", place: place(0, 30_000))])
+        #expect(book.listening.place == place(0, 60_000) && book.listening.furthest == place(0, 60_000))
+        #expect(try await books()[0].furthestMs == 60_000)
+        #expect(try await query("SELECT place_ms FROM history") == ["100000"])
+    }
+
     @Test func anotherRecordingUnderTheOldNameBecomesANewBook() async throws {
         try mp3("Lalka/01.mp3", "a")
         let id = try await source()
@@ -447,10 +524,14 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         try await importer.refresh(id)
         #expect(try await books().map(\.problem) == [.damaged])
         #expect(try await library.files(books()[0].id).map(\.canPlay) == [false])
+        #expect(try await books()[0].lengthMs == nil)
         try write("Solaris.m4b", whole)
+        tags.known["Solaris.m4b"] = FileInfo(chapters: [FileChapter(title: "Przybysz", startMs: 0)], durationMs: 180_000)
         try await importer.refresh(id)
         #expect(try await books().map(\.problem) == [nil])
         #expect(try await library.files(books()[0].id).map(\.canPlay) == [true])
+        #expect(try await book("Solaris").lengthMs == 180_000)
+        #expect(try await book("Solaris").chapters.map(\.title) == ["Przybysz"])
     }
 
     /// Swift takes both forms as one name, and SQLite as two.

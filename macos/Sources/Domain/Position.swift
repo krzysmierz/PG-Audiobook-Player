@@ -12,6 +12,14 @@ public struct TrackPosition: Codable, Hashable, Comparable, Sendable {
     public static func < (a: Self, b: Self) -> Bool { (a.track, a.offsetMs) < (b.track, b.offsetMs) }
 }
 
+extension TrackPosition {
+    /// A file can turn out shorter once it is read whole.
+    public func fitted(to durationsMs: [Int64?]) -> TrackPosition {
+        guard durationsMs.indices.contains(track), let end = durationsMs[track] else { return self }
+        return TrackPosition(track: track, offsetMs: min(offsetMs, end))
+    }
+}
+
 /// Nil when a preceding duration is unknown or the position lies outside the track list.
 public func globalPosition(_ durationsMs: [Int64?], _ position: TrackPosition) -> Int64? {
     guard durationsMs.indices.contains(position.track), position.offsetMs >= 0 else { return nil }
