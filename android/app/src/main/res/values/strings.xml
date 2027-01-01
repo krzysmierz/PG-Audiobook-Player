@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PG Audiobook Player</string>
+
+    <string name="library">Biblioteka</string>
+    <string name="chapters">Rozdziały</string>
+    <string name="settings">Ustawienia</string>
+    <string name="close">Zamknij</string>
+    <string name="back">Wróć</string>
+    <string name="cancel">Anuluj</string>
+    <string name="done">Gotowe</string>
+    <string name="folder">Folder</string>
+    <string name="chapter_number">Rozdział %1$d</string>
+    <string name="file_place">Plik %1$d z %2$d</string>
+    <string name="cover_of">Okładka książki %1$s</string>
+
+    <!-- Player -->
+    <string name="play">Odtwórz</string>
+    <string name="pause">Pauza</string>
+    <string name="previous_chapter">Poprzedni rozdział</string>
+    <string name="next_chapter">Następny rozdział</string>
+    <string name="last_chapter">To ostatni rozdział</string>
+    <string name="skip_back">Cofnij o %1$d s</string>
+    <string name="skip_forward">Przewiń o %1$d s</string>
+    <string name="hold_to_seek">Przytrzymaj, aby przewijać szybciej</string>
+    <string name="book_details">Szczegóły książki</string>
+    <string name="chapter">Rozdział</string>
+    <string name="whole_book">Cała książka</string>
+    <string name="left">Pozostało %1$s</string>
+    <string name="length_unknown">Łączny czas nieznany</string>
+    <string name="length_pending">Aplikacja czyta jeszcze pliki tej książki</string>
+    <string name="length_missing">Brakuje długości co najmniej jednego pliku</string>
+    <string name="back_to">Wróć do %1$s</string>
+    <string name="accept_progress">Zalicz postęp</string>
+    <string name="no_book">Nie wybrano książki</string>
+    <string name="open_library">Otwórz bibliotekę</string>
+
+    <!-- Speed -->
+    <string name="speed">Prędkość odtwarzania</string>
+    <string name="slower">Zwolnij</string>
+    <string name="faster">Przyspiesz</string>
+    <string name="rate">%1$s×</string>
+    <string name="default_speed">Domyślna prędkość nowych książek</string>
+    <string name="default_speed_note">Obowiązuje dla nowo dodanych książek.</string>
+    <string name="left_unknown">Pozostały czas nieznany</string>
+
+    <!-- Jumps -->
+    <string name="jump_title">Przejść do %1$s?</string>
+    <string name="jump_from">%1$s · teraz %2$s</string>
+    <string name="jump_big">Skok przekracza najdalszy postęp o ponad 5 min. Postęp zaktualizuje się po 30 s słuchania lub po akceptacji.</string>
+    <string name="jump_ok">Przejdź do nowego miejsca</string>
+    <string name="jump_stay">Zostań tutaj</string>
+    <string name="accept_title">Zaliczyć postęp do %1$s?</string>
+    <string name="accept_text">Najdalszy postęp to %1$s. Po dużym skoku zmieni się po 30 s słuchania bez przerwy albo od razu, gdy go zaliczysz.</string>
+    <string name="not_now">Nie teraz</string>
+    <string name="finish_title">Oznaczyć jako ukończoną?</string>
+    <string name="finish_text">Koniec nagrania został osiągnięty po dużym skoku. Najdalszy postęp nadal wynosi %1$s.</string>
+
+    <!-- Broken file -->
+    <string name="broken_title">Nie można odtworzyć pliku</string>
+    <string name="broken_text">%1$s jest uszkodzony lub niedostępny. Odtwarzanie zatrzymano. Miejsce: %2$s.</string>
+    <string name="try_again">Spróbuj ponownie</string>
+    <string name="skip_file">Pomiń plik</string>
+    <string name="show_details">Pokaż szczegóły</string>
+
+    <!-- Library -->
+    <string name="view_continue">Kontynuuj</string>
+    <string name="view_all">Wszystkie książki</string>
+    <string name="view_recent">Ostatnio dodane</string>
+    <string name="view_finished">Ukończone</string>
+    <string name="view_attention">Wymaga uwagi</string>
+    <string name="library_view">Widok biblioteki</string>
+    <string name="empty_view">Brak książek w tym widoku</string>
+    <string name="nothing_wrong">Nic nie wymaga uwagi</string>
+    <string name="attention_count">Wymaga uwagi: %1$d</string>
+    <string name="show">Pokaż</string>
+    <string name="add_books">Dodaj książki</string>
+    <string name="to_the_end">%1$s do końca</string>
+    <string name="progress_and">%1$s · %2$s</string>
+    <string name="finished">Ukończona</string>
+    <string name="shelved">Odłożona</string>
+    <string name="importing">Importowanie · %1$d z %2$d plików</string>
+    <string name="import_stopped">Import przerwany · %1$d z %2$d plików</string>
+    <string name="stop">Przerwij</string>
+    <string name="go_on">Wznów</string>
+    <string name="dismiss_import">Ukryj pasek importu</string>
+
+    <!-- Problems -->
+    <string name="problem_gone">Utracono dostęp do plików</string>
+    <string name="problem_changed">Zmienione pliki</string>
+    <string name="problem_damaged">Uszkodzony plik</string>
+    <string name="problem_incomplete">Brakuje części plików</string>
+    <string name="gone_text">Brak dostępu do plików. Postęp i historia są zachowane.</string>
+    <string name="changed_text">Plik ma inną zawartość niż wcześniej.</string>
+    <string name="damaged_text">Nie udało się odczytać co najmniej jednego pliku.</string>
+    <string name="incomplete_text">Część plików zniknęła z folderu. Pozostałe można odtwarzać.</string>
+    <string name="restore_access">Przywróć dostęp</string>
+    <string name="check_again">Sprawdź ponownie</string>
+    <string name="check_change">Sprawdź zmianę</string>
+    <string name="show_files">Pokaż pliki</string>
+    <string name="changed_title">Czy to ta sama książka?</string>
+    <string name="changed_question">Co najmniej jeden plik książki „%1$s” ma inną zawartość niż wcześniej.</string>
+    <string name="changed_yes">Tak, to samo nagranie</string>
+    <string name="changed_yes_text">Zachowaj postęp w tych plikach</string>
+    <string name="changed_no">Nie, inne nagranie</string>
+    <string name="changed_no_text">Dodaj jako osobną książkę. Obecny postęp pozostanie.</string>
+    <string name="decide_later">Zdecyduję później</string>
+
+    <!-- Details -->
+    <string name="narrator">Czyta</string>
+    <string name="no_data">Brak danych</string>
+    <string name="length">Długość</string>
+    <string name="unknown">Nieznana</string>
+    <string name="format">Format</string>
+    <string name="progress">Postęp</string>
+    <string name="progress_unknown">Nieznany</string>
+    <string name="position">Pozycja</string>
+    <string name="open_player">Otwórz odtwarzacz</string>
+    <string name="files">Pliki</string>
+    <string name="mark_finished">Oznacz jako ukończoną</string>
+    <string name="unmark_finished">Cofnij ukończenie</string>
+    <string name="start_over">Rozpocznij ponownie</string>
+    <string name="start_over_title">Rozpocząć ponownie?</string>
+    <string name="start_over_text">Poprzednie słuchanie książki „%1$s” zostanie w historii.</string>
+    <string name="shelve">Odłóż książkę</string>
+    <string name="unshelve">Przywróć do Kontynuuj</string>
+    <string name="file_unknown_length">Nieznana długość</string>
+    <string name="file_unreadable">Nie można odczytać</string>
+    <string name="file_missing">Brak pliku</string>
+    <string name="file_changed">Inna zawartość niż wcześniej</string>
+    <string name="files_note">Aplikacja tylko czyta pliki i niczego w nich nie zmienia.</string>
+
+    <!-- Import -->
+    <string name="first_title">Zacznij od swoich książek</string>
+    <string name="first_text">Wskaż folder z audiobookami. Aplikacja tylko czyta pliki i niczego w nich nie zmienia.</string>
+    <string name="add_library">Dodaj bibliotekę</string>
+    <string name="add_library_text">Znajdzie wszystkie książki w folderze i podfolderach</string>
+    <string name="add_book">Dodaj książkę</string>
+    <string name="add_book_text">Potraktuje cały wskazany folder jako jedną książkę</string>
+    <string name="add_note">Pliki pozostają na swoim miejscu. Aplikacja tylko je czyta.</string>
+    <string name="sources">Foldery z książkami</string>
+    <string name="no_sources">Brak dodanych folderów.</string>
+    <string name="no_access">Brak dostępu</string>
+    <string name="check_now">Sprawdź zmiany teraz</string>
+    <string name="sources_note">Foldery sprawdzamy też przy uruchomieniu i powrocie do aplikacji.</string>
+    <string name="source_lost">Brak dostępu do folderu. Postęp i historia są zachowane.</string>
+    <string name="source_holds">Folder zawiera %1$s.</string>
+    <string name="source_move">Zmień lokalizację</string>
+    <string name="source_remove">Usuń z biblioteki</string>
+    <string name="source_remove_title">Usunąć folder z biblioteki?</string>
+    <string name="source_remove_text">Książki z folderu „%1$s” będą niedostępne na tym urządzeniu. Pliki, postęp i historia pozostaną.</string>
+    <string name="split_title">Jak podzielić te pliki?</string>
+    <string name="split_text">%1$s · %2$s. Wybór zapamiętamy dla tego folderu.</string>
+    <string name="split_attention">%1$s. Nie wiadomo, czy to jedna książka.</string>
+    <string name="split_decide">Rozstrzygnij</string>
+    <string name="split_one">Jedna książka</string>
+    <string name="split_one_text">Wszystkie pliki po kolei</string>
+    <string name="split_folder">Książka na podfolder</string>
+    <string name="split_file">Książka na plik</string>
+    <string name="split_skip">Pomiń</string>
+    <string name="split_skip_text">Nie dodawaj tych plików</string>
+
+    <!-- Settings -->
+    <string name="section_playback">Odtwarzanie</string>
+    <string name="section_device">Na tym urządzeniu</string>
+    <string name="section_data">Dane</string>
+    <string name="setting_back">Cofnięcie</string>
+    <string name="setting_forward">Przewinięcie</string>
+    <string name="setting_speed">Prędkość książki</string>
+    <string name="rewind">Cofanie po przerwie</string>
+    <string name="on">Włączone</string>
+    <string name="off">Wyłączone</string>
+    <string name="seconds">%1$d s</string>
+    <string name="minutes">%1$d min</string>
+    <string name="theme">Motyw</string>
+    <string name="theme_system">Systemowy</string>
+    <string name="theme_light">Jasny</string>
+    <string name="theme_dark">Ciemny</string>
+    <string name="show_covers">Pokaż okładki</string>
+    <string name="rewind_on">Cofaj przy wznowieniu</string>
+    <string name="rewind_none">Przerwa do progu krótkiej przerwy nie cofa nagrania.</string>
+    <string name="rewind_short">Krótka przerwa</string>
+    <string name="rewind_medium">Dłuższa przerwa</string>
+    <string name="rewind_long">Długa przerwa</string>
+    <string name="rewind_pause">Przerwa</string>
+    <string name="rewind_back">Cofnij o</string>
+    <string name="over">ponad %1$s</string>
+    <string name="from">od %1$s</string>
+    <string name="hours_minutes">%1$d godz. %2$d min</string>
+    <string name="hours">%1$d godz.</string>
+    <string name="rewind_note">Cofanie nie przechodzi przed początek rozdziału.</string>
+    <string name="defaults">Przywróć domyślne</string>
+
+    <!-- Copies -->
+    <string name="backups">Kopie zapasowe</string>
+    <string name="backups_text">Kopia postępu i biblioteki powstaje raz na dobę. Zostają trzy ostatnie. Są tylko na tym telefonie i znikną razem z aplikacją.</string>
+    <string name="backup_now">Utwórz kopię teraz</string>
+    <string name="backup_failed">Nie udało się utworzyć kopii. Sprawdź, czy na telefonie jest wolne miejsce.</string>
+    <string name="restore">Przywróć</string>
+    <string name="restore_title">Przywrócić dane?</string>
+    <string name="restore_text">Biblioteka wróci do kopii z %1$s. Późniejsze zmiany znikną. Przed zmianą powstanie kopia obecnych danych.</string>
+    <string name="restore_ok">Przywróć dane</string>
+
+    <!-- Storage -->
+    <string name="change_failed">Nie udało się zapisać zmiany. Sprawdź, czy na telefonie jest wolne miejsce.</string>
+    <string name="restore_failed">Nie udało się przywrócić kopii. Biblioteka pozostała bez zmian.</string>
+    <string name="storage_banner">Postęp nie zapisuje się. Możesz słuchać dalej.</string>
+    <string name="storage_title">Postęp nie zapisuje się</string>
+    <string name="storage_text">Na urządzeniu może brakować miejsca. Możesz słuchać dalej, a aplikacja ponawia zapis. Jeśli ją zamkniesz, wrócisz do ostatniego zapisanego miejsca.</string>
+    <string name="storage_retry">Zapisz teraz</string>
+    <string name="keep_listening">Słuchaj dalej</string>
+    <string name="details">Szczegóły</string>
+
+    <!-- Library that cannot be opened -->
+    <string name="blocked_title">Nie można otworzyć biblioteki</string>
+    <string name="blocked_damaged">Plik z danymi jest uszkodzony. Nagrania są bezpieczne, a uszkodzony plik zostanie zachowany. Wybierz, skąd przywrócić postęp.</string>
+    <string name="blocked_newer">Dane pochodzą z nowszej wersji aplikacji. Zaktualizuj aplikację. Dane pozostały bez zmian.</string>
+    <string name="blocked_migration">Nie udało się dostosować danych do tej wersji aplikacji. Dane pozostały bez zmian, a przed próbą powstała ich kopia. Wróć do poprzedniej wersji aplikacji.</string>
+    <string name="blocked_unavailable">Telefon nie pozwala teraz otworzyć danych. Może brakować wolnego miejsca. Dane pozostały bez zmian.</string>
+    <string name="blocked_copy">Ostatnia poprawna kopia</string>
+    <string name="blocked_copy_text">Kopia z %1$s · na tym urządzeniu</string>
+    <string name="blocked_empty">Pusta biblioteka</string>
+    <string name="blocked_empty_text">Bez postępu i historii</string>
+    <string name="empty_title">Zacząć od pustej biblioteki?</string>
+    <string name="empty_text">Postęp i historia nie zostaną przywrócone. Uszkodzony plik pozostanie zachowany.</string>
+    <string name="empty_ok">Zacznij od nowa</string>
+
+    <plurals name="files">
+        <item quantity="one">%1$d plik</item>
+        <item quantity="few">%1$d pliki</item>
+        <item quantity="many">%1$d plików</item>
+        <item quantity="other">%1$d pliku</item>
+    </plurals>
+    <plurals name="books">
+        <item quantity="one">%1$d książka</item>
+        <item quantity="few">%1$d książki</item>
+        <item quantity="many">%1$d książek</item>
+        <item quantity="other">%1$d książki</item>
+    </plurals>
+    <plurals name="folders">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="few">%1$d foldery</item>
+        <item quantity="many">%1$d folderów</item>
+        <item quantity="other">%1$d folderu</item>
+    </plurals>
+    <string name="files_in_folders">%1$s, %2$s</string>
+</resources>

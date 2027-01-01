@@ -1,0 +1,15 @@
+[
+  {"name": "do przodu przez granicę pliku", "durations": [60000, 600000], "track": 0, "offset": 50000, "delta": 15000, "expected": {"track": 1, "offsetMs": 5000}},
+  {"name": "do przodu przez kilka krótkich plików", "durations": [60000, 5000, 600000], "track": 0, "offset": 50000, "delta": 20000, "expected": {"track": 2, "offsetMs": 5000}},
+  {"name": "do przodu dokładnie na początek pliku", "durations": [60000, 600000], "track": 0, "offset": 45000, "delta": 15000, "expected": {"track": 1, "offsetMs": 0}},
+  {"name": "do przodu zatrzymuje się na końcu książki", "durations": [2000, 3000, 4000], "track": 2, "offset": 1000, "delta": 15000, "expected": {"track": 2, "offsetMs": 4000}},
+  {"name": "na końcu książki nic się nie zmienia", "durations": [2000, 3000, 4000], "track": 2, "offset": 4000, "delta": 15000, "expected": null},
+  {"name": "miejsce tuż za zmierzonym końcem nie cofa", "durations": [2000, 3000, 4000], "track": 2, "offset": 4010, "delta": 15000, "expected": null},
+  {"name": "do tyłu przez granicę pliku", "durations": [60000, 600000], "track": 1, "offset": 5000, "delta": -15000, "expected": {"track": 0, "offsetMs": 50000}},
+  {"name": "do tyłu zatrzymuje się na początku", "durations": [60000, 600000], "track": 0, "offset": 5000, "delta": -15000, "expected": {"track": 0, "offsetMs": 0}},
+  {"name": "na początku nic się nie zmienia", "durations": [60000, 600000], "track": 0, "offset": 0, "delta": -15000, "expected": null},
+  {"name": "nieznany koniec nie ogranicza skoku", "durations": [60000, null], "track": 1, "offset": 5000, "delta": 15000, "expected": {"track": 1, "offsetMs": 20000}},
+  {"name": "nieznana długość wcześniejszego pliku nie przeszkadza", "durations": [null, 600000], "track": 1, "offset": 5000, "delta": 15000, "expected": {"track": 1, "offsetMs": 20000}},
+  {"name": "do tyłu nie wchodzi do pliku o nieznanej długości", "durations": [null, 600000], "track": 1, "offset": 5000, "delta": -15000, "expected": {"track": 1, "offsetMs": 0}},
+  {"name": "na początku pliku za nieznaną długością nic się nie zmienia", "durations": [null, 600000], "track": 1, "offset": 0, "delta": -15000, "expected": null}
+]

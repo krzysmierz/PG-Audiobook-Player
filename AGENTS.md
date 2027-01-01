@@ -1,6 +1,6 @@
 # PG Audiobook Player
 
-This project is in the design stage, with some PoC tests still open. [README.md](README.md) is the sole source of product requirements. `poc/` holds experiments, not product code. The [architecture](architektura/ARCHITEKTURA.md) and [data model](architektura/DANE.md) are approved. Only the server stack remains a proposal. Shared rules are implemented twice, in Kotlin and Swift. Change a rule by changing `poc/shared-cases/` first, then both implementations.
+This project is building the Android app (stage 4), with some PoC tests still open. [README.md](README.md) is the sole source of product requirements. `android/` is the product. `poc/` holds experiments, not product code. The [architecture](architektura/ARCHITEKTURA.md) and [data model](architektura/DANE.md) are approved. Only the server stack remains a proposal. Shared rules are implemented twice, in Kotlin and Swift. Change a product rule by changing `shared-cases/` first, then every product implementation. `poc/shared-cases/` belongs to the PoC only.
 
 Keep all `AGENTS.md` files in English. Preserve the Polish product labels used in the README.
 
@@ -46,12 +46,13 @@ Check documentation against the README. Keep these commands current:
 
 - Database schema, export and migrations: `architektura/sprawdz-schemat.sh [path to sqlite3]`. Without an argument it uses the system SQLite.
 - macOS, from `poc/macos` with Xcode 27.3: `swift test`, and `./build-app.sh` for the universal app (macOS 14+). Intel behavior needs the physical Intel Mac.
-- Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :link:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
+- Product app for Android, from `android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :library:testDebugUnitTest :media:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`. One media test reads the silent samples and is skipped without them.
+- PoC for Android, from `poc/android` with [mise](https://mise.jdx.dev): `mise exec -- ./gradlew :domain:test :link:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug`. Needs SDK platform 37.2 and `sdk.dir` in `local.properties`.
 - Format measurements: `poc/make-samples.sh` (needs `ffmpeg` with libmp3lame) fills the ignored `samples/`. Set `POC_SAMPLES` to an absolute folder path, then run `swift test -c release -Xswiftc -enable-testing --filter probeFiles` (debug builds take minutes per file), `--filter probePlayback` for playback in real time (about 1 min per file), or `:app:testDebugUnitTest --rerun --tests '*FormatProbe*' -i`. Gradle does not track the variable, so `--rerun` is required.
 - Pairing, synchronization and transfer between both implementations (POC-03 to POC-05): run `swift build --product PairProbe` in `poc/macos` and set `POC_PAIR_PROBE` to the absolute path of the binary, then `:link:testDebugUnitTest --rerun`. Without the variable these tests are skipped, not passed.
 - Mac app tests: `POC_VARIANT=proba ./build-app.sh`, then `POC_VARIANT=proba ./install-app.sh` for a separate copy with its own data. Copying the app by hand leaves the old widget process running, and macOS then rejects every widget update.
 - Mac energy and memory: `swift build -c release --product EnergyProbe`, then `EnergyProbe PID SECONDS LABEL`. It counts one process, without `coreaudiod`.
-- Device tests: build `:app:assembleDebug -Pproba` to install a separate copy (`pg.audiobook.poc.proba`) beside the user's app.
+- Device tests: build `:app:assembleDebug -Pproba` to install a separate copy (`pg.audiobook.player.proba`, or `pg.audiobook.poc.proba` for the PoC) beside the user's app. Check first whether the user listens in that copy. If so, back up its `files/biblioteka` and never clear or uninstall it.
 - Phone reachability and Mac wake (POC-06): `poc/lan-probe.sh` lists its subcommands. It installs two separate test apps, plays only silence and stores logs in the ignored `samples/pomiar-lan`. Its protocol has no authentication, so never send user data through it.
 - The Pixel 9 is the user's daily phone. Before device tests, ask them to put it down, back up the app's `files/state.json` and restore it afterwards. Play only silent samples.
 

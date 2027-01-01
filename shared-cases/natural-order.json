@@ -1,0 +1,12 @@
+[
+  {"name": "liczby według wartości", "sorted": ["1.mp3", "2.mp3", "10.mp3"]},
+  {"name": "zera z przodu nie zmieniają wartości", "sorted": ["1.mp3", "02.mp3", "3.mp3"]},
+  {"name": "liczba w środku nazwy", "sorted": ["Rozdział 2 a", "Rozdział 2 b", "Rozdział 11"]},
+  {"name": "katalogi przed zawartością dalszych katalogów", "sorted": ["CD 1/10.mp3", "CD 2/1.mp3", "CD 10/1.mp3"]},
+  {"name": "krótsza nazwa katalogu przed dłuższą", "sorted": ["A/z.mp3", "A b/a.mp3"]},
+  {"name": "polskie litery po podstawowych", "sorted": ["lad", "lód", "łada", "mak"]},
+  {"name": "polski porządek ogonków i kresek", "sorted": ["zab", "źle", "żaba"]},
+  {"name": "wielkość liter nie zmienia kolejności", "sorted": ["alfa", "Beta", "gamma"]},
+  {"name": "liczba dłuższa niż 64 bity", "sorted": ["99999999999999999999", "100000000000000000000"]},
+  {"name": "litera złożona z dwóch znaków", "sorted": ["zab", "źle", "żaba"]}
+]
