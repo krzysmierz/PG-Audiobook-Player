@@ -20,7 +20,8 @@ android {
     }
 
     buildFeatures.compose = true
-    testOptions.unitTests.isIncludeAndroidResources = true
+    // The log does not exist outside of a device.
+    testOptions.unitTests.isReturnDefaultValues = true
 }
 
 kotlin {
@@ -37,4 +38,7 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.2")
     implementation("androidx.sqlite:sqlite-bundled:2.7.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2")
+
+    testImplementation(kotlin("test-junit"))
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }

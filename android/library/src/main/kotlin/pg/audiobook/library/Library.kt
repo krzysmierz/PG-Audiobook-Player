@@ -83,11 +83,14 @@ class Library(private val database: Database, private val now: () -> Long = Syst
     }
 
     suspend fun close() = withContext(queue) { database.close() }
-    suspend fun backups(): List<Backup> = withContext(queue) { database.backups() }
+    suspend fun isOpen() = withContext(queue) { database.isOpen }
+
+    /** Only those that can be restored. */
+    suspend fun backups(): List<Backup> = withContext(queue) { database.backups().filter(database::isIntact) }
     suspend fun backUp() = withContext(queue) { database.backUp() }
 
     suspend fun backUpDaily() = withContext(queue) {
-        if (now() - (database.backups().firstOrNull()?.atMs ?: 0) >= DAY_MS) database.backUp()
+        if (now() - (database.backups().firstOrNull(database::isIntact)?.atMs ?: 0) >= DAY_MS) database.backUp()
     }
 
     internal suspend fun <T> read(block: Session.() -> T): T = withContext(queue) { database.session.block() }
@@ -168,13 +171,16 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         }
     }
 
-    /** The best file for each track that this device may be able to open, a changed or damaged one last. */
+    /**
+     * The best file for each track that this device may be able to open, a damaged one last. Another recording must not
+     * play with the progress of this one, so a changed file waits for the user, and for its hash when the size differs.
+     */
     suspend fun files(id: Long): List<BookFile> = read {
         all(
             """
             SELECT cf.track_id, f.source_id, s.location, f.path FROM copy_file cf JOIN file f ON f.id = cf.file_id JOIN copy c ON c.id = cf.copy_id
-                JOIN source s ON s.id = f.source_id
-            WHERE cf.edition_id = ? AND f.state <> 'missing' AND s.state NOT IN ('unavailable', 'no_permission')
+                JOIN source s ON s.id = f.source_id JOIN track t ON t.id = cf.track_id
+            WHERE cf.edition_id = ? AND f.state NOT IN ('missing', 'changed') AND (f.state <> 'new' OR t.hash IS NULL OR f.size = t.size) AND s.state NOT IN ('unavailable', 'no_permission')
             ORDER BY f.state NOT IN ('ready', 'new'), c.preferred DESC, c.id
             """, id,
         ) { BookFile(it.getLong(0), it.getLong(1), it.getBlob(2).decodeToString(), it.getText(3)) }.distinctBy { it.trackId }
@@ -183,8 +189,10 @@ class Library(private val database: Database, private val now: () -> Long = Syst
     suspend fun trackFiles(id: Long): List<TrackFile> = read {
         all(
             """
-            SELECT coalesce(f.path, ''), t.duration_ms, coalesce(f.state, 'missing') FROM track t LEFT JOIN file f ON f.id =
+            SELECT coalesce(f.path, ''), t.duration_ms, CASE WHEN f.id IS NULL OR s.state IN ('unavailable', 'no_permission') THEN 'missing' ELSE f.state END
+            FROM track t LEFT JOIN file f ON f.id =
                 (SELECT cf.file_id FROM copy_file cf JOIN file o ON o.id = cf.file_id WHERE cf.track_id = t.id ORDER BY o.state NOT IN ('ready', 'new'), o.id LIMIT 1)
+                LEFT JOIN source s ON s.id = f.source_id
             WHERE t.edition_id = ? ORDER BY t.position
             """, id,
         ) { TrackFile(fileName(it.getText(0)), it.longOrNull(1), FileState.valueOf(it.getText(2).uppercase())) }
@@ -236,25 +244,53 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         entry.atMs, nextSeq(),
     )
 
-    /** Both editions have the same files. The later listening holds and the other place goes to the history. */
-    internal fun Session.joinListening(from: Long, into: Long) {
+    /**
+     * Both editions have the same files, paired in [tracks]. The later listening holds and the other place goes to the
+     * history. Everything else that the user did in [from] moves to [into], because [from] is deleted after this.
+     */
+    internal fun Session.joinListening(from: Long, into: Long, tracks: Map<Long, Long>) {
         val lost = readBook(from) ?: return
         val kept = readBook(into) ?: return
-        if (lost.listening.isUntouched) return
-        val hashes = { id: Long -> all("SELECT hash FROM track WHERE edition_id = ? ORDER BY position", id) { it.getText(0) } }
-        val order = hashes(into)
-        val moved = hashes(from).map(order::indexOf)
-        fun TrackPosition.moved() = TrackPosition(moved[track], offsetMs)
-        fun listenedAt(id: Long) = one("SELECT listened_at FROM listening WHERE edition_id = ?", id) { it.longOrNull(0) } ?: 0
-        val lostPlace = lost.listening.toHistory(now()).let { it.copy(place = it.place.moved(), furthest = it.furthest.moved()) }
-        if (!kept.listening.isUntouched && listenedAt(into) >= listenedAt(from)) {
-            return remember(into, lostPlace.copy(cycle = kept.listening.cycle)) { kept.tracks[it.track].id }
+        fun TrackPosition.moved() = copy(track = kept.tracks.indexOfFirst { it.id == tracks[lost.tracks[track].id] })
+        fun listenedAt(id: Long) = one("SELECT listened_at FROM listening WHERE edition_id = ?", id) { it.longOrNull(0) }
+        val lostWins = !lost.listening.isUntouched && (kept.listening.isUntouched || (listenedAt(from) ?: 0) > (listenedAt(into) ?: 0))
+
+        class Cycle(val id: String, val startedAt: Long?, val finishedAt: Long?, val track: Long, val offsetMs: Long)
+        fun cycles(edition: Long) = all("SELECT id, started_at, finished_at, furthest_track, furthest_ms FROM cycle WHERE edition_id = ?", edition) {
+            Cycle(it.getText(0), it.longOrNull(1), it.longOrNull(2), it.getLong(3), it.getLong(4))
         }
-        val next = kept.listening.move(
-            lostPlace.place, maxOf(kept.listening.furthest, lostPlace.furthest), lost.listening.interruption?.moved(), lost.listening.pausedAtMs, installation,
-        ).withRate(lost.listening.ratePercent, installation)
-        writeListening(kept, next, listOf(kept.listening.toHistory(now())).filterNot { kept.listening.isUntouched }, isPlaying = false)
-        run("UPDATE listening SET listened_at = ? WHERE edition_id = ?", one("SELECT listened_at FROM listening WHERE edition_id = ?", from) { it.longOrNull(0) }, into)
+        val present = cycles(into).mapTo(mutableSetOf()) { it.id }
+        // The first cycle has the same name everywhere. Two of them become one unless that would hide a finished one.
+        val names = cycles(from).associate { cycle ->
+            val joins = if (lostWins && cycle.id == lost.listening.cycle) cycle.id == kept.listening.cycle && kept.listening.finishedAtMs == null
+            else cycle.finishedAt == null
+            val name = if (cycle.id !in present || joins) cycle.id else UUID.randomUUID().toString()
+            if (name !in present) {
+                run(
+                    "INSERT INTO cycle (edition_id, id, started_at, finished_at, furthest_track, furthest_ms, seq) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    into, name, cycle.startedAt, cycle.finishedAt, tracks.getValue(cycle.track), cycle.offsetMs, nextSeq(),
+                )
+            }
+            cycle.id to name
+        }
+        all("SELECT id, cycle, place_track, furthest_track FROM history WHERE edition_id = ?", from) {
+            listOf(it.getText(0), it.getText(1), tracks.getValue(it.getLong(2)), tracks.getValue(it.getLong(3)))
+        }.forEach { (id, cycle, place, furthest) ->
+            run(
+                "UPDATE history SET edition_id = ?, cycle = ?, place_track = ?, furthest_track = ?, seq = ? WHERE id = ?",
+                into, names[cycle] ?: cycle, place, furthest, nextSeq(), id,
+            )
+        }
+        run("UPDATE OR IGNORE override SET edition_id = ?, seq = ? WHERE edition_id = ?", into, nextSeq(), from)
+        if (lost.listening.isUntouched) return
+
+        val cycle = names.getValue(lost.listening.cycle)
+        val state = lost.listening.run { copy(cycle = cycle, place = place.moved(), furthest = furthest.moved(), interruption = interruption?.moved()) }
+        if (!lostWins) return remember(into, state.toHistory(now())) { kept.tracks[it.track].id }
+        val furthest = if (cycle == kept.listening.cycle) maxOf(kept.listening.furthest, state.furthest) else state.furthest
+        val history = if (kept.listening.isUntouched) emptyList() else listOf(kept.listening.toHistory(now()))
+        writeListening(kept, kept.listening.replacedWith(state.copy(furthest = furthest), installation), history, isPlaying = false)
+        run("UPDATE listening SET listened_at = coalesce(?, listened_at) WHERE edition_id = ?", listenedAt(from), into)
     }
 
     /** **Odłóż książkę** and back. */

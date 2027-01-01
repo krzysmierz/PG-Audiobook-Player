@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import pg.audiobook.domain.PlaybackSettings
 import pg.audiobook.media.BookPlayer
 import pg.audiobook.media.mediaSourceFactory
@@ -32,6 +34,7 @@ import pg.audiobook.media.mediaSourceFactory
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private val scope = MainScope()
+    private val opening = Mutex()
     private lateinit var player: BookPlayer
     private lateinit var session: MediaSession
 
@@ -62,7 +65,8 @@ class PlaybackService : MediaSessionService() {
         scope.launch { openLastBook() }
     }
 
-    private suspend fun openLastBook() {
+    /** The start of the service and a play button on headphones can ask for it at the same time. */
+    private suspend fun openLastBook() = opening.withLock {
         appModel.awaitReady()
         if (player.state.value.book == null) appModel.local.lastBook?.let { appModel.open(it) }
     }

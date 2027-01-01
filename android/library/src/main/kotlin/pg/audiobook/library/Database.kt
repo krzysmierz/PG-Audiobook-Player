@@ -55,23 +55,47 @@ class Database(
     val session: Session
         get() = Session(connection ?: throw DatabaseProblem.Damaged())
 
+    val isOpen get() = connection != null
+
     /** Never replaces a file it cannot open. That takes [setAside] or [restore], chosen by the user. */
     fun open() {
         check(connection == null)
-        copies.mkdirs()
-        val isNew = !file.exists()
-        if (wal.length() > 0 && !keptWal.exists()) Files.copy(wal.toPath(), keptWal.toPath())
-        val opened = connect(file)
-        if (!isNew) opened.check()
         try {
-            connection = opened
-            migrate(opened)
-            stamp()
-            keptWal.delete()
+            reporting {
+                copies.mkdirs()
+                keepWal()
+                val opened = connect(file).also { connection = it }
+                if (Session(opened).long("PRAGMA user_version") > 0) {
+                    opened.check()
+                } else if (stampFile.exists()) {
+                    // There was a library here, so an empty file is a lost one and not the first start.
+                    throw DatabaseProblem.Damaged()
+                }
+                migrate(opened)
+                stamp()
+                keptWal.delete()
+            }
         } catch (e: Throwable) {
             close()
             throw e
         }
+    }
+
+    private fun keepWal() {
+        if (wal.length() == 0L || keptWal.exists()) return
+        val draft = folder.resolve("${keptWal.name}.new")
+        Files.copy(wal.toPath(), draft.toPath(), REPLACE_EXISTING)
+        Files.move(draft.toPath(), keptWal.toPath(), ATOMIC_MOVE)
+    }
+
+    private fun <T> reporting(block: () -> T): T = try {
+        block()
+    } catch (e: DatabaseProblem) {
+        throw e
+    } catch (e: SQLiteException) {
+        throw problem(e)
+    } catch (e: IOException) {
+        throw DatabaseProblem.Unavailable(e)
     }
 
     fun close() {
@@ -99,16 +123,7 @@ class Database(
     }
 
     private fun SQLiteConnection.check() {
-        val answer = try {
-            Session(this).one("PRAGMA quick_check(1)") { it.getText(0) }
-        } catch (e: SQLiteException) {
-            close()
-            throw problem(e)
-        }
-        if (answer != "ok") {
-            close()
-            throw DatabaseProblem.Damaged()
-        }
+        if (Session(this).one("PRAGMA quick_check(1)") { it.getText(0) } != "ok") throw DatabaseProblem.Damaged()
     }
 
     // Migrations
@@ -163,7 +178,7 @@ class Database(
         .mapNotNull { file -> Regex("kopia-(\\d+)\\.db").matchEntire(file.name)?.let { Backup(file, it.groupValues[1].toLong()) } }
         .sortedByDescending { it.atMs }
 
-    fun backUp() {
+    fun backUp() = reporting {
         copyTo(copies.resolve("kopia-${now()}.db"))
         rotate()
     }
@@ -180,32 +195,56 @@ class Database(
         Files.move(draft.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
 
-    private fun verify(copy: File) {
+    private fun verify(copy: File) = reporting {
         val opened = openFile(copy)
-        opened.check()
-        opened.close()
+        try {
+            opened.check()
+            val version = Session(opened).long("PRAGMA user_version")
+            if (version > latest) throw DatabaseProblem.Newer()
+            if (version < 1) throw DatabaseProblem.Damaged()
+        } finally {
+            opened.close()
+        }
     }
 
-    /** The replaced database stays among the copies, a damaged one under its own name. */
-    fun restore(backup: Backup) {
+    fun isIntact(backup: Backup) = try {
+        verify(backup.file)
+        true
+    } catch (e: DatabaseProblem) {
+        false
+    }
+
+    /**
+     * The replaced database stays among the copies, a damaged one under its own name. Without a database but with its
+     * stamp, which is what an interruption here leaves, [open] reports a damaged library.
+     */
+    fun restore(backup: Backup) = reporting {
         verify(backup.file)
         val draft = folder.resolve("pg.db.new")
         Files.copy(backup.file.toPath(), draft.toPath(), REPLACE_EXISTING)
-        if (connection != null) {
+        if (isOpen) {
+            copyTo(copies.resolve("kopia-${now()}.db"))
             close()
-            Files.move(file.toPath(), copies.resolve("kopia-${now()}.db").toPath())
+            // On a full disk closing can leave it behind, and it must not be read into the restored database.
+            wal.delete()
         } else {
-            setAside()
+            moveAside()
         }
-        // Without it even a copy made a moment ago counts as an older state.
+        Files.move(draft.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        // Without this even a copy made a moment ago counts as the current state.
         stampFile.delete()
-        Files.move(draft.toPath(), file.toPath(), ATOMIC_MOVE)
         rotate()
         open()
     }
 
     /** Together with the WAL file, which holds the last changes. */
-    fun setAside() {
+    fun setAside() = reporting {
+        moveAside()
+        stampFile.delete()
+        Unit
+    }
+
+    private fun moveAside() {
         check(connection == null)
         val target = folder.resolve("uszkodzona-${now()}").apply { mkdirs() }
         listOf(file, wal).filter(File::exists).forEach { Files.move(it.toPath(), target.resolve(it.name).toPath()) }

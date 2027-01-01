@@ -26,6 +26,7 @@ import pg.audiobook.domain.Progress
 import pg.audiobook.domain.TrackPosition
 import pg.audiobook.domain.globalPosition
 import pg.audiobook.domain.isSignificantMove
+import pg.audiobook.domain.moved
 import pg.audiobook.domain.nextChapter
 import pg.audiobook.domain.previousChapter
 import pg.audiobook.domain.resumeInBook
@@ -153,9 +154,11 @@ class BookPlayer(
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                 val from = TrackPosition(old.mediaItemIndex, old.positionMs)
                 val to = TrackPosition(new.mediaItemIndex, new.positionMs)
+                // The seek has already changed what ExoPlayer says about playing.
+                val wasPlaying = pausedPlace == null
                 if (pausedPlace != null || !exo.isPlaying) pausedPlace = to
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-                    if (ownSeek) progress = progress.resume(to) else jumped(from, to)
+                    if (ownSeek) progress = progress.resume(to) else jumped(from, to, wasPlaying)
                     ownSeek = false
                 }
                 if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) capture()
@@ -192,11 +195,8 @@ class BookPlayer(
         }
         capture()
         val listening = states.value.listening ?: return
-        val order = old.tracks.map { track -> new.tracks.indexOfFirst { it.id == track.id } }
-        if (order.any { it < 0 }) return
-        fun TrackPosition.moved() = copy(track = order[track])
         val wasPlaying = exo.playWhenReady
-        load(new, listening.copy(place = listening.place.moved(), furthest = listening.furthest.moved(), interruption = listening.interruption?.moved()))
+        load(new, listening.moved(old.tracks, new.tracks) ?: new.listening)
         if (wasPlaying) exo.play()
     }
 
@@ -250,7 +250,7 @@ class BookPlayer(
         val book = states.value.book ?: return
         val durations = durationsMs
         val at = place
-        val starts = if (book.embeddedChapters.isEmpty()) emptyList() else book.chapterStarts.map { globalPosition(durations, it) ?: return }
+        val starts = if (book.embeddedChapters.isEmpty()) emptyList() else book.chapterStarts.mapNotNull { globalPosition(durations, it) }
         val interruption = states.value.listening?.interruption?.let { globalPosition(durations, it) }
         val resumed = resumeInBook(durations, at, interruption, maxOf(0, now() - pausedAtMs), starts, settings.rewind) ?: return
         states.update { it.copy(listening = it.listening?.copy(interruption = resumed.interruptionMs?.let { ms -> trackPosition(durations, ms) })) }
@@ -265,6 +265,7 @@ class BookPlayer(
     }
 
     private fun reachEnd() {
+        progress = progress.listen(exoPlace, durationsMs)
         capture()
         if (progress.needsConfirmation) states.update { it.copy(asksToFinish = true) } else finish()
     }
@@ -278,10 +279,11 @@ class BookPlayer(
         if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
     }
 
-    private fun jumped(from: TrackPosition, to: TrackPosition) {
+    private fun jumped(from: TrackPosition, to: TrackPosition, wasPlaying: Boolean) {
         val listening = states.value.listening ?: return
         val durations = durationsMs
-        progress = progress.listen(from, durations).jump(to, durations)
+        if (wasPlaying) progress = progress.listen(from, durations)
+        progress = progress.jump(to, durations)
         // The pause counts from the chosen place, so resuming never rewinds away from it.
         pausedAtMs = now()
         val history = if (isSignificantMove(from, to, durations)) listOf(HistoryEntry(listening.cycle, from, progress.furthest, now())) else emptyList()

@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         appModel.isVisible.value = true
         appModel.startImport()
+        appModel.backUpDaily()
     }
 
     override fun onStop() {

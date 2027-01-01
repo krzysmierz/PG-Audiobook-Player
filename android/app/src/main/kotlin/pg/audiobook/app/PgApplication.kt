@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.edit
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.IOException
@@ -15,29 +16,38 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pg.audiobook.domain.Book
 import pg.audiobook.domain.Listening
 import pg.audiobook.domain.PlaybackSettings
 import pg.audiobook.domain.SplitRule
 import pg.audiobook.library.Backup
+import pg.audiobook.library.BookFile
 import pg.audiobook.library.Database
 import pg.audiobook.library.DatabaseProblem
 import pg.audiobook.library.DocumentTrees
 import pg.audiobook.library.Importer
 import pg.audiobook.library.Library
 import pg.audiobook.library.LibraryBook
+import pg.audiobook.library.Merged
 import pg.audiobook.library.Source
 import pg.audiobook.library.SourceKind
 import pg.audiobook.library.SourceState
 import pg.audiobook.library.TrackFile
 import pg.audiobook.library.Undecided
+import pg.audiobook.media.BookPlayer
 import pg.audiobook.media.MediaTagReader
 
 class PgApplication : Application() {
@@ -63,7 +73,9 @@ data class ImportProgress(val done: Int, val total: Int, val isRunning: Boolean)
 /** Everything the lists show. */
 data class Shelf(val books: List<LibraryBook> = emptyList(), val sources: List<Source> = emptyList(), val undecided: List<Undecided> = emptyList())
 
-class OpenedBook(val book: Book, val cover: ByteArray?)
+class OpenedBook(val book: Book, val cover: ByteArray?, val files: List<BookFile>)
+
+private const val COPY_CHECK_MS = 3_600_000L
 
 /** Connects the library with the player and the screens. Lives as long as the process. Main thread only. */
 class AppModel(private val context: Context) {
@@ -71,7 +83,7 @@ class AppModel(private val context: Context) {
     private val trees = DocumentTrees(context.contentResolver)
     private val library = Library(Database(context.filesDir.resolve("biblioteka"), BundledSQLiteDriver()))
     private val importer = Importer(library, trees, MediaTagReader(context), { context.getString(R.string.chapter_number, it) })
-    val store = SavingStore(library, scope)
+    val store = SavingStore(library::save, { library.installation }, scope)
     val local = LocalSettings(context)
 
     private val startups = MutableStateFlow<Startup>(Startup.Opening)
@@ -82,7 +94,17 @@ class AppModel(private val context: Context) {
     val settings: StateFlow<PlaybackSettings> = playback
     private val importProgress = MutableStateFlow<ImportProgress?>(null)
     val importing: StateFlow<ImportProgress?> = importProgress
-    private var importJob: Job? = null
+
+    /** The running import and those that wait for it. */
+    private val imports = SupervisorJob(scope.coroutineContext.job)
+    private val importTurn = Mutex()
+    private var opening: Job? = null
+
+    /** Raised by every request for a book, so a slow one cannot replace the next. */
+    private var requests = 0
+
+    /** Where the files of the book in the player were found. */
+    private var openFiles = emptyList<BookFile>()
 
     init {
         // The folder of the database is created here, before its first use.
@@ -90,22 +112,35 @@ class AppModel(private val context: Context) {
         opening { library.open() }
         scope.launch { followChanges() }
         scope.launch { followListening() }
-        scope.launch { importer.merged.collect { merged -> if (local.lastBook == merged.from) replaceOpenBook(merged.into) } }
+        scope.launch { importer.merged.collect { runLogged("merged book") { followMerged(it) } } }
+        scope.launch {
+            while (true) {
+                delay(COPY_CHECK_MS)
+                backUpDaily()
+            }
+        }
     }
 
     private fun opening(open: suspend () -> Unit) {
-        startups.value = Startup.Opening
-        scope.launch {
+        if (opening?.isActive == true) return
+        opening = scope.launch {
+            startups.value = Startup.Opening
             try {
                 open()
-                playback.value = library.settings()
-                showChanges()
-                startups.value = Startup.Ready
-                runLogged("daily copy") { library.backUpDaily() }
-            } catch (e: DatabaseProblem) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 Log.e("AppModel", "The library cannot be opened", e)
-                startups.value = Startup.Blocked(e, library.backups())
+                if (!library.isOpen()) {
+                    startups.value = Startup.Blocked(e as? DatabaseProblem ?: DatabaseProblem.Unavailable(e), library.backups())
+                    return@launch
+                }
+                tell(R.string.restore_failed)
             }
+            runLogged("settings") { playback.value = library.settings() }
+            showChanges()
+            startups.value = Startup.Ready
+            backUpDaily()
         }
     }
 
@@ -114,14 +149,27 @@ class AppModel(private val context: Context) {
     fun startEmpty() = replacingLibrary { library.startEmpty() }
 
     private fun replacingLibrary(replace: suspend () -> Unit) {
+        if (opening?.isActive == true) return
+        requests++
         PlaybackService.player.value?.close()
-        val running = importJob
+        store.clear()
         opening {
-            running?.cancel()
-            running?.join()
+            cancelImport().joinAll()
             replace()
         }
+        scope.launch {
+            awaitReady()
+            local.lastBook?.let { open(it) }
+            startImport()
+        }
     }
+
+    /** Once a day, whenever the app happens to work. */
+    fun backUpDaily() = scope.launch {
+        if (startups.value == Startup.Ready) runLogged("daily copy") { library.backUpDaily() }
+    }
+
+    private fun tell(text: Int) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
     suspend fun backups(): List<Backup> = library.backups()
     suspend fun backUp(): Boolean = runLogged("copy") { library.backUp() }
@@ -157,21 +205,40 @@ class AppModel(private val context: Context) {
         }
     }
 
-    /** An import can learn lengths and chapters of the book being played, or get its files back. */
+    /** An import can learn lengths and chapters of the book being played, or find out that its files moved, changed or are gone. */
     private suspend fun refreshOpenBook() {
         val player = PlaybackService.player.value ?: return
         val open = player.state.value.book ?: return
+        val files = library.files(open.id)
         val found = library.book(open.id) ?: return
-        val isSame = found.tracks == open.tracks.map { it.copy(uri = null) } && found.embeddedChapters == open.embeddedChapters
-        if (isSame && open.tracks.none { it.uri == null }) return
+        val isSame = found.tracks == open.tracks.map { it.copy(uri = null) } && found.embeddedChapters == open.embeddedChapters && files == openFiles
+        val unopened = open.tracks.filter { it.uri == null }.map { it.id }
+        if (isSame && files.none { it.trackId in unopened }) return
         val loaded = load(open.id) ?: return
+        if (PlaybackService.player.value !== player || player.state.value.book?.id != open.id) return
+        openFiles = loaded.files
         if (loaded.book.tracks != open.tracks || !isSame) player.open(loaded.book, loaded.cover)
     }
 
-    private suspend fun replaceOpenBook(id: Long) {
-        val player = PlaybackService.player.value
-        val wasPlaying = player?.state?.value?.isPlaying == true
-        open(id)
+    private suspend fun followMerged(merged: Merged) {
+        if (local.lastBook == merged.from) local.lastBook = merged.into
+        val player = PlaybackService.player.value ?: return
+        when (player.state.value.book?.id) {
+            merged.from -> reopen(player, merged.into)
+            // The place could have come from the other copy. While this one plays, its own is the newer one.
+            merged.into -> if (!player.state.value.isPlaying) reopen(player, merged.into)
+        }
+    }
+
+    /** Drops what the player knows, because the library knows better. */
+    private suspend fun reopen(player: BookPlayer, id: Long) {
+        val open = player.state.value.book?.id
+        val loaded = load(id) ?: return
+        if (PlaybackService.player.value !== player || player.state.value.book?.id != open) return
+        val wasPlaying = player.state.value.isPlaying
+        player.close()
+        openFiles = loaded.files
+        player.open(loaded.book, loaded.cover)
         if (wasPlaying) player.play()
     }
 
@@ -182,16 +249,16 @@ class AppModel(private val context: Context) {
     // Books
 
     /** Without looking for its files. */
-    suspend fun describe(id: Long): Book? = library.book(id)
+    suspend fun describe(id: Long): Book? = library.book(id)?.let(store::withUnsaved)
 
-    suspend fun load(id: Long): OpenedBook? {
+    private suspend fun load(id: Long): OpenedBook? {
         awaitReady()
-        val book = library.book(id) ?: return null
+        val files = library.files(id)
         val uris = withContext(Dispatchers.IO) {
-            library.files(id).groupBy { it.location }.flatMap { (location, files) ->
+            files.groupBy { it.location }.flatMap { (location, inside) ->
                 try {
-                    val found = trees.find(location, files.map { it.path })
-                    files.mapNotNull { file -> found[file.path]?.let { file.trackId to it } }
+                    val found = trees.find(location, inside.map { it.path })
+                    inside.mapNotNull { file -> found[file.path]?.let { file.trackId to it } }
                 } catch (e: IOException) {
                     emptyList()
                 } catch (e: SecurityException) {
@@ -199,48 +266,60 @@ class AppModel(private val context: Context) {
                 }
             }.toMap()
         }
-        return OpenedBook(book.copy(tracks = book.tracks.map { it.copy(uri = uris[it.id]) }), book.coverHash?.let { library.cover(it) })
+        // Read last, so that it has the newest place.
+        val book = describe(id) ?: return null
+        val cover = book.coverHash?.let { library.cover(it) }
+        return OpenedBook(book.copy(tracks = book.tracks.map { it.copy(uri = uris[it.id]) }), cover, files)
     }
 
-    /** Puts the book in the player without starting it. */
-    suspend fun open(id: Long) {
+    /** Puts the book in the player without starting it. `false` when it is gone or the user has chosen another one since. */
+    suspend fun open(id: Long): Boolean {
+        val request = ++requests
         val player = PlaybackService.player.first { it != null }!!
-        if (player.state.value.book?.id == id) return
-        val loaded = load(id) ?: return
+        if (player.state.value.book?.id == id) return true
+        val loaded = load(id) ?: return false
+        if (request != requests) return false
+        openFiles = loaded.files
         player.open(loaded.book, loaded.cover)
         local.lastBook = id
+        return true
     }
 
     /** Changes a book that does not have to be open. */
-    fun change(id: Long, edit: Listening.(installation: String) -> Listening) = scope.launch {
-        val book = library.book(id) ?: return@launch
-        runLogged("change") { library.save(book, book.listening.edit(library.installation)).await() }
+    fun change(id: Long, edit: Listening.(installation: String) -> Listening) = editing("change") {
+        val book = describe(id) ?: return@editing
+        store.save(book, book.listening.edit(library.installation), emptyList(), isPlaying = false)
         showChanges()
     }
 
-    fun setShelved(id: Long, isShelved: Boolean) = scope.launch { runLogged("shelving") { library.setShelved(id, isShelved) } }
+    fun setShelved(id: Long, isShelved: Boolean) = editing("shelving") { library.setShelved(id, isShelved) }
+
+    /** A change asked for by the user, who must learn when the disk refuses it. */
+    private fun editing(what: String, block: suspend () -> Unit) = scope.launch {
+        if (!runLogged(what, block)) tell(R.string.change_failed)
+    }
 
     fun save(settings: PlaybackSettings) {
         playback.value = settings
-        scope.launch { runLogged("settings") { library.save(settings) } }
+        editing("settings") { library.save(settings) }
     }
 
     // Import
 
-    fun add(kind: SourceKind, tree: Uri) = scope.launch {
+    fun add(kind: SourceKind, tree: Uri) = editing("new folder") {
         keepAccess(tree)
         importer.addSource(kind, tree.toString(), folderName(tree))
         startImport(isManual = true)
     }
 
-    fun move(source: Long, tree: Uri) = scope.launch {
+    fun move(source: Long, tree: Uri) = editing("moved folder") {
         keepAccess(tree)
         importer.moveSource(source, tree.toString(), folderName(tree))
         startImport(isManual = true)
     }
 
-    fun remove(source: Source) = scope.launch {
-        cancelImport()?.join()
+    fun remove(source: Source) = editing("removed folder") {
+        cancelImport().joinAll()
         importer.removeSource(source.id)
         importProgress.value = null
     }
@@ -256,49 +335,53 @@ class AppModel(private val context: Context) {
 
     /** Looks for changes in all folders. After the user has cancelled one, only a [isManual] request goes on with it. */
     fun startImport(isManual: Boolean = false) {
-        val previous = importJob
-        if (previous?.isActive == true && !isManual) return
-        importJob = scope.launch {
-            awaitReady()
-            previous?.join()
-            try {
-                importer.sources().filter { isManual || it.state != SourceState.CANCELLED }.forEach { source ->
-                    importer.refresh(source.id) { done, total ->
-                        importProgress.value = if (total == 0) null else ImportProgress(done, total, isRunning = true)
-                    }
-                }
-                importProgress.value = null
-            } catch (e: CancellationException) {
-                importProgress.value = importProgress.value?.copy(isRunning = false)
-                throw e
-            } catch (e: Exception) {
-                Log.e("AppModel", "The import stopped", e)
-                importProgress.value = importProgress.value?.copy(isRunning = false)
+        if (!isManual && imports.children.any { it.isActive }) return
+        scope.launch(imports) {
+            importTurn.withLock {
+                awaitReady()
+                import(isManual)
             }
         }
     }
 
-    fun cancelImport(): Job? = importJob?.also { it.cancel() }
+    private suspend fun import(isManual: Boolean) {
+        try {
+            importer.sources().filter { isManual || it.state != SourceState.CANCELLED }.forEach { source ->
+                importer.refresh(source.id) { done, total ->
+                    importProgress.value = if (total == 0) null else ImportProgress(done, total, isRunning = true)
+                }
+            }
+            importProgress.value = null
+        } catch (e: CancellationException) {
+            importProgress.value = importProgress.value?.copy(isRunning = false)
+            throw e
+        } catch (e: Exception) {
+            Log.e("AppModel", "The import stopped", e)
+            importProgress.value = importProgress.value?.copy(isRunning = false)
+        }
+    }
+
+    fun cancelImport(): List<Job> = imports.children.toList().onEach { it.cancel() }
     fun dismissImport() {
         importProgress.value = null
     }
 
-    fun decide(undecided: Undecided, rule: SplitRule) = scope.launch {
+    fun decide(undecided: Undecided, rule: SplitRule) = editing("split") {
         importer.decide(undecided, rule)
         if (rule != SplitRule.SKIP) startImport(isManual = true)
     }
 
-    fun acceptChanged(book: Long) = scope.launch {
+    fun acceptChanged(book: Long) = editing("changed files") {
         importer.acceptChanged(book)
         startImport(isManual = true)
     }
 
-    fun separateChanged(book: Long) = scope.launch {
+    fun separateChanged(book: Long) = editing("changed files") {
         importer.separateChanged(book)
         startImport(isManual = true)
     }
 
-    fun retryDamaged(book: Long) = scope.launch {
+    fun retryDamaged(book: Long) = editing("damaged files") {
         importer.retryDamaged(book)
         startImport(isManual = true)
     }

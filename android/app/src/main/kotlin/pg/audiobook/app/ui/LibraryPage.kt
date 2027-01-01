@@ -150,7 +150,7 @@ private fun BookRow(navigation: Navigation, book: LibraryBook, showsCover: Boole
                     book.isFinished -> stringResource(R.string.finished)
                     book.isShelved -> stringResource(R.string.shelved)
                     length == null -> stringResource(R.string.length_unknown)
-                    else -> duration((length - (book.placeMs ?: 0)) * 100 / book.ratePercent).let {
+                    else -> duration(maxOf(0, length - (book.placeMs ?: 0)) * 100 / book.ratePercent).let {
                         if (book.isStarted) stringResource(R.string.to_the_end, it) else it
                     }
                 }

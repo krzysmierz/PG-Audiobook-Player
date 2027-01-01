@@ -164,6 +164,37 @@ class DatabaseTest {
     }
 
     @Test
+    fun `an emptied or lost database is not a first start`() {
+        val database = database().apply { open() }
+        database.addBook("Lalka")
+        database.backUp()
+        database.backUp()
+        database.close()
+        folder.resolve("pg.db").writeBytes(ByteArray(0))
+        database.backups().first().file.writeBytes(ByteArray(0))
+        assertFailsWith<DatabaseProblem.Damaged> { database.open() }
+        folder.resolve("pg.db").delete()
+        assertFailsWith<DatabaseProblem.Damaged> { database.open() }
+        assertEquals(listOf(false, true), database.backups().map(database::isIntact))
+        database.restore(database.backups().last())
+        assertEquals(listOf("Lalka"), database.titles())
+    }
+
+    @Test
+    fun `a refused file is reported and the next opening works`() {
+        database().apply { open() }.also { it.addBook("Lalka") }.close()
+        val stamp = folder.resolve("pg.stamp")
+        stamp.delete()
+        stamp.mkdir()
+        val database = database()
+        assertFailsWith<DatabaseProblem.Unavailable> { database.open() }
+        assertFalse(database.isOpen)
+        stamp.delete()
+        database.open()
+        assertEquals(listOf("Lalka"), database.titles())
+    }
+
+    @Test
     fun `a damaged copy is not restored`() {
         val database = database().apply { open() }
         database.addBook("Lalka")

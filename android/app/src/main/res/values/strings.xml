@@ -202,6 +202,8 @@
     <string name="restore_ok">Przywróć dane</string>
 
     <!-- Storage -->
+    <string name="change_failed">Nie udało się zapisać zmiany. Sprawdź, czy na telefonie jest wolne miejsce.</string>
+    <string name="restore_failed">Nie udało się przywrócić kopii. Biblioteka pozostała bez zmian.</string>
     <string name="storage_banner">Postęp nie zapisuje się. Możesz słuchać dalej.</string>
     <string name="storage_title">Postęp nie zapisuje się</string>
     <string name="storage_text">Na urządzeniu może brakować miejsca. Możesz słuchać dalej, a aplikacja ponawia zapis. Jeśli ją zamkniesz, wrócisz do ostatniego zapisanego miejsca.</string>
@@ -214,7 +216,7 @@
     <string name="blocked_damaged">Plik z danymi jest uszkodzony. Nagrania są bezpieczne, a uszkodzony plik zostanie zachowany. Wybierz, skąd przywrócić postęp.</string>
     <string name="blocked_newer">Dane pochodzą z nowszej wersji aplikacji. Zaktualizuj aplikację. Dane pozostały bez zmian.</string>
     <string name="blocked_migration">Nie udało się dostosować danych do tej wersji aplikacji. Dane pozostały bez zmian, a przed próbą powstała ich kopia. Wróć do poprzedniej wersji aplikacji.</string>
-    <string name="blocked_unavailable">Telefon nie pozwala teraz odczytać danych. Dane pozostały bez zmian.</string>
+    <string name="blocked_unavailable">Telefon nie pozwala teraz otworzyć danych. Może brakować wolnego miejsca. Dane pozostały bez zmian.</string>
     <string name="blocked_copy">Ostatnia poprawna kopia</string>
     <string name="blocked_copy_text">Kopia z %1$s · na tym urządzeniu</string>
     <string name="blocked_empty">Pusta biblioteka</string>

@@ -94,7 +94,7 @@ Zachowanie widoczne dla użytkownika określa [README](../README.md#awarie-i-odz
 | Awaria | Wykrycie | Reakcja |
 | --- | --- | --- |
 | Pełny dysk lub błąd zapisu | Błąd przy zatwierdzaniu transakcji | Wycofać całą transakcję, zachować miejsce w pamięci, ponawiać przy każdym następnym zapisie. Do udanego zapisu odmawiać przeniesienia i **Synchronizuj** z przyczyną `STORAGE`. |
-| Uszkodzona baza | Błąd otwarcia albo `quick_check` przy każdym otwarciu | Odłożyć `pg.db` **razem z plikiem `-wal`**, bo zawiera on ostatnie zapisy. SQLite może go usunąć już przy nieudanym otwarciu, więc skopiować go wcześniej. Pokazać opcje: ostatnia poprawna kopia, dane z drugiego urządzenia, plik eksportu, pusta biblioteka. Nic nie wybierać samodzielnie. |
+| Uszkodzona baza | Błąd otwarcia, `quick_check` przy każdym otwarciu albo pusta baza obok istniejącego znacznika | Odłożyć `pg.db` **razem z plikiem `-wal`**, bo zawiera on ostatnie zapisy. SQLite może go usunąć już przy nieudanym otwarciu, więc skopiować go wcześniej. Pokazać opcje: ostatnia poprawna kopia, dane z drugiego urządzenia, plik eksportu, pusta biblioteka. Nic nie wybierać samodzielnie. |
 | Nieudana migracja | Błąd SQL, `foreign_key_check` albo inna liczba książek lub miejsc | Wycofać, zostawić starą bazę i kopię sprzed migracji. Pokazać, jak wrócić do poprzedniej wersji aplikacji. |
 | Baza nowsza niż aplikacja | `user_version` większe od znanego | Nie otwierać i nie zmieniać. Poprosić o aktualizację. |
 | Przywrócona starsza kopia | Znacznik w bazie różni się od pliku obok | Nowy identyfikator instalacji, więc stare liczniki nie wrócą do obiegu |

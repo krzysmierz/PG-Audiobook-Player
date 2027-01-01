@@ -128,6 +128,7 @@ class Importer(
         val end = try {
             val listing = sources.list(source.location)
             compare(sourceId, listing.audio)
+            findRenamed(sourceId, listing, onProgress)
             findBooks(source, listing)
             readFiles(source, listing, onProgress)
             SourceState.READY
@@ -171,6 +172,48 @@ class Importer(
         }
     }
 
+    /** A new file with the content of a missing one is the same file, so its book keeps everything. */
+    private suspend fun findRenamed(sourceId: Long, listing: Listing, onProgress: (Int, Int) -> Unit) {
+        class Missing(val id: Long, val track: Long, val size: Long, val hash: String)
+        class Added(val id: Long, val path: String, val size: Long)
+
+        val missing = library.read {
+            all(
+                """
+                SELECT f.id, t.id, f.size, f.hash FROM file f JOIN copy_file cf ON cf.file_id = f.id JOIN track t ON t.id = cf.track_id
+                WHERE f.source_id = ? AND f.state = 'missing' AND f.hash = t.hash ORDER BY t.edition_id, t.position
+                """, sourceId,
+            ) { Missing(it.getLong(0), it.getLong(1), it.getLong(2), it.getText(3)) }
+        }.toMutableList()
+        if (missing.isEmpty()) return
+        val sizes = missing.mapTo(mutableSetOf()) { it.size }
+        val added = library.read {
+            all(
+                "SELECT id, path, size FROM file WHERE source_id = ? AND state = 'new' AND id NOT IN (SELECT file_id FROM copy_file) ORDER BY path", sourceId,
+            ) { Added(it.getLong(0), it.getText(1), it.getLong(2)) }
+        }.filter { it.size in sizes }
+        val uris = listing.audio.associate { it.path to it.uri }
+        added.forEachIndexed { index, file ->
+            onProgress(index, added.size)
+            val hash = uris[file.path]?.let { hashOf(it) }
+            val same = missing.firstOrNull { it.hash == hash } ?: return@forEachIndexed
+            missing -= same
+            library.write {
+                val modified = one("SELECT modified_at FROM file WHERE id = ?", file.id) { it.longOrNull(0) }
+                run("DELETE FROM file WHERE id = ?", file.id)
+                run("UPDATE file SET path = ?, modified_at = ? WHERE id = ?", file.path, modified, same.id)
+                setState(same.id, same.track)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    private suspend fun hashOf(uri: String): String? = try {
+        sources.open(uri).use { hash(it) }.toHexString()
+    } catch (e: IOException) {
+        null
+    }
+
     private class Loose(val id: Long, val path: String, val edition: Long?)
 
     /** Files without a book become books. A file added to the folder of a present book joins it. */
@@ -212,6 +255,9 @@ class Importer(
                 else -> waiting += found.files
             }
         }
+        // Files of a skipped folder wait too, or they would count as new every time.
+        val placed = grouping.books.flatMapTo(mutableSetOf()) { it.files }
+        waiting += loose.map { it.path }.filter { it !in placed }
         library.write {
             waiting.map(byPath::getValue).filter { it.edition == null }.forEach { run("UPDATE file SET state = 'undecided' WHERE id = ?", it.id) }
         }
@@ -237,9 +283,11 @@ class Importer(
         val cover = findCover(found, listing, uris, description.title)
         library.write {
             cover?.let { run("INSERT OR IGNORE INTO cover (hash, jpeg) VALUES (?, ?)", it.hash, it.jpeg) }
-            val edition = insert(
-                "INSERT INTO edition (added_at, title, author, narrator, language, year, cover, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                now(), description.title, description.author, description.narrator, description.language, description.year, cover?.hash, nextSeq(),
+            // SQLite gives the id of a merged edition to the next one, and a late save would land in another book.
+            val edition = nextSeq()
+            run(
+                "INSERT INTO edition (id, added_at, title, author, narrator, language, year, cover, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                edition, now(), description.title, description.author, description.narrator, description.language, description.year, cover?.hash, edition,
             )
             val copy = insert("INSERT INTO copy (edition_id, source_id, path) VALUES (?, ?, ?)", edition, source.id, found.path)
             val tracks = files.mapIndexed { position, file -> addTrack(edition, copy, position, file, read[file.path]?.durationMs) }
@@ -379,48 +427,61 @@ class Importer(
                 content.durationMs, content.durationSource, file.track, content.hash,
             )
         }
-        run("UPDATE track SET hash = ? WHERE id = ? AND hash IS NULL", content.hash, file.track)
+        run("UPDATE track SET hash = ?, size = (SELECT size FROM file WHERE id = ?) WHERE id = ? AND hash IS NULL", content.hash, file.fileId, file.track)
+        setState(file.fileId, file.track)
+    }
+
+    private fun Session.setState(file: Long, track: Long) =
         run(
             """
             UPDATE file SET state = (SELECT CASE WHEN t.hash <> file.hash THEN 'changed' WHEN t.duration_ms IS NULL THEN 'damaged' ELSE 'ready' END
                 FROM track t WHERE t.id = ?) WHERE id = ?
-            """, file.track, file.fileId,
+            """, track, file,
         )
-    }
+
+    private fun Session.hashes(edition: Long) = all("SELECT hash FROM track WHERE edition_id = ? ORDER BY position", edition) { it.textOrNull(0) }
 
     /** Gives the edition its identity once all files are read. The same files under another edition are its copy. */
     private fun Session.identify(edition: Long): Merged? {
-        val hashes = all("SELECT hash FROM track WHERE edition_id = ? ORDER BY position", edition) { it.textOrNull(0) }
+        val hashes = hashes(edition)
         val fingerprint = copyFingerprint(hashes) ?: return null
         val uid = one("SELECT uid FROM edition WHERE id = ?", edition) { it.textOrNull(0) }
         if (uid == null) {
             val computed = editionUid(hashes)
-            val same = one("SELECT id FROM edition WHERE uid = ?", computed) { it.getLong(0) }
-            if (same != null) return merge(edition, same)
-            run("UPDATE edition SET uid = ? WHERE id = ?", computed, edition)
+            val similar = all("SELECT id FROM edition WHERE id <> ? AND (uid = ? OR fingerprint = ?)", edition, computed, fingerprint) { it.getLong(0) }
+            // The uid outlives a replaced file, so only the present files tell whether the recording is the same.
+            similar.firstOrNull { editionUid(hashes(it)) == computed }?.let { return merge(edition, it) }
+            run("UPDATE OR IGNORE edition SET uid = ? WHERE id = ?", computed, edition)
         }
         run("UPDATE edition SET fingerprint = ?, seq = ? WHERE id = ?", fingerprint, nextSeq(), edition)
         return null
     }
 
     private fun Session.merge(from: Long, into: Long): Merged {
-        library.run { joinListening(from, into) }
-        val free = all("SELECT hash, id FROM track WHERE edition_id = ? ORDER BY position", into) { it.getText(0) to it.getLong(1) }
-            .groupBy({ it.first }, { it.second }).mapValues { it.value.toMutableList() }
+        fun tracks(edition: Long) = all("SELECT hash, id FROM track WHERE edition_id = ? ORDER BY position", edition) { it.getText(0) to it.getLong(1) }
+        // The same file can be in a book twice, so every track gets its own pair.
+        val free = tracks(into).groupBy({ it.first }, { it.second }).mapValues { ArrayDeque(it.value) }
+        val pairs = tracks(from).associate { (hash, track) -> track to free.getValue(hash).removeFirst() }
+        library.run { joinListening(from, into, pairs) }
         val copies = all("SELECT id, source_id, path FROM copy WHERE edition_id = ?", from) { Triple(it.getLong(0), it.getLong(1), it.getText(2)) }
         val files = all(
-            "SELECT cf.copy_id, cf.file_id, t.hash FROM copy_file cf JOIN track t ON t.id = cf.track_id WHERE cf.edition_id = ? ORDER BY t.position", from,
-        ) { Triple(it.getLong(0), it.getLong(1), it.getText(2)) }
+            "SELECT cf.copy_id, cf.file_id, cf.track_id, f.path FROM copy_file cf JOIN file f ON f.id = cf.file_id WHERE cf.edition_id = ? ORDER BY cf.file_id", from,
+        ) { CopiedFile(it.getLong(0), it.getLong(1), pairs.getValue(it.getLong(2)), it.getText(3)) }
         run("DELETE FROM edition WHERE id = ?", from)
         copies.forEach { (id, source, path) ->
-            val copy = insert("INSERT INTO copy (edition_id, source_id, path) VALUES (?, ?, ?)", into, source, path)
-            files.filter { it.first == id }.forEach { (_, file, hash) ->
-                run("INSERT INTO copy_file (file_id, edition_id, copy_id, track_id) VALUES (?, ?, ?, ?)", file, into, copy, free.getValue(hash).removeAt(0))
-            }
+            val inside = files.filter { it.copy == id }
+            // Two copies can lie in one folder, but the path of a file belongs to one of them only.
+            val isTaken = one("SELECT 1 FROM copy WHERE source_id = ? AND path = ? AND edition_id = ?", source, path, into) { it.getLong(0) } != null
+            val copy = insert(
+                "INSERT INTO copy (edition_id, source_id, path) VALUES (?, ?, ?)", into, source, if (isTaken) inside.firstOrNull()?.path ?: return@forEach else path,
+            )
+            inside.forEach { run("INSERT INTO copy_file (file_id, edition_id, copy_id, track_id) VALUES (?, ?, ?, ?)", it.file, into, copy, it.track) }
         }
         forgetMovedCopies(into)
         return Merged(from, into)
     }
+
+    private class CopiedFile(val copy: Long, val file: Long, val track: Long, val path: String)
 
     /** After a folder was renamed, its old copy has no files left and only looks like a problem. */
     private fun Session.forgetMovedCopies(edition: Long) {

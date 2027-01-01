@@ -20,6 +20,19 @@ data class Book(
     fun chapterIndex(place: TrackPosition): Int? = chapterStarts.indexOfLast { it <= place }.takeIf { it >= 0 }
 }
 
+/** The same place after the list of files has changed. Null when its file is not in [to]. */
+fun TrackPosition.moved(from: List<Track>, to: List<Track>): TrackPosition? {
+    val index = to.indexOfFirst { it.id == from[track].id }
+    return if (index < 0) null else copy(track = index)
+}
+
+fun Listening.moved(from: List<Track>, to: List<Track>): Listening? = copy(
+    place = place.moved(from, to) ?: return null, furthest = furthest.moved(from, to) ?: return null, interruption = interruption?.moved(from, to),
+)
+
+fun HistoryEntry.moved(from: List<Track>, to: List<Track>): HistoryEntry? =
+    copy(place = place.moved(from, to) ?: return null, furthest = furthest.moved(from, to) ?: return null)
+
 /** Shared by both devices. */
 data class PlaybackSettings(
     val skipBackMs: Long = 15_000, val skipForwardMs: Long = 15_000, val defaultRatePercent: Int = 100, val rewind: RewindRule = RewindRule(),

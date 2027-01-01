@@ -63,8 +63,12 @@ class Navigation(val model: AppModel, val player: BookPlayer, private val scope:
 
     fun openBook(id: Long) = scope.launch {
         dialog = null
-        model.open(id)
-        page = Page.PLAYER
+        if (model.open(id)) page = Page.PLAYER
+    }
+
+    /** What cannot be kept only in memory has to wait until the disk takes writes again. */
+    fun writing(action: () -> Unit) {
+        if (model.store.isNotSaved.value) dialog = Dialog.Storage else action()
     }
 
     /** The button in a row of the list. */
@@ -74,7 +78,7 @@ class Navigation(val model: AppModel, val player: BookPlayer, private val scope:
             state.book?.id == book.id -> togglePlay()
             book.isFinished -> dialog = Dialog.StartOver(book)
             else -> scope.launch {
-                model.open(book.id)
+                if (!model.open(book.id)) return@launch
                 if (book.isShelved) model.setShelved(book.id, false)
                 player.play()
             }
@@ -96,12 +100,15 @@ class Navigation(val model: AppModel, val player: BookPlayer, private val scope:
         }
     }
 
-    fun startOver(book: Long) = scope.launch {
+    fun startOver(book: Long) = writing {
         dialog = null
-        model.open(book)
-        player.startOver()
-        page = Page.PLAYER
-        player.play()
+        scope.launch {
+            // Another book could be open, and it must keep its progress.
+            if (!model.open(book)) return@launch
+            player.startOver()
+            page = Page.PLAYER
+            player.play()
+        }
     }
 
     /** A far place picked by a touch can be a mistake. */
@@ -116,7 +123,7 @@ class Navigation(val model: AppModel, val player: BookPlayer, private val scope:
         if (page == Page.CHAPTERS) page = Page.PLAYER
     }
 
-    fun setFinished(book: Long, isFinished: Boolean) {
+    fun setFinished(book: Long, isFinished: Boolean) = writing {
         val isOpen = player.state.value.book?.id == book
         when {
             isOpen && isFinished -> player.finish()
@@ -126,7 +133,7 @@ class Navigation(val model: AppModel, val player: BookPlayer, private val scope:
         dialog = null
     }
 
-    fun setShelved(book: Long, isShelved: Boolean) {
+    fun setShelved(book: Long, isShelved: Boolean) = writing {
         if (isShelved && player.state.value.book?.id == book) player.pause()
         model.setShelved(book, isShelved)
         dialog = null
@@ -134,8 +141,8 @@ class Navigation(val model: AppModel, val player: BookPlayer, private val scope:
     }
 
     /** The files are gone. The same folder can be pointed to again, also in a new place. */
-    fun restoreAccess(book: Long) = scope.launch {
+    fun restoreAccess(book: Long) = writing {
         dialog = null
-        pickFolder(model.sourceOf(book)?.let { FolderUse(it.kind, it.id) } ?: FolderUse(SourceKind.LIBRARY))
+        scope.launch { pickFolder(model.sourceOf(book)?.let { FolderUse(it.kind, it.id) } ?: FolderUse(SourceKind.LIBRARY)) }
     }
 }

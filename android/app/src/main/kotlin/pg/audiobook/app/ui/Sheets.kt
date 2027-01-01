@@ -74,11 +74,11 @@ fun Sheets(navigation: Navigation, state: PlayerState, shelf: Shelf) {
             Paragraph(stringResource(R.string.changed_question, dialog.book.title))
             Choice(stringResource(R.string.changed_yes), stringResource(R.string.changed_yes_text)) {
                 close()
-                model.acceptChanged(dialog.book.id)
+                navigation.writing { model.acceptChanged(dialog.book.id) }
             }
             Choice(stringResource(R.string.changed_no), stringResource(R.string.changed_no_text)) {
                 close()
-                model.separateChanged(dialog.book.id)
+                navigation.writing { model.separateChanged(dialog.book.id) }
             }
             SecondaryButton(stringResource(R.string.decide_later), onClick = close)
         }
@@ -105,7 +105,7 @@ fun Sheets(navigation: Navigation, state: PlayerState, shelf: Shelf) {
             Paragraph(stringResource(R.string.source_remove_text, dialog.source.name))
             PrimaryButton(stringResource(R.string.source_remove)) {
                 navigation.dialog = Dialog.Sources
-                model.remove(dialog.source)
+                navigation.writing { model.remove(dialog.source) }
             }
             SecondaryButton(stringResource(R.string.cancel)) { navigation.dialog = Dialog.SourceInfo(dialog.source.id) }
         }
@@ -113,7 +113,7 @@ fun Sheets(navigation: Navigation, state: PlayerState, shelf: Shelf) {
             val files = dialog.files
             fun decide(rule: SplitRule) {
                 close()
-                model.decide(files, rule)
+                navigation.writing { model.decide(files, rule) }
             }
             Paragraph(stringResource(R.string.split_text, files.name, countText(files)))
             Choice(stringResource(R.string.split_one), stringResource(R.string.split_one_text)) { decide(SplitRule.ONE_BOOK) }
@@ -126,8 +126,10 @@ fun Sheets(navigation: Navigation, state: PlayerState, shelf: Shelf) {
             Paragraph(stringResource(R.string.restore_text, date(dialog.backup.atMs)))
             PrimaryButton(stringResource(R.string.restore_ok)) {
                 close()
-                navigation.page = Page.LIBRARY
-                model.restore(dialog.backup)
+                navigation.writing {
+                    navigation.page = Page.LIBRARY
+                    model.restore(dialog.backup)
+                }
             }
             SecondaryButton(stringResource(R.string.cancel)) { navigation.dialog = Dialog.Backups }
         }
@@ -150,12 +152,19 @@ fun PlayerQuestions(navigation: Navigation, state: PlayerState, shelf: Shelf) {
     var dismissed by remember { mutableStateOf<Any?>(null) }
     val broken = state.brokenTrack
     if (navigation.dialog != null) return
-    val isGone = shelf.books.firstOrNull { it.id == book.id }?.problem == BookProblem.GONE
+    val row = shelf.books.firstOrNull { it.id == book.id }
+    val isGone = row?.problem == BookProblem.GONE
     if (broken != null && isGone && dismissed != book.id) {
         Sheet(stringResource(R.string.problem_gone), { dismissed = book.id }) {
             Paragraph(stringResource(R.string.gone_text))
             PrimaryButton(stringResource(R.string.restore_access)) { navigation.restoreAccess(book.id) }
             SecondaryButton(stringResource(R.string.not_now)) { dismissed = book.id }
+        }
+    } else if (broken != null && row?.problem == BookProblem.CHANGED && dismissed != book.id to broken) {
+        Sheet(stringResource(R.string.problem_changed), { dismissed = book.id to broken }) {
+            Paragraph(stringResource(R.string.changed_text))
+            PrimaryButton(stringResource(R.string.check_change)) { navigation.dialog = Dialog.Changed(row) }
+            SecondaryButton(stringResource(R.string.not_now)) { dismissed = book.id to broken }
         }
     } else if (broken != null && !isGone && dismissed != book.id to broken) {
         Sheet(stringResource(R.string.broken_title), { dismissed = book.id to broken }) {
@@ -251,7 +260,7 @@ private fun FilesSheet(navigation: Navigation, book: LibraryBook, shelf: Shelf) 
             }
         }
         if (book.problem == BookProblem.DAMAGED) {
-            PrimaryButton(stringResource(R.string.try_again)) { navigation.model.retryDamaged(book.id) }
+            PrimaryButton(stringResource(R.string.try_again)) { navigation.writing { navigation.model.retryDamaged(book.id) } }
         }
         if (book.problem == BookProblem.INCOMPLETE) {
             PrimaryButton(stringResource(R.string.check_again)) { navigation.model.startImport(isManual = true) }
@@ -284,8 +293,8 @@ private fun AcceptSheet(navigation: Navigation, state: PlayerState, book: Book) 
         val from = placeText(book, player.durationsMs, furthest)
         Paragraph(stringResource(R.string.accept_text, from))
         PrimaryButton(stringResource(R.string.accept_progress)) {
-            player.acceptProgress()
             close()
+            navigation.writing(player::acceptProgress)
         }
         SecondaryButton(stringResource(R.string.back_to, from)) { navigation.jumpNow(furthest) }
         SecondaryButton(stringResource(R.string.not_now), onClick = close)
@@ -302,7 +311,7 @@ private fun SpeedSheet(navigation: Navigation, state: PlayerState, percent: Int)
         val place = state.book?.let { globalPosition(durations, navigation.player.place) }
         Paragraph(
             if (length == null || place == null) stringResource(R.string.left_unknown)
-            else stringResource(R.string.left, duration((length - place) * 100 / percent)),
+            else stringResource(R.string.left, duration(maxOf(0, length - place) * 100 / percent)),
         )
         PrimaryButton(stringResource(R.string.done), close)
     }
@@ -342,7 +351,7 @@ private fun ColumnScope.RateEditor(percent: Int, onChange: (Int) -> Unit) {
 fun AddChoices(navigation: Navigation) {
     fun add(kind: SourceKind) {
         navigation.dialog = null
-        navigation.pickFolder(FolderUse(kind))
+        navigation.writing { navigation.pickFolder(FolderUse(kind)) }
     }
     Choice(stringResource(R.string.add_library), stringResource(R.string.add_library_text)) { add(SourceKind.LIBRARY) }
     Choice(stringResource(R.string.add_book), stringResource(R.string.add_book_text)) { add(SourceKind.BOOK) }
@@ -368,7 +377,7 @@ private fun SourceSheet(navigation: Navigation, shelf: Shelf, id: Long) {
     val source = shelf.sources.firstOrNull { it.id == id } ?: return
     val move = {
         navigation.dialog = null
-        navigation.pickFolder(FolderUse(source.kind, source.id))
+        navigation.writing { navigation.pickFolder(FolderUse(source.kind, source.id)) }
     }
     Sheet(source.name, { navigation.dialog = null }, { navigation.dialog = Dialog.Sources }) {
         if (source.state.isLost) {
@@ -394,9 +403,11 @@ private fun BackupsSheet(navigation: Navigation) {
         backups.forEach { SettingRow(date(it.atMs), stringResource(R.string.restore)) { navigation.dialog = Dialog.Restore(it) } }
         if (hasFailed) Note(stringResource(R.string.backup_failed), isWarning = true)
         PrimaryButton(stringResource(R.string.backup_now)) {
-            scope.launch {
-                hasFailed = !navigation.model.backUp()
-                changes++
+            navigation.writing {
+                scope.launch {
+                    hasFailed = !navigation.model.backUp()
+                    changes++
+                }
             }
         }
     }

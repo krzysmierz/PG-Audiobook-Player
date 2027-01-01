@@ -166,7 +166,7 @@ fun PlayerPage(navigation: Navigation, state: PlayerState) {
             Text(stringResource(R.string.whole_book), color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(
                 if (length == null || global == null) stringResource(R.string.length_unknown)
-                else stringResource(R.string.left, duration((length - global) * 100 / percent)),
+                else stringResource(R.string.left, duration(maxOf(0, length - global) * 100 / percent)),
                 color = palette.sub, fontSize = 13.sp,
             )
         }

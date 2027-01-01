@@ -26,6 +26,7 @@ import pg.audiobook.domain.SplitRule
 import pg.audiobook.domain.TagReader
 import pg.audiobook.domain.Tags
 import pg.audiobook.domain.TrackPosition
+import pg.audiobook.domain.toHistory
 
 /** 1 s of an MP3 is 38.28 frames. The letter makes the content of every file different. */
 private const val FRAMES = 100
@@ -156,6 +157,93 @@ class ImporterTest {
     }
 
     @Test
+    fun `renamed files keep their book and progress`() {
+        listOf("1" to 'a', "2" to 'b', "3" to 'c').forEach { (name, content) -> mp3("Lalka/$name.mp3", content) }
+        mp3("Solo/stary.mp3", 'd')
+        val id = source()
+        refresh(id)
+        listen("Lalka", TrackPosition(1, 700))
+        listen("Solo", TrackPosition(0, 300))
+        root.resolve("Lalka/2.mp3").renameTo(root.resolve("Lalka/02.mp3"))
+        root.resolve("Solo/stary.mp3").renameTo(root.resolve("Solo/nowy.mp3"))
+        refresh(id)
+        assertEquals(listOf("Lalka", "Solo"), books().map { it.title }.sorted())
+        assertEquals(listOf(null, null), books().map { it.problem })
+        assertEquals(listOf("Lalka/1.mp3", "Lalka/02.mp3", "Lalka/3.mp3"), book("Lalka").tracks.map { it.path })
+        assertEquals(TrackPosition(1, 700), book("Lalka").listening.place)
+        assertEquals("Solo/nowy.mp3" to TrackPosition(0, 300), book("Solo").let { it.tracks.single().path to it.listening.place })
+    }
+
+    @Test
+    fun `two equal files in one folder are copies of one book`() {
+        mp3("X/Lalka.mp3", 'a')
+        mp3("X/Inna.mp3", 'a')
+        val id = source()
+        refresh(id)
+        runBlocking { importer.decide(importer.undecided().single(), SplitRule.BOOK_PER_FILE) }
+        refresh(id)
+        assertNull(books().single().problem)
+        assertEquals(2, query("SELECT id FROM copy").size)
+
+        runBlocking { importer.removeSource(id) }
+        source().let {
+            runBlocking { importer.decide(Undecided(it, "", "X", 2, 1), SplitRule.BOOK_PER_FILE) }
+            refresh(it)
+        }
+        assertEquals(1, books().size)
+    }
+
+    @Test
+    fun `only the present files decide whether a book is a copy`() {
+        mp3("Lalka/01.mp3", 'a')
+        mp3("Lalka/02.mp3", 'b')
+        val id = source()
+        refresh(id)
+        mp3("Lalka/02.mp3", 'x', FRAMES * 2)
+        refresh(id)
+        runBlocking { importer.acceptChanged(books().single().id) }
+        refresh(id)
+        mp3("Dawna/01.mp3", 'a')
+        mp3("Dawna/02.mp3", 'b')
+        mp3("Kopia/01.mp3", 'a')
+        mp3("Kopia/02.mp3", 'x', FRAMES * 2)
+        refresh(id)
+        assertEquals(listOf("Dawna", "Lalka"), books().map { it.title }.sorted())
+        assertEquals(3, query("SELECT id FROM copy").size)
+    }
+
+    @Test
+    fun `a joined copy brings its finished cycle, history and the place in a repeated file`() {
+        fun copy(folder: String) = listOf('a', 'b', 'a').forEachIndexed { index, content -> mp3("$folder/0$index.mp3", content) }
+        copy("A")
+        val id = source()
+        refresh(id)
+        listen("A", TrackPosition(1, 400))
+        copy("B")
+        var isDone = false
+        runBlocking {
+            importer.refresh(id) { _, _ ->
+                if (isDone) return@refresh
+                isDone = true
+                val book = book("B")
+                val me = library.installation
+                val end = TrackPosition(2, 2_000)
+                val finished = book.listening.move(end, end, null, clock, me).finish(me, 5_000)
+                val again = finished.startCycle("drugi", me, clock).move(TrackPosition(2, 900), TrackPosition(2, 900), null, clock, me)
+                runBlocking {
+                    library.save(book, finished, isPlaying = true).await()
+                    library.save(book, again, listOf(finished.toHistory(clock)), isPlaying = true).await()
+                }
+            }
+        }
+        val listening = book("A").listening
+        assertEquals("drugi" to TrackPosition(2, 900), listening.cycle to listening.place)
+        assertEquals(listOf("5000"), query("SELECT finished_at FROM cycle WHERE finished_at IS NOT NULL"))
+        assertEquals(3, query("SELECT id FROM cycle").size)
+        assertEquals(listOf("400", "2000"), query("SELECT place_ms FROM history ORDER BY place_ms"))
+    }
+
+    @Test
     fun `the same files in another order and folder are one edition`() {
         mp3("A/01.mp3", 'a')
         mp3("A/02.mp3", 'b')
@@ -230,6 +318,8 @@ class ImporterTest {
         refresh(id)
         assertEquals(BookProblem.CHANGED, books().single().problem)
         assertEquals(2 * DURATION_MS, book("Lalka").lengthMs)
+        // Another recording must not play with this progress.
+        assertEquals(listOf("Lalka/01.mp3"), runBlocking { library.files(books().single().id) }.map { it.path })
 
         runBlocking { importer.acceptChanged(books().single().id) }
         refresh(id)

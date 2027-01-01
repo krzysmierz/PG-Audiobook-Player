@@ -26,7 +26,7 @@ data class Listening(
     val ratePercent: Int = 100,
     val rateRevision: Revision = Revision(),
 ) {
-    val isUntouched get() = cycle == FIRST_CYCLE && furthest == TrackPosition.START && place == TrackPosition.START
+    val isUntouched get() = cycle == FIRST_CYCLE && finishedAtMs == null && furthest == TrackPosition.START && place == TrackPosition.START
 
     fun move(to: TrackPosition, furthest: TrackPosition, interruption: TrackPosition?, pausedAtMs: Long, by: String): Listening {
         val same = copy(interruption = interruption, pausedAtMs = pausedAtMs)
@@ -45,6 +45,10 @@ data class Listening(
     fun finish(by: String, nowMs: Long) = if (finishedAtMs != null) this else copy(finishedAtMs = nowMs).touch(by)
 
     fun unfinish(by: String) = if (finishedAtMs == null) this else copy(finishedAtMs = null).touch(by)
+
+    /** Takes over everything that the user did in another copy of the book. */
+    fun replacedWith(other: Listening, by: String) =
+        other.copy(revision = revision, spent = spent, ratePercent = ratePercent, rateRevision = rateRevision).touch(by).withRate(other.ratePercent, by)
 
     private fun touch(by: String): Listening {
         val next = maxOf(spent, revision[by]) + 1

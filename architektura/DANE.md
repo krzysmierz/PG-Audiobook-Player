@@ -34,6 +34,7 @@ source ─< file ── copy_file >── copy >── edition ─< track
 Dwa urządzenia, które bez połączenia zaimportują te same pliki, nadadzą więc to samo `uid`, nawet gdy ustalą inną kolejność. Pozycję nadal przenosi wyłącznie zgodny odcisk (D-03).
 
 - Ten sam odcisk przy różnych `uid` oznacza to samo wydanie, na przykład gdy jedno urządzenie najpierw miało niepełny folder. Mac przyjmuje `uid` telefonu. Gdy Mac ma już inne wydanie z tym `uid`, oba pozostają osobno w **Wymaga uwagi**.
+- `uid` przeżywa podmianę pliku, więc o scaleniu dwóch wpisów na jednym urządzeniu decydują tylko bieżące skróty. Scalenie przenosi cykle, ukończenia i historię obu wpisów.
 - Ręczne powiązanie różnych nagrań to pole `linked`. Pozwala pokazać miejsce z drugiego urządzenia, ale go nie przenosi (D-03).
 - Wydanie bez kompletu skrótów nie ma `uid`. Działa lokalnie, a eksport i synchronizacja je pomijają i to pokazują.
 
