@@ -273,7 +273,7 @@ public final class Library: @unchecked Sendable {
     private struct Joined {
         let into: Int64
         let tracks: [Int64: Int64]
-        let cycles: [String: String]
+        var cycles: [String: String]
         var hasSaved = false
     }
 
@@ -281,12 +281,20 @@ public final class Library: @unchecked Sendable {
     private func writeJoined(
         _ session: Session, _ book: Book, _ listening: Listening, _ history: [HistoryEntry], isPlaying: Bool
     ) throws {
-        guard let joined = joined[book.id], let kept = try readBook(session, joined.into) else { throw BookGone() }
+        guard var joined = joined[book.id], let kept = try readBook(session, joined.into) else { throw BookGone() }
         let tracks = try book.tracks.map { track in
             guard let id = joined.tracks[track.id] else { throw BookGone() }
             return Track(id: id, path: track.path, durationMs: track.durationMs)
         }
         guard var moved = listening.moved(from: tracks, to: kept.tracks) else { throw BookGone() }
+        let cycle = joined.cycles[moved.cycle] ?? moved.cycle
+        // The user can have finished the other book since.
+        if moved.finishedAtMs == nil,
+            try session.has("SELECT 1 FROM cycle WHERE edition_id = ? AND id = ? AND finished_at IS NOT NULL", kept.id, cycle)
+        {
+            joined.cycles[moved.cycle] = UUID().uuidString
+            self.joined[book.id] = joined
+        }
         moved.cycle = joined.cycles[moved.cycle] ?? moved.cycle
         if moved.cycle == kept.listening.cycle { moved.furthest = max(moved.furthest, kept.listening.furthest) }
         var entries = history.compactMap { $0.moved(from: tracks, to: kept.tracks) }
@@ -354,13 +362,14 @@ public final class Library: @unchecked Sendable {
             }
         }
         let present = try cycles(into)
-        // The first cycle has the same name everywhere. Two of them become one unless that would hide a finished one, now
-        // or with a late save.
+        // The first cycle has the same name everywhere. Two of them become one unless either is finished, because a late save
+        // of the other one would undo that.
         var names: [String: String] = [:]
         for cycle in try cycles(from) {
             let same = present.first { $0.id == cycle.id }
-            let joins = lostWins && cycle.id == lost.listening.cycle ? cycle.id == kept.listening.cycle : cycle.finishedAt == nil
-            let name = same == nil || joins && same?.finishedAt == nil ? cycle.id : UUID().uuidString
+            let isOpen = cycle.finishedAt == nil && same?.finishedAt == nil
+            let joins = isOpen && (!lostWins || cycle.id != lost.listening.cycle || cycle.id == kept.listening.cycle)
+            let name = same == nil || joins ? cycle.id : UUID().uuidString
             if name != same?.id, !lost.listening.isUntouched {
                 try session.run(
                     "INSERT INTO cycle (edition_id, id, started_at, finished_at, furthest_track, furthest_ms, seq) VALUES (?, ?, ?, ?, ?, ?, ?)",

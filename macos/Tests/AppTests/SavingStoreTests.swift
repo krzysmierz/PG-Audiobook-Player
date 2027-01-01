@@ -18,13 +18,15 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
     /// Saves wait until released, in the order they began.
     var isSlow = false
     var saves: [Save] = []
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var ended = 0
 
     func save(_ book: Book, _ listening: Listening, _ history: [HistoryEntry], _ isPlaying: Bool) -> Task<Void, any Error> {
         saves.append(Save(book: book, listening: listening, history: history, isPlaying: isPlaying))
         let (failure, isSlow) = (failure, isSlow)
         return Task {
             if isSlow { await withCheckedContinuation { waiting.append($0) } }
+            ended += 1
             if let failure { throw failure }
         }
     }
@@ -83,7 +85,7 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         disk.isSlow = false
         store.save(book, listening(place(0, 200)), [], isPlaying: false)
         // The refusal is the last to arrive.
-        try await Task.sleep(for: .milliseconds(50))
+        try await until { disk.ended == 1 && disk.waiting.count == 1 }
         disk.release()
         try await until { disk.saves.contains { $0.history == [entry] && $0.listening.place == place(0, 200) } }
         try await until { !store.isNotSaved }
@@ -100,7 +102,7 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         store.retryNow()
         #expect(disk.saves.map(\.history.count) == [1, 0, 1])
         disk.failure = nil
-        try await Task.sleep(for: .milliseconds(20))
+        try await until { disk.waiting.count == 2 }
         disk.release()
         try await until { disk.saves.count == 4 }
         #expect(disk.saves.last?.history == [entry])

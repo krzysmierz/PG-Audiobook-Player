@@ -224,6 +224,46 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         #expect(try await query("SELECT finished_at FROM cycle ORDER BY finished_at") == [nil, "2000"])
     }
 
+    @Test func lateSaveOfTheKeptBookKeepsTheFinishedCycleOfTheJoinedCopy() async throws {
+        try mp3("A/01.mp3", "a")
+        let id = try await source()
+        try await importer.refresh(id)
+        let open = try await book("A")
+        try mp3("B/01.mp3", "a")
+        try await importer.refresh(id) { _, _ in
+            guard let copy = try? await self.book("B") else { return }
+            var finished = copy.listening
+            finished.finish(by: self.library.installation, nowMs: 2_000)
+            try? await self.library.save(copy, finished, isPlaying: true).value
+        }
+        #expect(try await book("A").listening.finishedAtMs == 2_000)
+        var listening = open.listening
+        listening.move(to: place(0, 800), furthest: place(0, 800), interruption: nil, pausedAtMs: 0, by: library.installation)
+        try await library.save(open, listening, isPlaying: true).value
+        #expect(try await query("SELECT finished_at FROM cycle WHERE finished_at IS NOT NULL") == ["2000"])
+    }
+
+    @Test func bookFinishedAfterAMergeStaysFinishedAfterALateSave() async throws {
+        try mp3("A/01.mp3", "a")
+        let id = try await source()
+        try await importer.refresh(id)
+        try mp3("B/01.mp3", "a")
+        var open: Book?
+        try await importer.refresh(id) { _, _ in if open == nil { open = try? await self.book("B") } }
+        let kept = try await book("A")
+        var finished = kept.listening
+        finished.finish(by: library.installation, nowMs: 2_000)
+        try await library.save(kept, finished).value
+        let late = try #require(open)
+        for offset in [800, 900] as [Int64] {
+            var listening = late.listening
+            listening.move(to: place(0, offset), furthest: place(0, offset), interruption: nil, pausedAtMs: 0, by: library.installation)
+            try await library.save(late, listening, isPlaying: true).value
+        }
+        #expect(try await book("A").listening.place == place(0, 900))
+        #expect(try await query("SELECT finished_at FROM cycle ORDER BY finished_at") == [nil, "2000"])
+    }
+
     @Test func furthestPlaceOfAnOlderCopyIsKept() async throws {
         try mp3("A/01.mp3", "a")
         try mp3("A/02.mp3", "b")
@@ -428,6 +468,76 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         try await importer.refresh(id)
         #expect(try await books().map(\.problem) == [nil])
         #expect(try await book("Lalka").listening.place == place(1, 1_500))
+    }
+
+    @Test func fileReplacedAfterTheListingIsReadWithTheNextImport() async throws {
+        try mp3("Lalka/01.mp3", "a")
+        let id = try await source()
+        try await importer.refresh(id) { done, _ in
+            guard done == 0, (try? await self.listen("Lalka", place(0, 1_500))) != nil else { return }
+            try? self.mp3("Lalka/01.mp3", "x", frames: frames * 2)
+        }
+        #expect(try await library.files(books()[0].id).map(\.canPlay) == [false])
+        try await importer.refresh(id)
+        #expect(try await books().map(\.problem) == [.changed])
+    }
+
+    /// Two files of one book, the second replaced before its first reading.
+    private func replaceSecond(_ steps: [Data]) async throws {
+        for (name, title) in [("cz 1.m4b", "Pierwszy"), ("cz 2.m4b", "Drugi")] {
+            try write("Solaris/\(name)", mp4(title, 200))
+            tags.known[name] = FileInfo(chapters: [FileChapter(title: title, startMs: 0)], durationMs: 120_000)
+        }
+        let id = try await source()
+        let importing = Task {
+            try await importer.refresh(id) { done, _ in if done == 1 { withUnsafeCurrentTask { $0?.cancel() } } }
+        }
+        await #expect(throws: CancellationError.self) { try await importing.value }
+        try await listen("Solaris", place(1, 90_000))
+        tags.known["cz 2.m4b"] = FileInfo(chapters: [FileChapter(title: "Obcy", startMs: 0)], durationMs: 60_000)
+        for step in steps {
+            try write("Solaris/cz 2.m4b", step)
+            try await importer.refresh(id)
+        }
+    }
+
+    private func mp4(_ content: String, _ count: Int) -> Data {
+        let sound = Data(content.utf8) + Data(count: count - content.utf8.count)
+        return Data([0, 0, 0, 16]) + Data("ftypM4B ".utf8) + Data(count: 4) + withUnsafeBytes(of: UInt32(count + 8).bigEndian) { Data($0) }
+            + Data("mdat".utf8) + sound
+    }
+
+    @Test(arguments: [false, true]) func nothingOfAnotherRecordingIsUsedBeforeTheDecision(isCutFirst: Bool) async throws {
+        let other = mp4("Obcy", 400)
+        try await replaceSecond(isCutFirst ? [other.dropLast(50), other] : [other])
+        #expect(try await books().map(\.problem) == [.changed])
+        let book = try await book("Solaris")
+        #expect(book.chapters.map(\.title) == ["Pierwszy", "Drugi"] && book.durationsMs == [120_000, 120_000])
+        #expect(book.listening.place == place(1, 90_000))
+        try await importer.acceptChanged(book.id)
+        try await importer.refresh(source())
+        let accepted = try await self.book("Solaris")
+        #expect(accepted.chapters.map(\.title) == ["Pierwszy", "Obcy"] && accepted.durationsMs == [120_000, 60_000])
+        #expect(accepted.listening.place == place(1, 60_000))
+    }
+
+    @Test func missingFileKeepsItsChaptersWhileAnotherIsAccepted() async throws {
+        for (name, title) in [("cz 1.m4b", "Pierwszy"), ("cz 2.m4b", "Drugi")] {
+            try write("Solaris/\(name)", mp4(title, 200))
+            tags.known[name] = FileInfo(chapters: [FileChapter(title: title, startMs: 0)], durationMs: 120_000)
+        }
+        let id = try await source()
+        try await importer.refresh(id)
+        try move("Solaris/cz 1.m4b", "odłożony.tmp")
+        try write("Solaris/cz 2.m4b", mp4("Nowy", 400))
+        tags.known["cz 2.m4b"] = FileInfo(chapters: [FileChapter(title: "Nowy", startMs: 0)], durationMs: 60_000)
+        try await importer.refresh(id)
+        try await importer.acceptChanged(books()[0].id)
+        try await importer.refresh(id)
+        try move("odłożony.tmp", "Solaris/cz 1.m4b")
+        try await importer.refresh(id)
+        #expect(try await books().map(\.problem) == [nil])
+        #expect(try await book("Solaris").chapters.map(\.title) == ["Pierwszy", "Nowy"])
     }
 
     @Test func movedSourceDoesNotPlayAnotherRecordingBeforeItIsRead() async throws {
