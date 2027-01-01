@@ -1,0 +1,225 @@
+"library" = "Biblioteka";
+"chapters" = "Rozdziały";
+"settings" = "Ustawienia";
+"close" = "Zamknij";
+"cancel" = "Anuluj";
+"done" = "Gotowe";
+"chapter_number" = "Rozdział %1$lld";
+"file_place" = "Plik %1$lld z %2$lld";
+
+/* Player */
+"play" = "Odtwórz";
+"pause" = "Pauza";
+"previous_chapter" = "Poprzedni rozdział";
+"next_chapter" = "Następny rozdział";
+"skip_back" = "Cofnij o %1$lld s";
+"skip_forward" = "Przewiń o %1$lld s";
+"hold_to_seek" = "Przytrzymaj, aby przewijać szybciej";
+"book_details" = "Szczegóły książki";
+"chapter" = "Rozdział";
+"whole_book" = "Cała książka";
+"left" = "Pozostało %1$@";
+"length_unknown" = "Łączny czas nieznany";
+"length_pending" = "Aplikacja czyta jeszcze pliki tej książki";
+"length_missing" = "Brakuje długości co najmniej jednego pliku";
+"back_to" = "Wróć do %1$@";
+"accept_progress" = "Zalicz postęp";
+"no_book" = "Nie wybrano książki";
+"open_library" = "Otwórz bibliotekę";
+
+/* Speed */
+"speed" = "Prędkość odtwarzania";
+"slower" = "Zwolnij";
+"faster" = "Przyspiesz";
+"rate" = "%1$@×";
+"default_speed" = "Domyślna prędkość nowych książek";
+"default_speed_note" = "Obowiązuje dla nowo dodanych książek.";
+"left_unknown" = "Pozostały czas nieznany";
+
+/* Jumps */
+"jump_title" = "Przejść do %1$@?";
+"jump_from" = "%1$@ · teraz %2$@";
+"jump_big" = "Skok przekracza najdalszy postęp o ponad 5 min. Postęp zaktualizuje się po 30 s słuchania lub po akceptacji.";
+"jump_ok" = "Przejdź do nowego miejsca";
+"jump_stay" = "Zostań tutaj";
+"accept_title" = "Zaliczyć postęp do %1$@?";
+"accept_text" = "Najdalszy postęp to %1$@. Po dużym skoku zmieni się po 30 s słuchania bez przerwy albo od razu, gdy go zaliczysz.";
+"not_now" = "Nie teraz";
+"finish_title" = "Oznaczyć jako ukończoną?";
+"finish_text" = "Koniec nagrania został osiągnięty po dużym skoku. Najdalszy postęp nadal wynosi %1$@.";
+
+/* Broken file */
+"broken_title" = "Nie można odtworzyć pliku";
+"broken_text" = "%1$@ jest uszkodzony lub niedostępny. Odtwarzanie zatrzymano. Miejsce: %2$@.";
+"try_again" = "Spróbuj ponownie";
+"skip_file" = "Pomiń plik";
+"show_details" = "Pokaż szczegóły";
+
+/* Library */
+"view_continue" = "Kontynuuj";
+"view_all" = "Wszystkie książki";
+"view_recent" = "Ostatnio dodane";
+"view_finished" = "Ukończone";
+"view_attention" = "Wymaga uwagi";
+"empty_view" = "Brak książek w tym widoku";
+"nothing_wrong" = "Nic nie wymaga uwagi";
+"add_books" = "Dodaj książki";
+"to_the_end" = "%1$@ do końca";
+"progress_and" = "%1$@ · %2$@";
+"finished" = "Ukończona";
+"shelved" = "Odłożona";
+"importing" = "Importowanie · %1$lld z %2$lld plików";
+"import_stopped" = "Import przerwany · %1$lld z %2$lld plików";
+"stop" = "Przerwij";
+"go_on" = "Wznów";
+"dismiss_import" = "Ukryj pasek importu";
+
+/* Problems */
+"problem_gone" = "Utracono dostęp do plików";
+"problem_changed" = "Zmienione pliki";
+"problem_damaged" = "Uszkodzony plik";
+"problem_incomplete" = "Brakuje części plików";
+"gone_text" = "Brak dostępu do plików. Postęp i historia są zachowane.";
+"changed_text" = "Plik ma inną zawartość niż wcześniej.";
+"damaged_text" = "Nie udało się odczytać co najmniej jednego pliku.";
+"incomplete_text" = "Część plików zniknęła z folderu. Pozostałe można odtwarzać.";
+"restore_access" = "Przywróć dostęp";
+"check_again" = "Sprawdź ponownie";
+"check_change" = "Sprawdź zmianę";
+"show_files" = "Pokaż pliki";
+"changed_title" = "Czy to ta sama książka?";
+"changed_question" = "Co najmniej jeden plik książki „%1$@” ma inną zawartość niż wcześniej.";
+"changed_yes" = "Tak, to samo nagranie";
+"changed_yes_text" = "Zachowaj postęp w tych plikach";
+"changed_no" = "Nie, inne nagranie";
+"changed_no_text" = "Dodaj jako osobną książkę. Obecny postęp pozostanie.";
+"decide_later" = "Zdecyduję później";
+
+/* Details */
+"narrator" = "Czyta";
+"no_data" = "Brak danych";
+"length" = "Długość";
+"unknown" = "Nieznana";
+"format" = "Format";
+"progress" = "Postęp";
+"progress_unknown" = "Nieznany";
+"position" = "Pozycja";
+"open_player" = "Otwórz odtwarzacz";
+"files" = "Pliki";
+"mark_finished" = "Oznacz jako ukończoną";
+"unmark_finished" = "Cofnij ukończenie";
+"start_over" = "Rozpocznij ponownie";
+"start_over_title" = "Rozpocząć ponownie?";
+"start_over_text" = "Poprzednie słuchanie książki „%1$@” zostanie w historii.";
+"shelve" = "Odłóż książkę";
+"unshelve" = "Przywróć do Kontynuuj";
+"file_unknown_length" = "Nieznana długość";
+"file_unreadable" = "Nie można odczytać";
+"file_missing" = "Brak pliku";
+"file_changed" = "Inna zawartość niż wcześniej";
+"files_note" = "Aplikacja tylko czyta pliki i niczego w nich nie zmienia.";
+
+/* Import */
+"first_title" = "Zacznij od swoich książek";
+"first_text" = "Wskaż folder z audiobookami. Aplikacja tylko czyta pliki i niczego w nich nie zmienia.";
+"add_library" = "Dodaj bibliotekę";
+"add_library_text" = "Znajdzie wszystkie książki w folderze i podfolderach";
+"add_book" = "Dodaj książkę";
+"add_book_text" = "Potraktuje cały wskazany folder jako jedną książkę";
+"add_note" = "Pliki pozostają na swoim miejscu. Aplikacja tylko je czyta.";
+"sources" = "Foldery z książkami";
+"no_sources" = "Brak dodanych folderów.";
+"no_access" = "Brak dostępu";
+"check_now" = "Sprawdź zmiany teraz";
+"sources_note" = "Foldery sprawdzamy też przy uruchomieniu i powrocie do aplikacji.";
+"source_lost" = "Brak dostępu do folderu. Postęp i historia są zachowane.";
+"source_holds" = "Folder zawiera %1$@.";
+"source_move" = "Zmień lokalizację";
+"source_remove" = "Usuń z biblioteki";
+"source_remove_title" = "Usunąć folder z biblioteki?";
+"source_remove_text" = "Książki z folderu „%1$@” będą niedostępne na tym urządzeniu. Pliki, postęp i historia pozostaną.";
+"split_title" = "Jak podzielić te pliki?";
+"split_text" = "%1$@ · %2$@. Wybór zapamiętamy dla tego folderu.";
+"split_attention" = "%1$@. Nie wiadomo, czy to jedna książka.";
+"split_decide" = "Rozstrzygnij";
+"split_one" = "Jedna książka";
+"split_one_text" = "Wszystkie pliki po kolei";
+"split_folder" = "Książka na podfolder";
+"split_file" = "Książka na plik";
+"split_skip" = "Pomiń";
+"split_skip_text" = "Nie dodawaj tych plików";
+
+/* Settings */
+"section_playback" = "Odtwarzanie";
+"section_device" = "Na tym urządzeniu";
+"section_data" = "Dane";
+"setting_back" = "Cofnięcie";
+"setting_forward" = "Przewinięcie";
+"setting_speed" = "Prędkość książki";
+"rewind" = "Cofanie po przerwie";
+"on" = "Włączone";
+"off" = "Wyłączone";
+"seconds" = "%1$lld s";
+"minutes" = "%1$lld min";
+"theme" = "Motyw";
+"theme_system" = "Systemowy";
+"theme_light" = "Jasny";
+"theme_dark" = "Ciemny";
+"show_covers" = "Pokaż okładki";
+"rewind_on" = "Cofaj przy wznowieniu";
+"rewind_none" = "Przerwa do progu krótkiej przerwy nie cofa nagrania.";
+"rewind_short" = "Krótka przerwa";
+"rewind_medium" = "Dłuższa przerwa";
+"rewind_long" = "Długa przerwa";
+"rewind_pause" = "Przerwa";
+"rewind_back" = "Cofnij o";
+"over" = "ponad %1$@";
+"from" = "od %1$@";
+"hours_minutes" = "%1$lld godz. %2$lld min";
+"hours" = "%1$lld godz.";
+"rewind_note" = "Cofanie nie przechodzi przed początek rozdziału.";
+"defaults" = "Przywróć domyślne";
+
+/* Copies */
+"backups" = "Kopie zapasowe";
+"backups_text" = "Kopia postępu i biblioteki powstaje raz na dobę. Zostają trzy ostatnie. Są tylko na tym Macu.";
+"backup_now" = "Utwórz kopię teraz";
+"backup_failed" = "Nie udało się utworzyć kopii. Sprawdź, czy na dysku jest wolne miejsce.";
+"restore" = "Przywróć";
+"restore_title" = "Przywrócić dane?";
+"restore_text" = "Biblioteka wróci do kopii z %1$@. Późniejsze zmiany znikną. Przed zmianą powstanie kopia obecnych danych.";
+"restore_ok" = "Przywróć dane";
+
+/* Storage */
+"change_failed" = "Nie udało się zapisać zmiany. Sprawdź, czy na dysku jest wolne miejsce.";
+"restore_failed" = "Nie udało się przywrócić kopii. Biblioteka pozostała bez zmian.";
+"storage_banner" = "Postęp nie zapisuje się. Możesz słuchać dalej.";
+"storage_title" = "Postęp nie zapisuje się";
+"storage_text" = "Na dysku może brakować miejsca. Możesz słuchać dalej, a aplikacja ponawia zapis. Jeśli ją zamkniesz, wrócisz do ostatniego zapisanego miejsca.";
+"storage_retry" = "Zapisz teraz";
+"keep_listening" = "Słuchaj dalej";
+"details" = "Szczegóły";
+
+/* Library that cannot be opened */
+"blocked_title" = "Nie można otworzyć biblioteki";
+"blocked_damaged" = "Plik z danymi jest uszkodzony. Nagrania są bezpieczne, a uszkodzony plik zostanie zachowany. Wybierz, skąd przywrócić postęp.";
+"blocked_newer" = "Dane pochodzą z nowszej wersji aplikacji. Zaktualizuj aplikację. Dane pozostały bez zmian.";
+"blocked_migration" = "Nie udało się dostosować danych do tej wersji aplikacji. Dane pozostały bez zmian, a przed próbą powstała ich kopia. Wróć do poprzedniej wersji aplikacji.";
+"blocked_unavailable" = "Nie można teraz otworzyć danych. Może brakować wolnego miejsca albo działa druga kopia aplikacji. Dane pozostały bez zmian.";
+"blocked_copy" = "Ostatnia poprawna kopia";
+"blocked_copy_text" = "Kopia z %1$@ · na tym urządzeniu";
+"blocked_empty" = "Pusta biblioteka";
+"blocked_empty_text" = "Bez postępu i historii";
+"empty_title" = "Zacząć od pustej biblioteki?";
+"empty_text" = "Postęp i historia nie zostaną przywrócone. Uszkodzony plik pozostanie zachowany.";
+"empty_ok" = "Zacznij od nowa";
+"files_in_folders" = "%1$@, %2$@";
+
+/* Mac */
+"section_listening" = "Słuchanie";
+"player" = "Odtwarzacz";
+"show_chapters" = "Pokaż rozdziały";
+"hide_chapters" = "Ukryj rozdziały";
+"settings_menu" = "Ustawienia…";
+"choose" = "Wybierz";
+"ok" = "OK";
