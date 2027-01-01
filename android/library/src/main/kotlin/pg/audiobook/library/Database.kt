@@ -84,8 +84,18 @@ class Database(
     private fun keepWal() {
         if (wal.length() == 0L || keptWal.exists()) return
         val draft = folder.resolve("${keptWal.name}.new")
-        Files.copy(wal.toPath(), draft.toPath(), REPLACE_EXISTING)
-        Files.move(draft.toPath(), keptWal.toPath(), ATOMIC_MOVE)
+        draft.orDelete {
+            Files.copy(wal.toPath(), draft.toPath(), REPLACE_EXISTING)
+            Files.move(draft.toPath(), keptWal.toPath(), ATOMIC_MOVE)
+        }
+    }
+
+    /** An unfinished file would take the last space that the progress needs. */
+    private fun File.orDelete(write: () -> Unit) = try {
+        write()
+    } catch (e: Throwable) {
+        delete()
+        throw e
     }
 
     private fun <T> reporting(block: () -> T): T = try {
@@ -189,10 +199,12 @@ class Database(
     private fun copyTo(target: File) {
         val draft = target.resolveSibling("${target.name}.new")
         draft.delete()
-        session.run("VACUUM INTO ?", draft.path)
-        verify(draft)
-        RandomAccessFile(draft, "rw").use { it.fd.sync() }
-        Files.move(draft.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        draft.orDelete {
+            session.run("VACUUM INTO ?", draft.path)
+            verify(draft)
+            RandomAccessFile(draft, "rw").use { it.fd.sync() }
+            Files.move(draft.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        }
     }
 
     private fun verify(copy: File) = reporting {
@@ -221,16 +233,18 @@ class Database(
     fun restore(backup: Backup) = reporting {
         verify(backup.file)
         val draft = folder.resolve("pg.db.new")
-        Files.copy(backup.file.toPath(), draft.toPath(), REPLACE_EXISTING)
-        if (isOpen) {
-            copyTo(copies.resolve("kopia-${now()}.db"))
-            close()
-            // On a full disk closing can leave it behind, and it must not be read into the restored database.
-            wal.delete()
-        } else {
-            moveAside()
+        draft.orDelete {
+            Files.copy(backup.file.toPath(), draft.toPath(), REPLACE_EXISTING)
+            if (isOpen) {
+                copyTo(copies.resolve("kopia-${now()}.db"))
+                close()
+                // On a full disk closing can leave it behind, and it must not be read into the restored database.
+                wal.delete()
+            } else {
+                moveAside()
+            }
+            Files.move(draft.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         }
-        Files.move(draft.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         // Without this even a copy made a moment ago counts as the current state.
         stampFile.delete()
         rotate()

@@ -166,6 +166,18 @@ class BookPlayerTest {
     }
 
     @Test
+    fun `small jumps add up after a visit to another book`() {
+        val player = open(book())
+        player.jump(at(0, 3 * MINUTE))
+        player.listenFor(1_000)
+        val left = book().copy(listening = saved.last())
+        player.open(book(id = 2), null)
+        player.open(left, null)
+        player.skip(3 * MINUTE)
+        assertTrue(player.state.value.needsConfirmation)
+    }
+
+    @Test
     fun `accepted progress counts at once`() {
         val player = open(book(at(0, MINUTE)))
         player.jump(at(2, 0))

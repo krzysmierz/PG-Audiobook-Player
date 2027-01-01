@@ -180,7 +180,7 @@ fun PlayerQuestions(navigation: Navigation, state: PlayerState, shelf: Shelf) {
     } else if (state.asksToFinish && dismissed != state.listening?.place) {
         Sheet(stringResource(R.string.finish_title), { dismissed = state.listening?.place }) {
             Paragraph(stringResource(R.string.finish_text, furthestText(player.durationsMs, book, state)))
-            PrimaryButton(stringResource(R.string.mark_finished), player::finish)
+            PrimaryButton(stringResource(R.string.mark_finished)) { navigation.writing(player::finish) }
             val furthest = state.listening?.furthest ?: TrackPosition.START
             SecondaryButton(stringResource(R.string.back_to, placeText(book, player.durationsMs, furthest))) { player.jump(furthest) }
         }
@@ -263,7 +263,7 @@ private fun FilesSheet(navigation: Navigation, book: LibraryBook, shelf: Shelf) 
             PrimaryButton(stringResource(R.string.try_again)) { navigation.writing { navigation.model.retryDamaged(book.id) } }
         }
         if (book.problem == BookProblem.INCOMPLETE) {
-            PrimaryButton(stringResource(R.string.check_again)) { navigation.model.startImport(isManual = true) }
+            PrimaryButton(stringResource(R.string.check_again)) { navigation.startImport() }
         }
         Note(stringResource(R.string.files_note))
     }
@@ -368,7 +368,7 @@ private fun SourcesSheet(navigation: Navigation, shelf: Shelf) = Sheet(stringRes
         }
     }
     PrimaryButton(stringResource(R.string.add_books)) { navigation.dialog = Dialog.Add }
-    if (shelf.sources.isNotEmpty()) SecondaryButton(stringResource(R.string.check_now)) { navigation.model.startImport(isManual = true) }
+    if (shelf.sources.isNotEmpty()) SecondaryButton(stringResource(R.string.check_now)) { navigation.startImport() }
     Note(stringResource(R.string.sources_note))
 }
 
@@ -386,7 +386,7 @@ private fun SourceSheet(navigation: Navigation, shelf: Shelf, id: Long) {
         } else {
             Paragraph(stringResource(R.string.source_holds, booksText(source.books)))
         }
-        SecondaryButton(stringResource(R.string.check_now)) { navigation.model.startImport(isManual = true) }
+        SecondaryButton(stringResource(R.string.check_now)) { navigation.startImport() }
         if (!source.state.isLost) SecondaryButton(stringResource(R.string.source_move), onClick = move)
         SecondaryButton(stringResource(R.string.source_remove), isDanger = true) { navigation.dialog = Dialog.RemoveSource(source) }
     }

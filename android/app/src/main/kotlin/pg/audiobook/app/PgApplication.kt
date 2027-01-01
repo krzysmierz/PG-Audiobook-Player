@@ -33,6 +33,7 @@ import pg.audiobook.domain.Book
 import pg.audiobook.domain.Listening
 import pg.audiobook.domain.PlaybackSettings
 import pg.audiobook.domain.SplitRule
+import pg.audiobook.domain.moved
 import pg.audiobook.library.Backup
 import pg.audiobook.library.BookFile
 import pg.audiobook.library.Database
@@ -213,7 +214,8 @@ class AppModel(private val context: Context) {
         val found = library.book(open.id) ?: return
         val isSame = found.tracks == open.tracks.map { it.copy(uri = null) } && found.embeddedChapters == open.embeddedChapters && files == openFiles
         val unopened = open.tracks.filter { it.uri == null }.map { it.id }
-        if (isSame && files.none { it.trackId in unopened }) return
+        // After an error the same path can lead to another document.
+        if (isSame && files.none { it.trackId in unopened } && player.state.value.brokenTrack == null) return
         val loaded = load(open.id) ?: return
         if (PlaybackService.player.value !== player || player.state.value.book?.id != open.id) return
         openFiles = loaded.files
@@ -222,6 +224,7 @@ class AppModel(private val context: Context) {
 
     private suspend fun followMerged(merged: Merged) {
         if (local.lastBook == merged.from) local.lastBook = merged.into
+        store.retryNow()
         val player = PlaybackService.player.value ?: return
         when (player.state.value.book?.id) {
             merged.from -> reopen(player, merged.into)
@@ -234,11 +237,19 @@ class AppModel(private val context: Context) {
     private suspend fun reopen(player: BookPlayer, id: Long) {
         val open = player.state.value.book?.id
         val loaded = load(id) ?: return
-        if (PlaybackService.player.value !== player || player.state.value.book?.id != open) return
+        var listening: Listening
+        do {
+            if (PlaybackService.player.value !== player || player.state.value.book?.id != open) return
+            // Saves of a merged book reach the other one, so what the user has done meanwhile is read from there.
+            if (open != id) player.saveNow()
+            val seen = player.state.value.listening
+            val newest = describe(id) ?: return
+            listening = newest.listening.moved(newest.tracks, loaded.book.tracks) ?: return
+        } while (player.state.value.listening != seen)
         val wasPlaying = player.state.value.isPlaying
         player.close()
         openFiles = loaded.files
-        player.open(loaded.book, loaded.cover)
+        player.open(loaded.book.copy(listening = listening), loaded.cover)
         if (wasPlaying) player.play()
     }
 

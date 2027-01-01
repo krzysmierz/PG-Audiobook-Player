@@ -24,6 +24,7 @@ import pg.audiobook.domain.RewindRule
 import pg.audiobook.domain.Track
 import pg.audiobook.domain.TrackPosition
 import pg.audiobook.domain.fileName
+import pg.audiobook.domain.moved
 import pg.audiobook.domain.toHistory
 
 private const val DAY_MS = 24 * 3_600_000L
@@ -78,6 +79,7 @@ class Library(private val database: Database, private val now: () -> Long = Syst
 
     private suspend fun opening(open: () -> Unit) = withContext(queue) {
         open()
+        joined.clear()
         installation = database.session.one("SELECT installation FROM meta") { it.getText(0) }!!
         changed()
     }
@@ -191,7 +193,8 @@ class Library(private val database: Database, private val now: () -> Long = Syst
             """
             SELECT coalesce(f.path, ''), t.duration_ms, CASE WHEN f.id IS NULL OR s.state IN ('unavailable', 'no_permission') THEN 'missing' ELSE f.state END
             FROM track t LEFT JOIN file f ON f.id =
-                (SELECT cf.file_id FROM copy_file cf JOIN file o ON o.id = cf.file_id WHERE cf.track_id = t.id ORDER BY o.state NOT IN ('ready', 'new'), o.id LIMIT 1)
+                (SELECT cf.file_id FROM copy_file cf JOIN file o ON o.id = cf.file_id JOIN source os ON os.id = o.source_id WHERE cf.track_id = t.id
+                    ORDER BY os.state IN ('unavailable', 'no_permission'), o.state NOT IN ('ready', 'new'), o.id LIMIT 1)
                 LEFT JOIN source s ON s.id = f.source_id
             WHERE t.edition_id = ? ORDER BY t.position
             """, id,
@@ -210,10 +213,34 @@ class Library(private val database: Database, private val now: () -> Long = Syst
             listened.update { it + 1 }
         }
 
+    /** What became of a merged book, for the saves that began before the player has learned about it. */
+    private class Joined(val into: Long, val tracks: Map<Long, Long>, val cycles: Map<String, String>) {
+        var hasSaved = false
+    }
+
+    private val joined = mutableMapOf<Long, Joined>()
+
+    /** The user still listens to the merged copy, so its place is the newest one. */
+    private fun Session.writeJoined(book: Book, listening: Listening, history: List<HistoryEntry>, isPlaying: Boolean, joined: Joined) {
+        val kept = readBook(joined.into) ?: throw BookGone()
+        val tracks = book.tracks.map { it.copy(id = joined.tracks[it.id] ?: throw BookGone()) }
+        val moved = listening.moved(tracks, kept.tracks)?.let { it.copy(cycle = joined.cycles[it.cycle] ?: it.cycle) } ?: throw BookGone()
+        val isSameCycle = moved.cycle == kept.listening.cycle
+        val next = kept.listening.replacedWith(
+            if (isSameCycle) moved.copy(furthest = maxOf(moved.furthest, kept.listening.furthest)) else moved, installation,
+        )
+        val entries = history.mapNotNull { it.moved(tracks, kept.tracks) }.map { it.copy(cycle = joined.cycles[it.cycle] ?: it.cycle) }
+        val replaced = kept.listening.takeIf { !joined.hasSaved && !it.isUntouched && it.place != moved.place }?.toHistory(now())
+        joined.hasSaved = true
+        writeListening(kept, next, listOfNotNull(replaced) + entries, isPlaying)
+    }
+
     internal fun Session.writeListening(book: Book, listening: Listening, history: List<HistoryEntry>, isPlaying: Boolean) {
+        if (one("SELECT 1 FROM edition WHERE id = ?", book.id) { it.getLong(0) } == null) {
+            return writeJoined(book, listening, history, isPlaying, joined[book.id] ?: throw BookGone())
+        }
         fun id(place: TrackPosition) = book.tracks[place.track].id
         val finished = one("SELECT finished_at FROM cycle WHERE edition_id = ? AND id = ?", book.id, listening.cycle) { it.longOrNull(0) ?: -1 }
-        if (one("SELECT 1 FROM edition WHERE id = ?", book.id) { it.getLong(0) } == null) throw BookGone()
         // While the cycle lasts, the current state goes to the other device by itself, without a number.
         val seq = if (finished == null || finished != (listening.finishedAtMs ?: -1)) nextSeq() else null
         run(
@@ -282,11 +309,17 @@ class Library(private val database: Database, private val now: () -> Long = Syst
             )
         }
         run("UPDATE OR IGNORE override SET edition_id = ?, seq = ? WHERE edition_id = ?", into, nextSeq(), from)
+        joined[from] = Joined(into, tracks, names)
         if (lost.listening.isUntouched) return
 
         val cycle = names.getValue(lost.listening.cycle)
         val state = lost.listening.run { copy(cycle = cycle, place = place.moved(), furthest = furthest.moved(), interruption = interruption?.moved()) }
-        if (!lostWins) return remember(into, state.toHistory(now())) { kept.tracks[it.track].id }
+        if (!lostWins) {
+            remember(into, state.toHistory(now())) { kept.tracks[it.track].id }
+            val own = kept.listening
+            if (cycle != own.cycle || state.furthest <= own.furthest) return
+            return writeListening(kept, own.move(own.place, state.furthest, own.interruption, own.pausedAtMs, installation), emptyList(), isPlaying = false)
+        }
         val furthest = if (cycle == kept.listening.cycle) maxOf(kept.listening.furthest, state.furthest) else state.furthest
         val history = if (kept.listening.isUntouched) emptyList() else listOf(kept.listening.toHistory(now()))
         writeListening(kept, kept.listening.replacedWith(state.copy(furthest = furthest), installation), history, isPlaying = false)

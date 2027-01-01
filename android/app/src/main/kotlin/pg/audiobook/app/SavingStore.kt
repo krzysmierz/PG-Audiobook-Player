@@ -47,7 +47,8 @@ class SavingStore(private val saveToDisk: SaveListening, private val ownInstalla
         val state = unsaved.getOrPut(book.id) { Unsaved(book, listening, isPlaying) }
         state.book = book
         state.listening = listening
-        state.isPlaying = isPlaying
+        // Until it is on disk, a pause must not hide that the user has listened.
+        state.isPlaying = state.isPlaying || isPlaying
         state.number++
         write(state, history)
     }

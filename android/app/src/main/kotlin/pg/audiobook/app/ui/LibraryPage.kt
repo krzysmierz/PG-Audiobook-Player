@@ -67,7 +67,7 @@ fun LibraryPage(navigation: Navigation, state: PlayerState, shelf: Shelf) {
     val books = remember(shelf, view) { shelf.books.inView(view) }
     val problems = shelf.undecided.size + shelf.books.count { it.problem != null }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        importing?.let { ImportBar(model, it) }
+        importing?.let { ImportBar(navigation, it) }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             ViewPicker(view) {
                 view = it
@@ -115,15 +115,15 @@ private fun ViewPicker(view: LibraryView, onChange: (LibraryView) -> Unit) = Box
 }
 
 @Composable
-private fun ImportBar(model: AppModel, progress: ImportProgress) = Column(Modifier.padding(bottom = 8.dp)) {
+private fun ImportBar(navigation: Navigation, progress: ImportProgress) = Column(Modifier.padding(bottom = 8.dp)) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         val text = if (progress.isRunning) R.string.importing else R.string.import_stopped
         OneLine(stringResource(text, progress.done, progress.total), Modifier.weight(1f), size = 13)
         if (progress.isRunning) {
-            LinkButton(stringResource(R.string.stop)) { model.cancelImport() }
+            LinkButton(stringResource(R.string.stop)) { navigation.model.cancelImport() }
         } else {
-            LinkButton(stringResource(R.string.go_on)) { model.startImport(isManual = true) }
-            IconButton(R.drawable.ic_x, stringResource(R.string.dismiss_import), model::dismissImport)
+            LinkButton(stringResource(R.string.go_on)) { navigation.startImport() }
+            IconButton(R.drawable.ic_x, stringResource(R.string.dismiss_import), navigation.model::dismissImport)
         }
     }
     ProgressLine(progress.done.toFloat() / maxOf(1, progress.total))

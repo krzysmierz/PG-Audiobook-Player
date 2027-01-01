@@ -70,6 +70,11 @@ class BookPlayer(
     private var progress = Progress(TrackPosition.START, TrackPosition.START)
     private var cover: ByteArray? = null
 
+    /** Jumps add up also when the user comes back from another book. Only this process remembers them. */
+    private class Left(val tracks: List<Long>, val listening: Listening, val progress: Progress)
+
+    private val left = mutableMapOf<Long, Left>()
+
     /**
      * The next seek comes from the app itself, such as the rewind before playing, and is not a jump of the user.
      * Cleared by the event of that seek, which can come after `seekTo` returns.
@@ -176,12 +181,19 @@ class BookPlayer(
         if (current?.id == book.id) return update(current, book)
         capture()
         exo.pause()
+        leave()
         load(book, book.listening)
+    }
+
+    private fun leave() {
+        val book = states.value.book ?: return
+        left[book.id] = Left(book.tracks.map { it.id }, states.value.listening ?: return, progress)
     }
 
     /** Another library takes over, so nothing of the open book may be saved any more. */
     fun close() {
         states.value = PlayerState()
+        left.clear()
         handler.removeCallbacksAndMessages(null)
         exo.pause()
         exo.clearMediaItems()
@@ -196,6 +208,7 @@ class BookPlayer(
         capture()
         val listening = states.value.listening ?: return
         val wasPlaying = exo.playWhenReady
+        leave()
         load(new, listening.moved(old.tracks, new.tracks) ?: new.listening)
         if (wasPlaying) exo.play()
     }
@@ -205,7 +218,10 @@ class BookPlayer(
         states.value = PlayerState(book, listening)
         pausedAtMs = listening.pausedAtMs
         pausedPlace = listening.place
-        progress = Progress.restored(listening.furthest, listening.place, book.durationsMs)
+        val same = left.remove(book.id)?.takeIf {
+            it.tracks == book.tracks.map { track -> track.id } && it.listening.place == listening.place && it.listening.furthest == listening.furthest
+        }
+        progress = same?.progress?.resume(listening.place) ?: Progress.restored(listening.furthest, listening.place, book.durationsMs)
         states.update { it.copy(needsConfirmation = progress.needsConfirmation) }
         ownSeek = false
         exo.setMediaItems(book.tracks.map { it.toMediaItem(book) }, listening.place.track, listening.place.offsetMs)

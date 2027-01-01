@@ -204,5 +204,6 @@ class DatabaseTest {
         assertFailsWith<DatabaseProblem.Damaged> { database.restore(backup) }
         assertEquals(listOf("Lalka"), database.titles())
         assertFalse(folder.resolve("pg.db.new").exists())
+        assertTrue(folder.resolve("kopie").listFiles()!!.none { it.name.endsWith(".new") })
     }
 }

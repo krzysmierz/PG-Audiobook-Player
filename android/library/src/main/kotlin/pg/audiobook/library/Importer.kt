@@ -172,37 +172,48 @@ class Importer(
         }
     }
 
-    /** A new file with the content of a missing one is the same file, so its book keeps everything. */
+    /**
+     * A new file with the content of a missing one from the same folder is the same file, so its book keeps everything.
+     * Different books can share a file, such as the introduction of a publisher, so that is not enough when nothing else
+     * is left of the copy. Folders that moved are recognized later by all their files.
+     */
     private suspend fun findRenamed(sourceId: Long, listing: Listing, onProgress: (Int, Int) -> Unit) {
-        class Missing(val id: Long, val track: Long, val size: Long, val hash: String)
-        class Added(val id: Long, val path: String, val size: Long)
+        class Known(val id: Long, val path: String, val size: Long, val hash: String?, val copy: Long, val track: Long, val isMissing: Boolean)
+        class Added(val id: Long, val path: String, val size: Long, val modifiedMs: Long?)
 
-        val missing = library.read {
+        val known = library.read {
             all(
                 """
-                SELECT f.id, t.id, f.size, f.hash FROM file f JOIN copy_file cf ON cf.file_id = f.id JOIN track t ON t.id = cf.track_id
-                WHERE f.source_id = ? AND f.state = 'missing' AND f.hash = t.hash ORDER BY t.edition_id, t.position
+                SELECT f.id, f.path, f.size, CASE WHEN f.hash = t.hash THEN f.hash END, cf.copy_id, t.id, f.state = 'missing'
+                FROM file f JOIN copy_file cf ON cf.file_id = f.id JOIN track t ON t.id = cf.track_id WHERE f.source_id = ? ORDER BY t.position
                 """, sourceId,
-            ) { Missing(it.getLong(0), it.getLong(1), it.getLong(2), it.getText(3)) }
-        }.toMutableList()
+            ) { Known(it.getLong(0), it.getText(1), it.getLong(2), it.textOrNull(3), it.getLong(4), it.getLong(5), it.getBoolean(6)) }
+        }
+        val missing = known.filter { it.isMissing && it.hash != null }
         if (missing.isEmpty()) return
-        val sizes = missing.mapTo(mutableSetOf()) { it.size }
+        val places = missing.mapTo(mutableSetOf()) { folderOf(it.path) to it.size }
         val added = library.read {
             all(
-                "SELECT id, path, size FROM file WHERE source_id = ? AND state = 'new' AND id NOT IN (SELECT file_id FROM copy_file) ORDER BY path", sourceId,
-            ) { Added(it.getLong(0), it.getText(1), it.getLong(2)) }
-        }.filter { it.size in sizes }
+                "SELECT id, path, size, modified_at FROM file WHERE source_id = ? AND state = 'new' AND id NOT IN (SELECT file_id FROM copy_file) ORDER BY path",
+                sourceId,
+            ) { Added(it.getLong(0), it.getText(1), it.getLong(2), it.longOrNull(3)) }
+        }.filter { (folderOf(it.path) to it.size) in places }
         val uris = listing.audio.associate { it.path to it.uri }
+        val found = mutableMapOf<Known, Added>()
         added.forEachIndexed { index, file ->
             onProgress(index, added.size)
             val hash = uris[file.path]?.let { hashOf(it) }
-            val same = missing.firstOrNull { it.hash == hash } ?: return@forEachIndexed
-            missing -= same
+            missing.firstOrNull { it !in found && it.hash == hash && folderOf(it.path) == folderOf(file.path) }?.let { found[it] = file }
+        }
+        known.groupBy { it.copy }.values.forEach { copy ->
+            if (copy.none { it in found } || copy.all { it.isMissing } && copy.any { it !in found }) return@forEach
             library.write {
-                val modified = one("SELECT modified_at FROM file WHERE id = ?", file.id) { it.longOrNull(0) }
-                run("DELETE FROM file WHERE id = ?", file.id)
-                run("UPDATE file SET path = ?, modified_at = ? WHERE id = ?", file.path, modified, same.id)
-                setState(same.id, same.track)
+                copy.forEach { old ->
+                    val file = found[old] ?: return@forEach
+                    run("DELETE FROM file WHERE id = ?", file.id)
+                    run("UPDATE file SET path = ?, modified_at = ? WHERE id = ?", file.path, file.modifiedMs, old.id)
+                    setState(old.id, old.track)
+                }
             }
         }
     }
@@ -374,19 +385,22 @@ class Importer(
             currentCoroutineContext().ensureActive()
             val content = uris[file.path]?.let { readContent(it, file.hasDuration) }
             val isLastOfBook = unread.getOrNull(index + 1)?.edition != file.edition
-            val merged = library.write {
+            identifying {
                 saveContent(file, content)
-                if (isLastOfBook) identify(file.edition) else null
+                listOfNotNull(if (isLastOfBook) identify(file.edition) else null)
             }
-            merged?.let { mergedBooks.emit(it) }
             onProgress(index + 1, unread.size)
         }
         // An import interrupted between two files of a book leaves nothing unread but no identity either.
-        library.write {
+        identifying {
             all("SELECT DISTINCT e.id FROM edition e JOIN copy c ON c.edition_id = e.id WHERE e.fingerprint IS NULL AND c.source_id = ?", source.id) { it.getLong(0) }
                 .mapNotNull { identify(it) }
-        }.forEach { mergedBooks.emit(it) }
+        }
     }
+
+    /** The player must hear about every merged book, also when the import is cancelled at that moment. */
+    private suspend fun identifying(block: Session.() -> List<Merged>) =
+        withContext(NonCancellable) { library.write(block).forEach { mergedBooks.emit(it) } }
 
     private class Content(val hash: String, val durationMs: Long?, val durationSource: String?)
 

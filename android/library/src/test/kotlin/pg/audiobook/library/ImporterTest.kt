@@ -175,6 +175,69 @@ class ImporterTest {
     }
 
     @Test
+    fun `a file shared by two recordings does not join them`() {
+        mp3("Tom/01.mp3", 'w')
+        mp3("Tom/02.mp3", 'a')
+        val id = source()
+        refresh(id)
+        listen("Tom", TrackPosition(1, 700))
+        root.resolve("Tom").deleteRecursively()
+        mp3("Drugi/01.mp3", 'w')
+        mp3("Drugi/02.mp3", 'b')
+        refresh(id)
+        assertEquals(BookProblem.GONE to null, books().associate { it.title to it.problem }.let { it["Tom"] to it["Drugi"] })
+        assertEquals(TrackPosition(0, 0), book("Drugi").listening.place)
+
+        // The same in one folder, with other names.
+        root.resolve("Drugi").deleteRecursively()
+        mp3("Tom/1 wstęp.mp3", 'w')
+        mp3("Tom/2 tekst.mp3", 'c')
+        refresh(id)
+        assertEquals(3, books().size)
+        assertEquals(2, query("SELECT id FROM track WHERE edition_id = (SELECT min(id) FROM edition)").size)
+    }
+
+    @Test
+    fun `listening between a merge and its news goes to the merged book`() {
+        mp3("A/01.mp3", 'a')
+        mp3("A/02.mp3", 'b')
+        val id = source()
+        refresh(id)
+        listen("A", TrackPosition(1, 300))
+        mp3("B/01.mp3", 'b')
+        mp3("B/02.mp3", 'a')
+        var open: pg.audiobook.domain.Book? = null
+        runBlocking { importer.refresh(id) { _, _ -> open = open ?: book("B") } }
+        val late = open!!
+        val place = TrackPosition(1, 800)
+        runBlocking { library.save(late, late.listening.move(place, place, null, clock, library.installation), isPlaying = true).await() }
+        // B has these files in the other order.
+        assertEquals(TrackPosition(0, 800) to TrackPosition(1, 300), book("A").listening.let { it.place to it.furthest })
+        assertEquals(listOf("300"), query("SELECT place_ms FROM history"))
+    }
+
+    @Test
+    fun `the furthest place of an older copy is kept`() {
+        mp3("A/01.mp3", 'a')
+        mp3("A/02.mp3", 'b')
+        val id = source()
+        refresh(id)
+        mp3("B/01.mp3", 'a')
+        mp3("B/02.mp3", 'b')
+        var isDone = false
+        runBlocking {
+            importer.refresh(id) { _, _ ->
+                if (!isDone) {
+                    listen("B", TrackPosition(1, 900))
+                    listen("A", TrackPosition(0, 500))
+                }
+                isDone = true
+            }
+        }
+        assertEquals(TrackPosition(0, 500) to TrackPosition(1, 900), book("A").listening.let { it.place to it.furthest })
+    }
+
+    @Test
     fun `two equal files in one folder are copies of one book`() {
         mp3("X/Lalka.mp3", 'a')
         mp3("X/Inna.mp3", 'a')

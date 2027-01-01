@@ -61,6 +61,8 @@ class Navigation(val model: AppModel, val player: BookPlayer, private val scope:
         return true
     }
 
+    fun startImport() = writing { model.startImport(isManual = true) }
+
     fun openBook(id: Long) = scope.launch {
         dialog = null
         if (model.open(id)) page = Page.PLAYER
