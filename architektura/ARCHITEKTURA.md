@@ -11,7 +11,6 @@ Użytkownik otworzył etap 2 przed zamknięciem tych prób. Żadna nie blokuje p
 | Reszta POC-05 na Pixelu 9: powiadomienie z prośbą o dotknięcie, Doze, zanik Wi-Fi, słyszalna przerwa, **Wybudź i przenieś**. Pierwsze przeniesienia w obie strony, także przy zablokowanym ekranie, [się udały](../poc/RAPORT.md#pixel-9-i-mac-pro). | Przebieg przeniesienia, K-7. Bez tego G2 pozostaje otwarta. | Przed etapem 7 |
 | Rzeczywiste MP3 VBR i M4B lub M4A z rozdziałami | D-13, odczyt rozdziałów, G1 | Przed odbiorem etapu 4 |
 | Mac Pro z macOS 14: paczka z Xcode 27.3, widżet, miniodtwarzacz, wybudzanie. Formaty, TLS i klucz [sprawdzono](../poc/RAPORT.md#mac-pro-z-macos-14--31-grudnia-2026), ale ten komputer nie jest fabrycznym Makiem z Intelem. | D-09, G1 i G3 | Przed odbiorem etapu 5 |
-| Zapis i lista na Pixelu 9 przez wybrany sterownik SQLite | D-15 | Początek etapu 4 |
 
 ## Wybór stosu
 
@@ -55,7 +54,7 @@ Nowe wobec PoC są tylko biblioteki bazy. Pozostałych nie dodawać bez potrzeby
 | Sprawdzenie kopii (`quick_check`) | 13 ms | 150 ms |
 | Rozmiar bez okładek | 3 MB | 54 MB |
 
-Drugi proces dostaje „database is locked”, więc regułę wymusza sama baza. Widżet czyta osobny plik, tak jak w PoC. Na Pixelu 9 tego nie mierzono.
+Drugi proces dostaje „database is locked”, więc regułę wymusza sama baza. Widżet czyta osobny plik, tak jak w PoC. Sterownik AndroidX działa na Pixelu 9 z Androidem 17, ale czasów na nim nie zmierzono.
 
 **Te same pliki SQL na obu platformach.** Schemat powstaje z [`migracje/`](migracje/0001.sql). Room i podobne biblioteki opisują schemat klasami jednego języka, więc byłyby dwa opisy, a [eksport](DANE.md#eksport-i-import) wymaga jednego. Sterownik AndroidX wykonuje tylko pierwsze polecenie z podanego tekstu i nie zgłasza reszty. Dlatego każde polecenie kończy się średnikiem na końcu wiersza, a program dzieli plik i po migracji sprawdza `user_version`.
 
@@ -95,7 +94,7 @@ Zachowanie widoczne dla użytkownika określa [README](../README.md#awarie-i-odz
 | Awaria | Wykrycie | Reakcja |
 | --- | --- | --- |
 | Pełny dysk lub błąd zapisu | Błąd przy zatwierdzaniu transakcji | Wycofać całą transakcję, zachować miejsce w pamięci, ponawiać przy każdym następnym zapisie. Do udanego zapisu odmawiać przeniesienia i **Synchronizuj** z przyczyną `STORAGE`. |
-| Uszkodzona baza | Błąd otwarcia albo `quick_check` po nagłym zakończeniu aplikacji | Odłożyć `pg.db` **razem z plikiem `-wal`**, bo zawiera on ostatnie zapisy. Pokazać opcje: ostatnia poprawna kopia, dane z drugiego urządzenia, plik eksportu, pusta biblioteka. Nic nie wybierać samodzielnie. |
+| Uszkodzona baza | Błąd otwarcia albo `quick_check` przy każdym otwarciu | Odłożyć `pg.db` **razem z plikiem `-wal`**, bo zawiera on ostatnie zapisy. SQLite może go usunąć już przy nieudanym otwarciu, więc skopiować go wcześniej. Pokazać opcje: ostatnia poprawna kopia, dane z drugiego urządzenia, plik eksportu, pusta biblioteka. Nic nie wybierać samodzielnie. |
 | Nieudana migracja | Błąd SQL, `foreign_key_check` albo inna liczba książek lub miejsc | Wycofać, zostawić starą bazę i kopię sprzed migracji. Pokazać, jak wrócić do poprzedniej wersji aplikacji. |
 | Baza nowsza niż aplikacja | `user_version` większe od znanego | Nie otwierać i nie zmieniać. Poprosić o aktualizację. |
 | Przywrócona starsza kopia | Znacznik w bazie różni się od pliku obok | Nowy identyfikator instalacji, więc stare liczniki nie wrócą do obiegu |
@@ -114,7 +113,7 @@ Zachowanie widoczne dla użytkownika określa [README](../README.md#awarie-i-odz
 | Odtwarzacz | Robolectric z Media3, AVFoundation na Macu | Zmiany odtwarzacza |
 | Urządzenia | [Scenariusze odbioru](../README.md#scenariusze-odbioru), Pixel 9 i oba Maki, raport według szablonu | Koniec każdego etapu |
 
-Kryteria odbioru każdego zadania są w [backlogu](../README.md#backlog-priorytetowy), a komendy w [AGENTS.md](../AGENTS.md#verification). Aplikacje produktu nie istnieją, więc ich komendy powstaną w etapach 4 i 5 razem z projektami.
+Kryteria odbioru każdego zadania są w [backlogu](../README.md#backlog-priorytetowy), a komendy w [AGENTS.md](../AGENTS.md#verification). Komendy aplikacji na macOS powstaną w etapie 5 razem z projektem.
 
 ## Co zostaje z PoC
 

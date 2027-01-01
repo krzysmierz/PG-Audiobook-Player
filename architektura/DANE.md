@@ -44,7 +44,7 @@ Dwa urządzenia, które bez połączenia zaimportują te same pliki, nadadzą wi
 - Po dużym skoku najdalszy postęp zmienia się po 30 s słuchania albo po akceptacji. Po małym skoku postęp obejmuje nowe miejsce od razu po rozpoczęciu słuchania.
 - Po dużym skoku w ostatnie 30 s koniec pliku nie kończy książki. Aplikacja pyta, czy oznaczyć ją jako ukończoną.
 
-PoC wymaga 30 s po każdym skoku poza postęp. Ta reguła zmieni przypadki `furthest.json` przy przenoszeniu kodu do produktu.
+PoC wymaga 30 s po każdym skoku poza postęp. W produkcie regułę określa [`progress.json`](../shared-cases/progress.json).
 
 ## Uzgadnianie wspólnych danych
 

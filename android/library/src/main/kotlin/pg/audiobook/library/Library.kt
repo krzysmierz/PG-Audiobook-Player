@@ -1,0 +1,307 @@
+package pg.audiobook.library
+
+import java.util.UUID
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import pg.audiobook.domain.Book
+import pg.audiobook.domain.ChapterStart
+import pg.audiobook.domain.HistoryEntry
+import pg.audiobook.domain.Listening
+import pg.audiobook.domain.PlaybackSettings
+import pg.audiobook.domain.Revision
+import pg.audiobook.domain.RewindRule
+import pg.audiobook.domain.Track
+import pg.audiobook.domain.TrackPosition
+import pg.audiobook.domain.fileName
+import pg.audiobook.domain.toHistory
+
+private const val DAY_MS = 24 * 3_600_000L
+private const val HISTORY_MS = 90 * DAY_MS
+
+/** Why a book needs attention, from the worst. */
+enum class BookProblem { GONE, CHANGED, DAMAGED, INCOMPLETE }
+
+data class LibraryBook(
+    val id: Long, val title: String, val author: String?, val coverHash: String?, val lengthMs: Long?, val placeMs: Long?,
+    val furthestMs: Long?, val isStarted: Boolean, val isFinished: Boolean, val isShelved: Boolean, val ratePercent: Int,
+    val addedAtMs: Long, val listenedAtMs: Long?, val files: Int, val problem: BookProblem?,
+)
+
+enum class FileState { READY, NEW, CHANGED, DAMAGED, MISSING }
+
+/** For the list of files of a book. */
+data class TrackFile(val name: String, val durationMs: Long?, val state: FileState)
+
+data class BookFile(val trackId: Long, val sourceId: Long, val location: String, val path: String)
+
+/** Another copy of the same book has taken its place. */
+class BookGone : IllegalStateException("The book is no longer in the library")
+
+/** The only way to the data. Every task runs on one thread, in the order of the calls. */
+class Library(private val database: Database, private val now: () -> Long = System::currentTimeMillis) {
+    private val queue = Executors.newSingleThreadExecutor { Thread(it, "library") }.asCoroutineDispatcher()
+    /** One refused save must not cancel the later ones. */
+    private val scope = CoroutineScope(queue + SupervisorJob())
+    private val version = MutableStateFlow(0)
+    private val listened = MutableStateFlow(0)
+
+    /** Grows after every change except for listening. */
+    val changes: StateFlow<Int> = version
+
+    /** Grows with every saved place, so every few seconds while a book plays. */
+    val saves: StateFlow<Int> = listened
+
+    /** Counts the own changes in revisions. A restored copy gets another one. */
+    @Volatile
+    lateinit var installation: String
+        private set
+
+    suspend fun open() = opening { database.open() }
+
+    suspend fun restore(backup: Backup) = opening { database.restore(backup) }
+
+    suspend fun startEmpty() = opening {
+        database.setAside()
+        database.open()
+    }
+
+    private suspend fun opening(open: () -> Unit) = withContext(queue) {
+        open()
+        installation = database.session.one("SELECT installation FROM meta") { it.getText(0) }!!
+        changed()
+    }
+
+    suspend fun close() = withContext(queue) { database.close() }
+    suspend fun backups(): List<Backup> = withContext(queue) { database.backups() }
+    suspend fun backUp() = withContext(queue) { database.backUp() }
+
+    suspend fun backUpDaily() = withContext(queue) {
+        if (now() - (database.backups().firstOrNull()?.atMs ?: 0) >= DAY_MS) database.backUp()
+    }
+
+    internal suspend fun <T> read(block: Session.() -> T): T = withContext(queue) { database.session.block() }
+
+    internal suspend fun <T> write(block: Session.() -> T): T =
+        withContext(queue) { database.session.run { transaction { block() } } }.also { changed() }
+
+    private fun changed() = version.update { it + 1 }
+
+    // Lists
+
+    suspend fun books(): List<LibraryBook> = read {
+        fun knownSum(before: String) = "(SELECT CASE WHEN count(*) = count(duration_ms) THEN coalesce(sum(duration_ms), 0) END FROM track " +
+            "WHERE edition_id = e.id $before)"
+        fun filesIn(states: String) = "(SELECT count(DISTINCT cf.track_id) FROM copy_file cf JOIN file f ON f.id = cf.file_id " +
+            "JOIN source s ON s.id = f.source_id WHERE cf.edition_id = e.id AND f.state IN ($states) AND s.state NOT IN ('unavailable', 'no_permission'))"
+        all(
+            """
+            SELECT e.id, e.title, e.author, e.cover, ${knownSum("")}, l.place_ms + ${knownSum("AND position < p.position")},
+                c.furthest_ms + ${knownSum("AND position < u.position")}, p.position > 0 OR l.place_ms > 0 OR u.position > 0 OR c.furthest_ms > 0,
+                c.finished_at, l.rate_percent, e.added_at, l.listened_at, (SELECT count(*) FROM track WHERE edition_id = e.id),
+                ${filesIn("'new', 'ready'")}, ${filesIn("'changed'")}, ${filesIn("'damaged'")}, coalesce(o.value, '0')
+            FROM edition e JOIN listening l ON l.edition_id = e.id JOIN cycle c ON c.edition_id = e.id AND c.id = l.cycle
+                JOIN track p ON p.id = l.place_track JOIN track u ON u.id = c.furthest_track
+                LEFT JOIN override o ON o.edition_id = e.id AND o.field = 'shelved'
+            """,
+        ) {
+            val files = it.getLong(12)
+            val ready = it.getLong(13)
+            LibraryBook(
+                it.getLong(0), it.getText(1), it.textOrNull(2), it.textOrNull(3), it.longOrNull(4), it.longOrNull(5), it.longOrNull(6),
+                it.getLong(7) != 0L, !it.isNull(8), it.getText(16) == "1", it.getLong(9).toInt(), it.getLong(10), it.longOrNull(11),
+                files.toInt(),
+                when {
+                    ready == files -> null
+                    it.getLong(14) > 0 -> BookProblem.CHANGED
+                    ready == 0L && it.getLong(15) == 0L -> BookProblem.GONE
+                    it.getLong(15) > 0 -> BookProblem.DAMAGED
+                    else -> BookProblem.INCOMPLETE
+                },
+            )
+        }
+    }
+
+    suspend fun cover(hash: String): ByteArray? = read { one("SELECT jpeg FROM cover WHERE hash = ?", hash) { it.getBlob(0) } }
+
+    /** Tracks without a [Track.uri], which [files] help to find. */
+    suspend fun book(id: Long): Book? = read { readBook(id) }
+
+    internal fun Session.readBook(id: Long): Book? {
+        val tracks = all(
+            """
+            SELECT t.id, t.duration_ms, coalesce((SELECT f.path FROM copy_file cf JOIN file f ON f.id = cf.file_id
+                WHERE cf.track_id = t.id ORDER BY f.state = 'missing', f.id LIMIT 1), '')
+            FROM track t WHERE t.edition_id = ? ORDER BY t.position
+            """, id,
+        ) { Track(it.getLong(0), it.getText(2), it.longOrNull(1)) }
+        val index = tracks.withIndex().associate { it.value.id to it.index }
+        val chapters = all("SELECT title, track_id, offset_ms FROM chapter WHERE edition_id = ?", id) {
+            ChapterStart(it.getText(0), TrackPosition(index.getValue(it.getLong(1)), it.getLong(2)))
+        }.sortedBy { it.place }
+        val listening = one(
+            """
+            SELECT l.place_track, l.place_ms, c.furthest_track, c.furthest_ms, l.interruption_track, l.interruption_ms, l.paused_at, l.cycle,
+                c.finished_at, l.revision, l.spent, l.rate_percent, l.rate_revision
+            FROM listening l JOIN cycle c ON c.edition_id = l.edition_id AND c.id = l.cycle WHERE l.edition_id = ?
+            """, id,
+        ) {
+            fun place(column: Int) = it.longOrNull(column)?.let { track -> TrackPosition(index.getValue(track), it.getLong(column + 1)) }
+            Listening(
+                pausedAtMs = it.getLong(6), place = place(0)!!, furthest = place(2)!!, interruption = place(4), cycle = it.getText(7),
+                finishedAtMs = it.longOrNull(8), revision = Json.decodeFromString(it.getText(9)), spent = it.getLong(10),
+                ratePercent = it.getLong(11).toInt(), rateRevision = Json.decodeFromString(it.getText(12)),
+            )
+        } ?: return null
+        return one("SELECT title, author, narrator, cover FROM edition WHERE id = ?", id) {
+            Book(id, it.getText(0), it.textOrNull(1), it.textOrNull(2), it.textOrNull(3), tracks, chapters, listening)
+        }
+    }
+
+    /** The best file for each track that this device may be able to open, a changed or damaged one last. */
+    suspend fun files(id: Long): List<BookFile> = read {
+        all(
+            """
+            SELECT cf.track_id, f.source_id, s.location, f.path FROM copy_file cf JOIN file f ON f.id = cf.file_id JOIN copy c ON c.id = cf.copy_id
+                JOIN source s ON s.id = f.source_id
+            WHERE cf.edition_id = ? AND f.state <> 'missing' AND s.state NOT IN ('unavailable', 'no_permission')
+            ORDER BY f.state NOT IN ('ready', 'new'), c.preferred DESC, c.id
+            """, id,
+        ) { BookFile(it.getLong(0), it.getLong(1), it.getBlob(2).decodeToString(), it.getText(3)) }.distinctBy { it.trackId }
+    }
+
+    suspend fun trackFiles(id: Long): List<TrackFile> = read {
+        all(
+            """
+            SELECT coalesce(f.path, ''), t.duration_ms, coalesce(f.state, 'missing') FROM track t LEFT JOIN file f ON f.id =
+                (SELECT cf.file_id FROM copy_file cf JOIN file o ON o.id = cf.file_id WHERE cf.track_id = t.id ORDER BY o.state NOT IN ('ready', 'new'), o.id LIMIT 1)
+            WHERE t.edition_id = ? ORDER BY t.position
+            """, id,
+        ) { TrackFile(fileName(it.getText(0)), it.longOrNull(1), FileState.valueOf(it.getText(2).uppercase())) }
+    }
+
+    /** The folder that holds or held the files of the book. */
+    suspend fun sourceOf(book: Long): Long? = read { one("SELECT source_id FROM copy WHERE edition_id = ? ORDER BY id", book) { it.getLong(0) } }
+
+    // Listening
+
+    /** Queued at once, so a pause is saved even when the caller ends right after it. Fails when the disk refuses. */
+    fun save(book: Book, listening: Listening, history: List<HistoryEntry> = emptyList(), isPlaying: Boolean = false): Deferred<Unit> =
+        scope.async {
+            database.session.run { transaction { writeListening(book, listening, history, isPlaying) } }
+            listened.update { it + 1 }
+        }
+
+    internal fun Session.writeListening(book: Book, listening: Listening, history: List<HistoryEntry>, isPlaying: Boolean) {
+        fun id(place: TrackPosition) = book.tracks[place.track].id
+        val finished = one("SELECT finished_at FROM cycle WHERE edition_id = ? AND id = ?", book.id, listening.cycle) { it.longOrNull(0) ?: -1 }
+        if (one("SELECT 1 FROM edition WHERE id = ?", book.id) { it.getLong(0) } == null) throw BookGone()
+        // While the cycle lasts, the current state goes to the other device by itself, without a number.
+        val seq = if (finished == null || finished != (listening.finishedAtMs ?: -1)) nextSeq() else null
+        run(
+            """
+            INSERT INTO cycle (edition_id, id, started_at, finished_at, furthest_track, furthest_ms, seq) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT DO UPDATE SET started_at = coalesce(started_at, excluded.started_at), finished_at = excluded.finished_at,
+                furthest_track = excluded.furthest_track, furthest_ms = excluded.furthest_ms, seq = coalesce(?, seq)
+            """,
+            book.id, listening.cycle, if (isPlaying) now() else null, listening.finishedAtMs, id(listening.furthest),
+            listening.furthest.offsetMs, seq ?: 0, seq,
+        )
+        run(
+            """
+            UPDATE listening SET cycle = ?, place_track = ?, place_ms = ?, interruption_track = ?, interruption_ms = ?, paused_at = ?,
+                listened_at = coalesce(?, listened_at), revision = ?, spent = ?, rate_percent = ?, rate_revision = ? WHERE edition_id = ?
+            """,
+            listening.cycle, id(listening.place), listening.place.offsetMs, listening.interruption?.let(::id), listening.interruption?.offsetMs,
+            listening.pausedAtMs, if (isPlaying) now() else null, Json.encodeToString(listening.revision), listening.spent,
+            listening.ratePercent, Json.encodeToString(listening.rateRevision), book.id,
+        )
+        history.forEach { remember(book.id, it, ::id) }
+        if (history.isNotEmpty()) run("DELETE FROM history WHERE at < ?", now() - HISTORY_MS)
+    }
+
+    internal fun Session.remember(book: Long, entry: HistoryEntry, id: (TrackPosition) -> Long) = run(
+        "INSERT INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        UUID.randomUUID().toString(), book, entry.cycle, id(entry.place), entry.place.offsetMs, id(entry.furthest), entry.furthest.offsetMs,
+        entry.atMs, nextSeq(),
+    )
+
+    /** Both editions have the same files. The later listening holds and the other place goes to the history. */
+    internal fun Session.joinListening(from: Long, into: Long) {
+        val lost = readBook(from) ?: return
+        val kept = readBook(into) ?: return
+        if (lost.listening.isUntouched) return
+        val hashes = { id: Long -> all("SELECT hash FROM track WHERE edition_id = ? ORDER BY position", id) { it.getText(0) } }
+        val order = hashes(into)
+        val moved = hashes(from).map(order::indexOf)
+        fun TrackPosition.moved() = TrackPosition(moved[track], offsetMs)
+        fun listenedAt(id: Long) = one("SELECT listened_at FROM listening WHERE edition_id = ?", id) { it.longOrNull(0) } ?: 0
+        val lostPlace = lost.listening.toHistory(now()).let { it.copy(place = it.place.moved(), furthest = it.furthest.moved()) }
+        if (!kept.listening.isUntouched && listenedAt(into) >= listenedAt(from)) {
+            return remember(into, lostPlace.copy(cycle = kept.listening.cycle)) { kept.tracks[it.track].id }
+        }
+        val next = kept.listening.move(
+            lostPlace.place, maxOf(kept.listening.furthest, lostPlace.furthest), lost.listening.interruption?.moved(), lost.listening.pausedAtMs, installation,
+        ).withRate(lost.listening.ratePercent, installation)
+        writeListening(kept, next, listOf(kept.listening.toHistory(now())).filterNot { kept.listening.isUntouched }, isPlaying = false)
+        run("UPDATE listening SET listened_at = ? WHERE edition_id = ?", one("SELECT listened_at FROM listening WHERE edition_id = ?", from) { it.longOrNull(0) }, into)
+    }
+
+    /** **Odłóż książkę** and back. */
+    suspend fun setShelved(book: Long, isShelved: Boolean) = write {
+        val value = if (isShelved) "1" else "0"
+        val old = one("SELECT value, revision FROM override WHERE edition_id = ? AND field = 'shelved'", book) {
+            it.textOrNull(0) to Json.decodeFromString<Revision>(it.getText(1))
+        }
+        if ((old?.first ?: "0") == value) return@write
+        run(
+            "INSERT OR REPLACE INTO override (edition_id, field, value, revision, seq) VALUES (?, 'shelved', ?, ?, ?)",
+            book, value, Json.encodeToString((old?.second ?: Revision()).raised()), nextSeq(),
+        )
+    }
+
+    private fun Revision.raised() = setting(installation, this[installation] + 1)
+
+    // Settings
+
+    suspend fun settings(): PlaybackSettings = read { readSettings() }
+
+    internal fun Session.readSettings(): PlaybackSettings {
+        val default = PlaybackSettings()
+        return PlaybackSettings(
+            setting("skip_back_ms", Long.serializer()) ?: default.skipBackMs, setting("skip_forward_ms", Long.serializer()) ?: default.skipForwardMs,
+            setting("default_rate_percent", Int.serializer()) ?: default.defaultRatePercent,
+            setting("rewind", RewindRule.serializer()) ?: default.rewind,
+        )
+    }
+
+    private fun <T : Any> Session.setting(name: String, type: KSerializer<T>): T? =
+        one("SELECT value FROM setting WHERE name = ?", name) { Json.decodeFromString(type, it.getText(0)) }
+
+    suspend fun save(settings: PlaybackSettings) = write {
+        change("skip_back_ms", settings.skipBackMs, Long.serializer())
+        change("skip_forward_ms", settings.skipForwardMs, Long.serializer())
+        change("default_rate_percent", settings.defaultRatePercent, Int.serializer())
+        change("rewind", settings.rewind, RewindRule.serializer())
+    }
+
+    private fun <T> Session.change(name: String, value: T, type: KSerializer<T>) {
+        val text = Json { encodeDefaults = true }.encodeToString(type, value)
+        val old = one("SELECT value, revision FROM setting WHERE name = ?", name) { it.getText(0) to Json.decodeFromString<Revision>(it.getText(1)) }
+        if (old?.first == text) return
+        run(
+            "INSERT OR REPLACE INTO setting (name, value, revision, seq) VALUES (?, ?, ?, ?)",
+            name, text, Json.encodeToString((old?.second ?: Revision()).raised()), nextSeq(),
+        )
+    }
+}
