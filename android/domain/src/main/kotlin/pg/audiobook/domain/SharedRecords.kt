@@ -62,7 +62,7 @@ data class SharedSetting(val name: String, val value: String, val revision: Revi
 @Serializable
 data class SharedRemoval(val uid: String, val title: String, val revision: Revision, val removedAtMs: Long)
 
-/** One `SHARED` message. Only the last of a series has [seq], the number to remember as received. */
+/** One `SHARED` message. Only the last of a series has [seq], the number to remember as received. The series holds the changes after [since]. */
 @Serializable
 data class SharedPart(
     val editions: List<SharedEdition> = emptyList(), val overrides: List<SharedOverride> = emptyList(),
@@ -70,11 +70,11 @@ data class SharedPart(
     val history: List<SharedHistory> = emptyList(), val settings: List<SharedSetting> = emptyList(),
     val removals: List<SharedRemoval> = emptyList(),
     /** Which files the sender can play now, by edition. The first series of a connection names all that it has. */
-    val copies: Map<String, Copies> = emptyMap(), val areCopiesComplete: Boolean = false, val seq: Long? = null,
+    val copies: Map<String, Copies> = emptyMap(), val areCopiesComplete: Boolean = false, val since: Long = 0, val seq: Long? = null,
 ) {
     /** Everything that a damaged or hostile message could break in the database or on the screen. */
     val isValid: Boolean
-        get() = (seq ?: 0) in 0..LONGEST_MS && editions.all { it.isValid } &&
+        get() = (seq ?: 0) in 0..LONGEST_MS && since in -LONGEST_MS..LONGEST_MS && editions.all { it.isValid } &&
             overrides.all { it.uid.isHash && it.isValid && it.revision.isValid } &&
             chapters.all { it.uid.isHash && it.key.isValidId && it.title.isText && it.place.isValid && it.revision.isValid } &&
             cycles.all { it.uid.isHash && it.id.isValidId && it.furthest.isValid && it.startedAtMs.isTime && it.finishedAtMs.isTime } &&
@@ -90,7 +90,7 @@ data class SharedPart(
 
 /** Everything that the other device has not received yet, in portions. [seq] is the number of the last change in them. */
 class SharedSeries(val parts: List<SharedPart>, val seq: Long) {
-    val isEmpty get() = parts.size == 1 && parts.single() == SharedPart(seq = seq)
+    val isEmpty get() = parts.size == 1 && parts.single() == SharedPart(since = parts.single().since, seq = seq)
 }
 
 private val String.isText get() = length <= 2_000

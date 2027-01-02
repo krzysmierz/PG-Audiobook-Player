@@ -93,7 +93,7 @@ class SharedCasesTest {
     data class OperationCase(
         val name: String, val operation: Operation, val by: String, val nowMs: Long, val record: Listening, val expected: Listening,
         val place: TrackPosition? = null, val furthest: TrackPosition? = null, val ratePercent: Int? = null, val cycle: String? = null,
-        val state: BookState = BookState(), val joint: Boolean = false, val entry: HistoryEntry? = null, val finishedAtMs: Long? = null,
+        val state: BookState = BookState(), val joint: Boolean = false, val entry: HistoryEntry? = null, val finishedAtMs: Long? = null, val cycleFurthest: TrackPosition? = null,
         val winner: Side = Side.MAC, val proposed: Proposed? = null, val remembered: List<HistoryEntry> = emptyList(),
     )
 
@@ -247,7 +247,7 @@ class SharedCasesTest {
             Operation.ADOPT -> it.record.adopt(it.state, it.by, it.nowMs)
             Operation.SET -> it.record.set(it.state, it.by, it.nowMs)
             Operation.KEEP -> it.record.keepPlace(it.state, it.by)
-            Operation.UNDO -> it.record.undo(assertNotNull(it.entry), it.finishedAtMs, it.by, it.nowMs)
+            Operation.UNDO -> it.record.undo(assertNotNull(it.entry), it.finishedAtMs, it.cycleFurthest, it.by, it.nowMs)
             Operation.PROPOSE -> {
                 val mac = SyncedBook("", null, emptyList(), emptyList(), hasCopy = true, it.record).toState(it.nowMs)
                 val (next, proposal) = it.record.propose(it.winner, it.state, mac, it.by)

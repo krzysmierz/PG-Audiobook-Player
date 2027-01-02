@@ -385,13 +385,13 @@ class BookPlayer(
     }
 
     /** **Cofnij** to a place from the history. The current one takes its position there. */
-    fun undo(entry: HistoryEntry, finishedAtMs: Long?) {
+    fun undo(entry: HistoryEntry, finishedAtMs: Long?, cycleFurthest: TrackPosition?) {
         val wasPlaying = exo.playWhenReady
         exo.pause()
         capture()
         val book = states.value.book ?: return
         val old = states.value.listening ?: return
-        val next = old.undo(entry, finishedAtMs, store.installation, now())
+        val next = old.undo(entry, finishedAtMs, cycleFurthest, store.installation, now())
         take(next)
         store(book, next, if (old.isUntouched) emptyList() else listOf(old.toHistory(now())))
         onChange(PlayerChange.MOVED)
@@ -404,9 +404,10 @@ class BookPlayer(
     override val openListening get() = states.value.listening
     override val isActive get() = states.value.isPlaying
 
-    override fun take(listening: Listening) {
-        val book = states.value.book ?: return
-        val old = states.value.listening ?: return
+    override fun take(listening: Listening): () -> Unit {
+        val book = states.value.book ?: return {}
+        val old = states.value.listening ?: return {}
+        val oldProgress = progress
         states.update { it.copy(listening = listening) }
         if (listening.place == old.place && listening.cycle == old.cycle) {
             progress = progress.reaching(listening.furthest)
@@ -423,6 +424,11 @@ class BookPlayer(
         }
         states.update { it.copy(needsConfirmation = progress.needsConfirmation) }
         if (listening.ratePercent != old.ratePercent) exo.setPlaybackSpeed(listening.ratePercent / 100f)
+        return {
+            take(old)
+            progress = oldProgress
+            states.update { it.copy(needsConfirmation = progress.needsConfirmation) }
+        }
     }
 
     override suspend fun isAdvancing(): Boolean {

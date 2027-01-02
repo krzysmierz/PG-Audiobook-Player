@@ -92,7 +92,7 @@ internal class SharedExchange(
                 } catch (_: IllegalArgumentException) {
                     return false
                 }
-                jpeg?.let { books.saveCover(hash, it) }
+                if (jpeg != null && !books.saveCover(hash, jpeg)) return false
                 waits.covers.removeFirst()
                 return askForCover()
             }

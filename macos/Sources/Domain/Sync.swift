@@ -173,7 +173,7 @@ public struct SyncedBook: Equatable, Sendable {
         return state
     }
 
-    public func matches(_ state: BookState) -> CopyMatch { 
+    public func matches(_ state: BookState) -> CopyMatch {
         !hasCopy ? .noCopy : copy == nil ? .checking : copy != state.copy ? .copyDiffers : .same
     }
 }
@@ -231,7 +231,8 @@ public func settleOnMac(
     }
 
     switch book.listening.rateRevision.compared(to: theirs.rateRevision) {
-    case .equal, .newer: break
+    case .equal: break
+    case .newer: result.answers = true
     case .older: book.listening.adoptRate(theirs)
     case .independent:
         book.listening.joinRate(theirs, by: me)
@@ -303,8 +304,9 @@ public enum PlayerChange: Sendable {
     var isPlaying: Bool { get }
     func saveNow()
     func pause()
-    /// Shows a listening that already went to the disk. Another place needs a paused player.
-    func take(_ listening: Listening)
+    /// Shows a listening on its way to the disk. Another place needs a paused player. The result takes it back when the
+    /// disk refuses.
+    @discardableResult func take(_ listening: Listening) -> () -> Void
 }
 
 /// The outcome of a change that has to reach the disk.
@@ -349,7 +351,8 @@ public enum Saving<Result: Sendable>: Sendable {
     func copies() async -> [String: Copies]
     func cover(_ hash: String) async -> Data?
     func missingCovers(_ part: SharedPart) async -> [String]
-    func saveCover(_ hash: String, _ jpeg: Data) async
+    /// `false` when the disk refuses.
+    func saveCover(_ hash: String, _ jpeg: Data) async -> Bool
     /// `false` when the disk refuses.
     func take(_ part: SharedPart, from installation: String) async -> Bool
     func forgetPartner() async

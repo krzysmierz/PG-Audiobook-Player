@@ -21,7 +21,11 @@ import Library
 
     func saveNow() {}
 
-    func take(_ listening: Listening) { openListening = listening }
+    func take(_ listening: Listening) -> () -> Void {
+        let old = openListening
+        openListening = listening
+        return { self.openListening = old }
+    }
 
     func play() {
         isPlaying = true

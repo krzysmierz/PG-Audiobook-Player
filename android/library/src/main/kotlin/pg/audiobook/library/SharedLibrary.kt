@@ -96,7 +96,7 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
     private fun Session.save(book: Book, change: SyncChange, isPlaying: Boolean) {
         // The end of the previous cycle can have come before this change, when nothing could take it yet.
         val cycle = one("SELECT cycle FROM listening WHERE edition_id = ?", book.id) { it.getText(0) }
-        if (cycle != change.listening.cycle) run("UPDATE received SET seq = 0")
+        if (cycle != change.listening.cycle) library.run { receiveAgain() }
         library.run { writeListening(book, change.listening, change.history, isPlaying) }
         val conflict = change.conflict?.takeIf { it.question != null || it.proposal != null }
         if (conflict == null) run("DELETE FROM conflict WHERE edition_id = ?", book.id)
@@ -219,7 +219,7 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
         }.forEach { record -> add(record, SharedRemoval.serializer()) { copy(removals = removals + it) } }
 
         val last = long("SELECT seq FROM meta")
-        parts[parts.lastIndex] = parts.last().copy(seq = last)
+        parts[parts.lastIndex] = parts.last().copy(since = seq, seq = last)
         SharedSeries(parts, last)
     }
 
@@ -252,6 +252,9 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
 
     /** Saves the whole part together with the number that came with it. */
     suspend fun apply(part: SharedPart, from: String) = library.write {
+        run("INSERT OR IGNORE INTO received (installation, seq) VALUES (?, 0)", from)
+        // For books imported before the speeds had revisions.
+        library.run { claimRates() }
         part.editions.forEach { take(it) }
         part.overrides.forEach { take(it) }
         part.chapters.forEach { take(it) }
@@ -261,7 +264,8 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
         part.removals.forEach { take(it) }
         if (part.areCopiesComplete) run("UPDATE edition SET partner_copy = 'none'")
         part.copies.forEach { (uid, copies) -> run("UPDATE edition SET partner_copy = ? WHERE uid = ?", copies.name.lowercase(), uid) }
-        part.seq?.let { run("INSERT OR REPLACE INTO received (installation, seq) VALUES (?, ?)", from, it) }
+        // Not for a series that began before [receiveAgain], because it lacks what has to come again.
+        part.seq?.let { run("UPDATE received SET seq = ? WHERE installation = ? AND seq >= ?", it, from, part.since) }
     }
 
     private fun Session.take(theirs: SharedEdition) {
@@ -458,16 +462,18 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
 
     private fun Session.take(theirs: SharedHistory) {
         val id = idOf(theirs.uid) ?: return
-        val isUndone = one("SELECT undone FROM history WHERE id = ?", theirs.id) { it.getBoolean(0) }
-        if (isUndone != null) {
-            if (theirs.isUndone && !isUndone) run("UPDATE history SET undone = 1, seq = ? WHERE id = ?", nextSeq(), theirs.id)
+        val mine = one("SELECT undone, edition_id FROM history WHERE id = ?", theirs.id) { it.getBoolean(0) to it.getLong(1) }
+        val isUndone = theirs.isUndone || mine?.first == true
+        if (mine?.second == id) {
+            if (isUndone != mine.first) run("UPDATE history SET undone = 1, seq = ? WHERE id = ?", nextSeq(), theirs.id)
             return
         }
         if (theirs.atMs < now() - HISTORY_MS) return
+        // An entry of another book here has followed its book into this one on the other device.
         run(
-            "INSERT INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, undone, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, undone, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             theirs.id, id, theirs.cycle, track(id, theirs.place) ?: return, theirs.place.offsetMs, track(id, theirs.furthest) ?: return, theirs.furthest.offsetMs,
-            theirs.atMs, theirs.isUndone, nextSeq(),
+            theirs.atMs, isUndone, nextSeq(),
         )
     }
 
@@ -496,8 +502,8 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
     private fun Session.take(theirs: SharedRemoval) {
         val id = idOf(theirs.uid)
         if (id != null) {
-            // It stays, and its newer listening brings it back to the other device.
-            if (!removes(theirs.revision, revision(id), hasCopy(id))) return run("UPDATE edition SET seq = ? WHERE id = ?", nextSeq(), id)
+            // It stays, and its newer listening brings it back to the other device, which has deleted everything about it.
+            if (!removes(theirs.revision, revision(id), hasCopy(id))) return library.run { renumber(id) }
             run("DELETE FROM edition WHERE id = ?", id)
         }
         val mine = one("SELECT revision FROM removal WHERE uid = ?", theirs.uid) { json.decodeFromString<Revision>(it.getText(0)) }

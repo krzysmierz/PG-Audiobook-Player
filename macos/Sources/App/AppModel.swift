@@ -314,7 +314,7 @@ struct Shelf: Equatable {
 
     /// **Cofnij** to a place from the history, in the book that is open in the player.
     func undo(_ past: PastPlace) {
-        player.undo(past.entry, finishedAtMs: past.finishedAtMs)
+        player.undo(past.entry, finishedAtMs: past.finishedAtMs, cycleFurthest: past.cycleFurthest)
         editing("undo") { try await self.library.markUndone(past.id) }
     }
 

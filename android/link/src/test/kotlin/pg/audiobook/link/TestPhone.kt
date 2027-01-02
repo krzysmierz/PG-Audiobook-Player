@@ -52,7 +52,11 @@ class TestPhone(private val folder: File, private val main: CoroutineContext, cl
     private val importer = Importer(library, files, tags, { "Rozdział $it" })
     val player = Player()
     var isDiskFull = false
-    val sync = PhoneSync(BookSync(library, shared, { player }, { isDiskFull }) {}, scope, clockMs)
+
+    /** Runs on the main thread before every change of a book by synchronization. */
+    var beforeChange: () -> Unit = {}
+    private val books = BookSync(library, shared, { player }, { beforeChange().let { isDiskFull } }) {}
+    val sync = PhoneSync(books, scope, clockMs)
 
     init {
         player.onChange = sync::playerChanged
@@ -62,6 +66,11 @@ class TestPhone(private val folder: File, private val main: CoroutineContext, cl
 
     fun import(source: File) = runBlocking { importer.refresh(importer.addSource(SourceKind.LIBRARY, source.path, source.name)) }
     fun forget(source: File) = runBlocking { importer.removeSource(importer.sources().single { it.location == source.path }.id) }
+    /** The user confirms that the changed files are the same recording. */
+    fun acceptChanged(title: String) = runBlocking {
+        importer.acceptChanged(row(title)!!.id)
+        importer.sources().forEach { importer.refresh(it.id) }
+    }
     fun row(title: String) = runBlocking { library.books() }.filter { it.title == title }.maxByOrNull { it.hasCopy }
     fun book(title: String): Book = runBlocking { library.book(row(title)!!.id)!! }
     fun history(title: String) = runBlocking { library.history(row(title)!!.id) }
@@ -74,7 +83,7 @@ class TestPhone(private val folder: File, private val main: CoroutineContext, cl
 
     fun undo(title: String) = onMain {
         val last = history(title).first { !it.isUndone }
-        player.edit(remembers = true) { undo(last.entry, last.finishedAtMs, it, System.currentTimeMillis()) }
+        player.edit(remembers = true) { undo(last.entry, last.finishedAtMs, last.cycleFurthest, it, System.currentTimeMillis()) }
         runBlocking { library.markUndone(last.id) }
         player.onChange(PlayerChange.MOVED)
     }
@@ -97,8 +106,10 @@ class TestPhone(private val folder: File, private val main: CoroutineContext, cl
         }
 
         override fun saveNow() = Unit
-        override fun take(listening: Listening) {
+        override fun take(listening: Listening): () -> Unit {
+            val old = openListening
             openListening = listening
+            return { openListening = old }
         }
 
         override suspend fun isAdvancing() = isActive && hasSound

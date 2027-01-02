@@ -177,10 +177,19 @@ class BookPlayerTest {
     }
 
     @Test
+    fun `a joint result taken back leaves nothing behind`() {
+        val player = open(book(at(1, 5 * MINUTE)))
+        val before = player.openListening!!
+        player.take(before.copy(furthest = at(2, MINUTE), revision = Revision(mapOf("mac" to 1))))()
+        player.saveNow()
+        assertEquals(before, player.openListening)
+    }
+
+    @Test
     fun `undo returns to a place and leaves the current one in the history`() {
         val player = open(book(at(1, 5 * MINUTE)))
         player.jump(at(0, MINUTE))
-        player.undo(history.single(), finishedAtMs = null)
+        player.undo(history.single(), finishedAtMs = null, cycleFurthest = null)
         assertPlace(at(1, 5 * MINUTE), player)
         assertEquals(listOf(at(1, 5 * MINUTE), at(0, MINUTE)), history.map { it.place })
         assertEquals(at(1, 5 * MINUTE), saved.last().furthest)

@@ -172,6 +172,16 @@ class PairingInteropTest {
     }
 
     @Test
+    fun restartDoesNotProlongAnUnconfirmedPair() {
+        val offer = offer()
+        assertFailsWith<IOException> { link.pair(local, offer.code, null, me) { pair = it; throw IOException() } }
+        tell("advance 90")
+        tell("restart")
+        tell("advance 31")
+        assertFails(LinkFailure.REFUSED) { connect(assertNotNull(pair)) }
+    }
+
+    @Test
     fun qrCodeOfAnotherMacIsRefusedBeforeAnyMessage() {
         val offer = offer()
         assertFails(LinkFailure.WRONG_MAC) { pair(offer, hash = ByteArray(32)) }

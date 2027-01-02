@@ -26,6 +26,7 @@ import pg.audiobook.domain.judge
 import pg.audiobook.domain.losingTo
 import pg.audiobook.domain.settleOnPhone
 import pg.audiobook.domain.syncRefusal
+import pg.audiobook.domain.toHistory
 
 /**
  * The phone side of synchronization. The Mac decides conflicts, the phone reports its state and takes results. Everything
@@ -78,6 +79,9 @@ class PhoneSync(
     private var timer: Job? = null
     private var sentAtMs: Long? = null
 
+    /** The book of the last [sendOpenState]. */
+    private var sentOpen: String? = null
+
     /** Takes the messages of this connection, as long as no other has replaced it. */
     internal fun connected(partner: Greeting, send: (LinkMessage) -> Unit, close: () -> Unit): (LinkMessage) -> Unit {
         disconnected()
@@ -101,6 +105,7 @@ class PhoneSync(
         exchange = null
         grant = null
         sentAtMs = null
+        sentOpen = null
         val wasWaiting = command != null
         command = null
         views.update { View(notice = if (wasWaiting) Notice.NoAnswer else it.notice) }
@@ -140,7 +145,12 @@ class PhoneSync(
         if (change == PlayerChange.STARTED || change == PlayerChange.MOVED || change == PlayerChange.OPENED) views.update { it.copy(notice = null) }
         val sentAt = sentAtMs
         if (change == PlayerChange.PROGRESS && sentAt != null && clockMs() - sentAt < SEND_INTERVAL_MS) return
-        enqueue { if (exchange?.isReady == true) sendOpenState() }
+        enqueue {
+            if (exchange?.isReady != true) return@enqueue
+            // The user can have opened another book before this event, and the last place in the previous one must not wait.
+            sentOpen?.takeIf { it != books.open()?.uid }?.let { sendState(it) }
+            sendOpenState()
+        }
     }
 
     /** A book that is not in the player. */
@@ -167,12 +177,13 @@ class PhoneSync(
     private suspend fun sendState(uid: String, re: String? = null) {
         val book = books.find(uid) ?: return
         if (book.isOpen) sentAtMs = clockMs()
-        send?.invoke(message("STATE", LinkBody(state = book.toState(wallMs())), re))
+        send?.invoke(message("STATE", LinkBody(state = book.toState(wallMs()).also(::showOwn)), re))
     }
 
     private suspend fun sendOpenState(re: String? = null, isPlaying: Boolean = books.isPlaying) {
         sentAtMs = clockMs()
-        val state = books.open()?.toState(wallMs()) ?: BookState(open = true)
+        val state = books.open()?.toState(wallMs())?.also(::showOwn) ?: BookState(open = true)
+        sentOpen = state.uid
         send?.invoke(message("STATE", LinkBody(state = state.copy(playing = isPlaying)), re))
     }
 
@@ -183,6 +194,11 @@ class PhoneSync(
             mac = if (state.open) state else view.mac?.takeIf { it.uid != uid },
             questions = view.questions.map { if (it.uid == uid) it.copy(mac = state) else it },
         )
+    }
+
+    /** The answer to a question means the current place of the chosen device, so the question has to show it. */
+    private fun showOwn(state: BookState) = views.update { view ->
+        view.copy(questions = view.questions.map { if (it.uid == state.uid) it.copy(phone = state) else it })
     }
 
     /** The Mac took the phone's state, so it now stands in the same place. */
@@ -259,7 +275,8 @@ class PhoneSync(
                 if (!mustPause && mine.listening.revision.comparedTo(basis) != Revision.Order.EQUAL) return@change null
                 isTaken = true
                 val me = books.installation
-                if (mine.isPlaying) SyncChange(mine.listening.keepPlace(result, me))
+                // Only the phone knows that it has not taken the place of the Mac, which then leaves it too.
+                if (mine.isPlaying) SyncChange(mine.listening.keepPlace(result, me), listOfNotNull(result.toHistory(wallMs()).takeIf { !mine.listening.isSamePlace(result) }))
                 else SyncChange(mine.listening.adopt(result, me, wallMs()), mine.listening.losingTo(result, wallMs()))
             }
             when {
@@ -332,12 +349,16 @@ class PhoneSync(
         val done = command
         if (done == null || done.id != re || done.uid != state.uid) return received(state)
         show(state)
+        var isSameCopy = false
         val isSaved = books.change(done.uid) { mine ->
+            // An import can have changed the files since the command.
+            if (!mine.hasFilesOf(state)) return@change null
+            isSameCopy = true
             val me = books.installation
             val isUnchanged = !mine.isPlaying && mine.listening.revision.comparedTo(done.sent.revision) == Revision.Order.EQUAL
             SyncChange(if (isUnchanged) mine.listening.adopt(state, me, wallMs()) else mine.listening.keepPlace(state, me), conflict = mine.conflict)
         }
-        finishCommand(if (isSaved) Notice.SetOnMac else Notice.Storage)
+        finishCommand(if (!isSaved) Notice.Storage else if (isSameCopy) Notice.SetOnMac else Notice.Refused(SyncRefusal.COPY_DIFFERS))
     }
 
     private suspend fun syncRefused(message: LinkMessage) {
@@ -362,34 +383,45 @@ class PhoneSync(
         val uid = theirs.uid ?: return
         books.outcome(id)?.let { return reply(it, id) }
         var refusal: SyncRefusal? = SyncRefusal.NO_COPY
-        var isPlaying = false
         var mine: BookState? = null
-        fun decide(book: SyncedBook) {
+        fun decide(book: SyncedBook, grant: GrantCheck, expected: Revision) {
             val state = book.toState(wallMs())
             mine = state
-            isPlaying = book.isPlaying
             val match = book.matches(theirs).let { if (it == CopyMatch.SAME && !theirs.isValid(book.hashes)) CopyMatch.COPY_DIFFERS else it }
-            refusal = syncRefusal(
-                match, needsQuestion(uid, state, theirs), book.isPlaying, check(token, uid), state.revision.comparedTo(basis) == Revision.Order.EQUAL,
-            )
+            refusal = syncRefusal(match, needsQuestion(uid, state, theirs), book.isPlaying, grant, state.revision.comparedTo(expected) == Revision.Order.EQUAL)
         }
-        if (!books.change(uid) { null.also { _ -> decide(it) } }) return reply(SyncResult(SyncRefusal.STORAGE), id)
-        refusal?.let { reason ->
-            // Saved too, so a repeated command cannot succeed later, for example after the missing files come back.
-            val result = SyncResult(reason, mine, if (reason == SyncRefusal.ACTIVE) makeGrant(uid) else null)
-            books.keep(id, result)
-            return reply(result, id)
+        val check = check(token, uid)
+        if (!books.change(uid) { null.also { _ -> decide(it, check, basis) } }) return reply(SyncResult(SyncRefusal.STORAGE), id)
+        refusal?.let { return refuse(it, mine, uid, id) }
+        var expected = basis
+        val consent = grant.takeIf { check == GrantCheck.VALID }
+        if (consent != null) {
+            books.pause()
+            // This pause has taken the consent back. From now on only the user can do that.
+            grant = consent
+            if (!books.change(uid) { null.also { _ -> expected = it.listening.revision } }) return reply(SyncResult(SyncRefusal.STORAGE), id)
+            if (grant !== consent) return refuse(SyncRefusal.GRANT_VOID, mine, uid, id)
         }
         grant = null
-        if (isPlaying) books.pause()
         var result: SyncResult? = null
         val isSaved = books.change(uid) { book ->
+            // The user can have moved or started the book since the decision.
+            decide(book, GrantCheck.NONE, expected)
+            if (refusal != null) return@change null
             val next = book.listening.set(theirs, books.installation, wallMs())
             val applied = SyncResult(state = book.copy(listening = next, isPlaying = false).toState(wallMs())).also { result = it }
             SyncChange(next, book.listening.losingTo(theirs, wallMs()), book.conflict, id to applied)
         }
+        refusal?.let { return refuse(if (consent != null && it in setOf(SyncRefusal.ACTIVE, SyncRefusal.STALE)) SyncRefusal.GRANT_VOID else it, mine, uid, id) }
         notify(if (isSaved) Notice.SetByMac else Notice.Storage)
         reply(result.takeIf { isSaved } ?: SyncResult(SyncRefusal.STORAGE), id)
+    }
+
+    /** Saved too, so a repeated command cannot succeed later, for example after the missing files come back. */
+    private suspend fun refuse(reason: SyncRefusal, mine: BookState?, uid: String, id: String) {
+        val result = SyncResult(reason, mine, if (reason == SyncRefusal.ACTIVE) makeGrant(uid) else null)
+        books.keep(id, result)
+        reply(result, id)
     }
 
     /** An open question, or changes that need one. */

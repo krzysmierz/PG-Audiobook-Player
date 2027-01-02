@@ -7,6 +7,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import pg.audiobook.domain.BookState
+import pg.audiobook.domain.PlayerChange
 import pg.audiobook.domain.Side
 import pg.audiobook.domain.SyncRefusal
 import pg.audiobook.domain.TrackPosition
@@ -90,6 +91,58 @@ class SyncInteropTest : InteropTest() {
     }
 
     @Test
+    fun `a change made right after a new cycle does not lose the end of the previous one`() {
+        agree()
+        disconnect()
+        phone.onMain {
+            phone.player.finish()
+            phone.player.startCycle()
+        }
+        connect()
+        assertAgreed(0, 0)
+        runBlocking { phone.library.setShelved(phone.row("Lalka")!!.id, true) }
+        await("the shelf") { theirs.isShelved }
+        disconnect()
+        connectAndSettle()
+        tell("undo")
+        await("the finished cycle") { mine.finishedAtMs != null && mine.cycle == "1" && theirs.isFinished }
+    }
+
+    @Test
+    fun `going back to a finished cycle keeps the progress made after the entry`() {
+        agree()
+        seek(0, 1_000)
+        seek(2, 20_000)
+        listen(1_000)
+        phone.onMain {
+            phone.player.finish()
+            phone.player.startCycle()
+        }
+        assertAgreed(0, 0)
+        val oldest = phone.history("Lalka").last()
+        assertEquals(TrackPosition(1, 50_000), oldest.entry.furthest)
+        phone.onMain {
+            phone.player.edit(remembers = true) { undo(oldest.entry, oldest.finishedAtMs, oldest.cycleFurthest, it, System.currentTimeMillis()) }
+            phone.player.onChange(PlayerChange.MOVED)
+        }
+        assertAgreed(1, 50_000, TrackPosition(2, 21_000))
+    }
+
+    @Test
+    fun `the last place of a book goes over although another one is opened at once`() {
+        agree()
+        book(phoneFiles, "Potop", "xy")
+        phone.import(phoneFiles)
+        quiet()
+        val next = phone.book("Potop")
+        phone.onMain {
+            phone.player.listen(9_000)
+            phone.player.open(next)
+        }
+        await("the last place") { theirs.place == TrackPosition(1, 59_000) }
+    }
+
+    @Test
     fun `a lost acknowledgement changes nothing`() {
         agree()
         losesIncoming = { it.type == "STATE_ACK" }
@@ -165,6 +218,7 @@ class SyncInteropTest : InteropTest() {
         listen(3_000)
         quiet()
         assertEquals(1 to 1, view.questions.size to mac().questions)
+        assertEquals(TrackPosition(0, 13_000), view.questions.single().phone.place)
         assertEquals(TrackPosition(0, 13_000) to TrackPosition(0, 20_000), mine.place to theirs.place)
         answer(view.questions.single(), Side.PHONE)
         assertAgreed(0, 13_000, TrackPosition(1, 50_000))
@@ -238,6 +292,18 @@ class SyncInteropTest : InteropTest() {
         connect()
         assertAgreed(1, 85_000)
         assertTrue(TrackPosition(1, 70_000) in history())
+    }
+
+    @Test
+    fun `the place of the Mac stays in the history when the phone starts before the result comes`() {
+        agree()
+        disconnect()
+        listen(5_000)
+        listenOnMac(20_000)
+        beforeHandling = { if (it.type == "RESOLVED" && !phone.player.isActive) phone.player.play() }
+        connect()
+        assertAgreed(1, 55_000, TrackPosition(1, 70_000))
+        assertEquals(listOf(TrackPosition(1, 70_000)), history())
     }
 
     @Test
@@ -350,6 +416,53 @@ class SyncInteropTest : InteropTest() {
         tell("sync")
         await("the answer") { mac().notice == "setOnPhone" }
         assertAgreed(1, 50_000)
+    }
+
+    @Test
+    fun `a book started just before a sync is saved asks for a confirmation`() {
+        agree()
+        tell("seek 0 30000")
+        quiet()
+        var changes = 0
+        phone.beforeChange = {
+            if (++changes == 2) {
+                phone.player.seek(2, 7_000)
+                phone.player.play()
+            }
+        }
+        tell("sync")
+        await("the question") { mac().needsConfirmation }
+        assertEquals(TrackPosition(2, 7_000) to true, mine.place to phone.player.isActive)
+    }
+
+    @Test
+    fun `a place chosen just after the consent takes it back`() {
+        agree()
+        phone.onMain { phone.player.play() }
+        quiet()
+        tell("sync")
+        await("the question") { mac().needsConfirmation }
+        var changes = 0
+        phone.beforeChange = { if (++changes == 3) phone.player.seek(2, 7_000) }
+        tell("confirm")
+        await("the refusal") { mac().notice == "refused(Optional(Domain.SyncRefusal.grantVoid))" }
+        assertEquals(TrackPosition(2, 7_000), mine.place)
+    }
+
+    @Test
+    fun `files that changed during a sync keep their own place`() {
+        agree()
+        book(phoneFiles, "inne", "d")
+        beforeHandling = {
+            if (it.type == "SYNC_APPLIED") {
+                phoneFiles.resolve("inne/01.mp3").renameTo(phoneFiles.resolve("Lalka/00.mp3"))
+                phone.import(phoneFiles)
+                phone.player.open(phone.book("Lalka"))
+            }
+        }
+        phone.onMain { phone.sync.sync() }
+        await("the refusal") { notice() == PhoneSync.Notice.Refused(SyncRefusal.COPY_DIFFERS) }
+        assertEquals(TrackPosition(2, 50_000), mine.place)
     }
 
     @Test

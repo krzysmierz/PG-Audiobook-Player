@@ -66,10 +66,10 @@ import os
         let change = edited ?? SyncChange(now.listening, conflict: now.conflict)
         guard let next = change.listening.moved(from: found.book.tracks, to: open.tracks) else { return .refused }
         // Before the disk answers, so that a save of the player started meanwhile already contains this change.
-        if next != before { player.take(next) }
+        let takeBack = next != before ? player.take(next) : nil
         let saving = shared.saveOpen(found.book, change, isPlaying: player.isPlaying)
         guard await attempt({ try await saving.value }) != nil else {
-            if player.openBook?.id == open.id, player.openListening == next, next != before { player.take(before) }
+            if player.openBook?.id == open.id, player.openListening == next { takeBack?() }
             return .refused
         }
         return .saved(result)
@@ -83,7 +83,7 @@ import os
     public func copies() async -> [String: Copies] { await attempt { try await self.shared.copies() } ?? [:] }
     public func cover(_ hash: String) async -> Data? { await attempt { try await self.shared.cover(hash) } ?? nil }
     public func missingCovers(_ part: SharedPart) async -> [String] { await attempt { try await self.shared.missingCovers(part) } ?? [] }
-    public func saveCover(_ hash: String, _ jpeg: Data) async { await attempt { try await self.shared.saveCover(hash, jpeg) } }
+    public func saveCover(_ hash: String, _ jpeg: Data) async -> Bool { await attempt { try await self.shared.saveCover(hash, jpeg) } != nil }
     public func forgetPartner() async { await attempt { try await self.shared.forgetPartner() } }
 
     public func take(_ part: SharedPart, from installation: String) async -> Bool {

@@ -31,14 +31,16 @@ import os
     func start() {
         guard server == nil else { return }
         problem = nil
+        var step = Problem.key
         do {
             let server = try LinkServer(identity: .stored(in: keyFile), file: phoneFile, name: Host.current().localizedName ?? "Mac")
             server.sync = sync
+            step = .port
             try server.start(port: port)
             self.server = server
         } catch {
             Logger.app.error("The phone cannot connect: \(error)")
-            problem = .key
+            problem = step
         }
     }
 

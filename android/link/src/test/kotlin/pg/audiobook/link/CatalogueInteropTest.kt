@@ -155,6 +155,13 @@ class CatalogueInteropTest : InteropTest() {
         book(phoneFiles, "Lalka")
         book(macFiles, "Lalka")
         phone.import(phoneFiles)
+        phone.open("Lalka")
+        phone.onMain {
+            phone.player.listen(50_000)
+            phone.player.seek(0, 1_000)
+            phone.player.openBook = null
+        }
+        shelve("Lalka")
         connectAndSettle()
         disconnect()
         phone.forget(phoneFiles)
@@ -162,8 +169,48 @@ class CatalogueInteropTest : InteropTest() {
         assertTrue(remove("Lalka"))
         connectAndSettle()
         await("the return of the book") { phone.row("Lalka") != null }
+        quiet()
         assertTrue(onMac("Lalka").hasCopy)
-        assertTrue(phone.row("Lalka")!!.isOnPartner)
+        assertTrue(phone.row("Lalka")!!.let { it.isOnPartner && it.isShelved })
+        assertEquals(listOf(TrackPosition(0, 50_000)), phone.history("Lalka").map { it.entry.place })
+    }
+
+    @Test
+    fun `the history of an incomplete book follows it into the whole one`() {
+        book(phoneFiles, "Lalka", "abc")
+        book(macFiles, "Lalka", "ab")
+        importBoth()
+        tell("open Lalka")
+        tell("listen 50000")
+        tell("seek 0 1000")
+        tell("close")
+        connectAndSettle()
+        book(macFiles, "Lalka", "abc")
+        tell("import ${macFiles.path}")
+        await("one book") { mac().books.size == 1 && runBlocking { phone.library.books() }.size == 1 }
+        quiet()
+        assertEquals(listOf(TrackPosition(0, 50_000)), onMac("Lalka").history.map { it.place })
+        assertEquals(listOf(TrackPosition(0, 50_000)), phone.history("Lalka").map { it.entry.place })
+    }
+
+    @Test
+    fun `the place from before an accepted change of files reaches the other device`() {
+        agree()
+        val file = phoneFiles.resolve("Lalka/03.mp3")
+        file.writeBytes(file.readBytes().let { it + it.copyOf(104) })
+        phone.import(phoneFiles)
+        quiet()
+        phone.acceptChanged("Lalka")
+        await("the place") { onMac("Lalka").history.any { it.place == TrackPosition(1, 50_000) } }
+    }
+
+    @Test
+    fun `a default speed other than normal settles on both devices`() {
+        runBlocking { phone.library.save(phone.library.settings().copy(defaultRatePercent = 125)) }
+        shareBook()
+        assertEquals(125 to 100, phone.listening("Lalka").ratePercent to onMac("Lalka").ratePercent)
+        connectAndSettle()
+        assertEquals(125 to 125, phone.listening("Lalka").ratePercent to onMac("Lalka").ratePercent)
     }
 
     @Test

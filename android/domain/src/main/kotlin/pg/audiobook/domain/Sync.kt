@@ -138,6 +138,8 @@ data class SyncChange(
     val outcome: Pair<String, SyncResult>? = null,
 )
 
+fun BookState.toHistory(nowMs: Long) = HistoryEntry(cycle, place, furthest, nowMs)
+
 /** The place that a joint result takes away, unless nothing has ever happened there. */
 fun Listening.losingTo(state: BookState, nowMs: Long): List<HistoryEntry> =
     if (isUntouched || isSamePlace(state)) emptyList() else listOf(toHistory(nowMs))
@@ -152,14 +154,15 @@ fun settleOnPhone(mine: SyncedBook, theirs: BookState, me: String, nowMs: Long):
     val withRate = if (rateOrder == Revision.Order.OLDER) own.adoptRate(theirs) else own
     // Only the Mac joins independent speeds, so it needs the phone's one instead of an acknowledgement.
     val waitsForRate = rateOrder == Revision.Order.INDEPENDENT
+    val tellsRate = waitsForRate || rateOrder == Revision.Order.NEWER
     fun settled(next: Listening, acknowledges: Boolean, answers: Boolean) =
         PhoneSettlement(SyncChange(next, conflict = mine.conflict), acknowledges, answers)
     return when (own.revision.comparedTo(theirs.revision)) {
-        Revision.Order.EQUAL -> settled(withRate, !waitsForRate, waitsForRate)
+        Revision.Order.EQUAL -> settled(withRate, !waitsForRate, tellsRate)
         Revision.Order.NEWER -> settled(withRate, !waitsForRate, true)
         // Listening here is a change of its own, also before its first periodic save.
         Revision.Order.OLDER -> if (mine.isPlaying) settled(withRate.touch(me), acknowledges = false, answers = true)
-        else settled(withRate.adopt(theirs, me, nowMs), !waitsForRate, waitsForRate)
+        else settled(withRate.adopt(theirs, me, nowMs), !waitsForRate, tellsRate)
         Revision.Order.INDEPENDENT -> settled(withRate, acknowledges = false, answers = true)
     }
 }
@@ -181,8 +184,8 @@ interface SyncedPlayer {
     fun saveNow()
     fun pause()
 
-    /** Shows a listening that already went to the disk. Another place needs a paused player. */
-    fun take(listening: Listening)
+    /** Shows a listening on its way to the disk. Another place needs a paused player. The result takes it back when the disk refuses. */
+    fun take(listening: Listening): () -> Unit
 
     /** Tells whether the place really grows, which proves that there is sound. */
     suspend fun isAdvancing(): Boolean
@@ -226,7 +229,9 @@ interface SyncedBooks {
     suspend fun copies(): Map<String, Copies>
     suspend fun cover(hash: String): ByteArray?
     suspend fun missingCovers(part: SharedPart): List<String>
-    suspend fun saveCover(hash: String, jpeg: ByteArray)
+
+    /** `false` when the disk refuses. */
+    suspend fun saveCover(hash: String, jpeg: ByteArray): Boolean
 
     /** `false` when the disk refuses. */
     suspend fun take(part: SharedPart, from: String): Boolean

@@ -115,6 +115,8 @@ private struct SyncPart: View {
             AnswerButton(name: tr("link_editions")) { navigation.writing { model.setLinked(book.id, similar.uid) } }
         } else if !book.isOnPartner {
             Paragraph(tr("refused_no_copy"))
+        } else if sync.notice == .refused(.copyDiffers) {
+            if let place = book.uid.flatMap({ sync.states[$0]?.clockText }) { FactRow(name: tr("place_on_phone"), value: place) }
         } else {
             AnswerButton(name: tr(sync.isSyncing ? "synchronizing" : "synchronize")) { navigation.writing(sync.sync) }.disabled(sync.isSyncing)
             Paragraph(tr("synchronize_note")).font(.callout)

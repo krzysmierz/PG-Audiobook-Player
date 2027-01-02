@@ -58,8 +58,8 @@ let identity = try MacIdentity.temporary()
 
 @MainActor func makeServer() async throws -> LinkServer {
     let server = try LinkServer(
-        identity: identity, file: folder.appending(path: "para.json"), name: "SyncProbe", allowsLoopback: !arguments.contains("lan")
-    ) { .now + shift }
+        identity: identity, file: folder.appending(path: "para.json"), name: "SyncProbe", allowsLoopback: !arguments.contains("lan"),
+        now: { .now + shift }, wall: { .now + Double(shift.components.seconds) })
     server.sync = sync
     try server.start(port: port)
     while !server.isListening, server.listenError == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -118,7 +118,7 @@ var server = try await makeServer()
         player.onChange(.moved)
     case "undo":
         guard let id = player.openBook?.id, let last = try await library.history(id).first(where: { !$0.isUndone }) else { return print("NOTHING") }
-        player.edit(remembers: true) { $0.undo(last.entry, finishedAtMs: last.finishedAtMs, by: $1, nowMs: Date.now.ms) }
+        player.edit(remembers: true) { $0.undo(last.entry, finishedAtMs: last.finishedAtMs, cycleFurthest: last.cycleFurthest, by: $1, nowMs: Date.now.ms) }
         await player.saved()
         try await library.markUndone(last.id)
         player.onChange(.moved)

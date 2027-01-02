@@ -55,8 +55,8 @@ data class TrackFile(val name: String, val durationMs: Long?, val state: FileSta
 
 data class BookFile(val trackId: Long, val sourceId: Long, val location: String, val path: String, val size: Long)
 
-/** An entry of **Historia pozycji**. [finishedAtMs] is the end of its cycle. */
-data class PastPlace(val id: String, val entry: HistoryEntry, val finishedAtMs: Long?, val isUndone: Boolean)
+/** An entry of **Historia pozycji**. [finishedAtMs] is the end of its cycle and [cycleFurthest] the progress in it. */
+data class PastPlace(val id: String, val entry: HistoryEntry, val finishedAtMs: Long?, val cycleFurthest: TrackPosition?, val isUndone: Boolean)
 
 /** Another copy of the same book has taken its place. */
 class BookGone : IllegalStateException("The book is no longer in the library")
@@ -383,17 +383,33 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         val tracks = all("SELECT id FROM track WHERE edition_id = ? ORDER BY position", book) { it.getLong(0) }
         all(
             """
-            SELECT h.id, h.cycle, h.place_track, h.place_ms, h.furthest_track, h.furthest_ms, h.at, h.undone, c.finished_at
+            SELECT h.id, h.cycle, h.place_track, h.place_ms, h.furthest_track, h.furthest_ms, h.at, h.undone, c.finished_at, c.furthest_track, c.furthest_ms
             FROM history h LEFT JOIN cycle c ON c.edition_id = h.edition_id AND c.id = h.cycle WHERE h.edition_id = ? AND h.at >= ? ORDER BY h.at DESC, h.seq DESC
             """, book, now() - HISTORY_MS,
         ) {
             fun place(column: Int) = TrackPosition(tracks.indexOf(it.getLong(column)), it.getLong(column + 1))
-            PastPlace(it.getText(0), HistoryEntry(it.getText(1), place(2), place(4), it.getLong(6)), it.longOrNull(8), it.getBoolean(7))
+            PastPlace(
+                it.getText(0), HistoryEntry(it.getText(1), place(2), place(4), it.getLong(6)), it.longOrNull(8), if (it.isNull(9)) null else place(9),
+                it.getBoolean(7),
+            )
         }
     }
 
     /** The place has been used by **Cofnij**. */
     suspend fun markUndone(entry: String) = write { run("UPDATE history SET undone = 1, seq = ? WHERE id = ? AND undone = 0", nextSeq(), entry) }
+
+    /**
+     * A book starts with the default speed. When it is not 1.0×, it counts as a choice made here, because two devices could
+     * never settle different speeds without revisions.
+     */
+    internal fun Session.claimRates() =
+        run("UPDATE listening SET rate_revision = ? WHERE rate_percent <> 100 AND rate_revision = '{}'", Json.encodeToString(Revision(mapOf(installation to 1L))))
+
+    /**
+     * At the next connection everything comes again. Every call goes below all numbers used before, so the end of a series
+     * that is already on its way cannot cancel it.
+     */
+    internal fun Session.receiveAgain() = run("UPDATE received SET seq = min(seq, 0) - 1")
 
     /** Everything about the book goes to the other device again, for example under a new name. */
     internal fun Session.renumber(edition: Long) = listOf("edition" to "id", "override" to "edition_id", "chapter_edit" to "edition_id", "cycle" to "edition_id", "history" to "edition_id")

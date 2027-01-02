@@ -91,7 +91,7 @@ public final class SharedLibrary: Sendable {
     private func save(_ session: Session, _ book: Book, _ change: SyncChange, isPlaying: Bool) throws {
         // The end of the previous cycle can have come before this change, when nothing could take it yet.
         if try !session.has("SELECT 1 FROM listening WHERE edition_id = ? AND cycle = ?", book.id, change.listening.cycle) {
-            try session.run("UPDATE received SET seq = 0")
+            try library.receiveAgain(session)
         }
         try library.writeListening(session, book, change.listening, change.history, isPlaying: isPlaying)
         if change.conflict.isEmpty {
@@ -256,7 +256,7 @@ public final class SharedLibrary: Sendable {
         for record in removals { try add(record, to: \.removals) }
 
         let last = try session.long("SELECT seq FROM meta")
-        parts[parts.count - 1].seq = last
+        (parts[parts.count - 1].since, parts[parts.count - 1].seq) = (seq, last)
         return SharedSeries(parts: parts, seq: last)
     }
 
@@ -294,6 +294,9 @@ public final class SharedLibrary: Sendable {
     /// Saves the whole part together with the number that came with it.
     public func apply(_ part: SharedPart, from installation: String) async throws {
         try await library.write { session in
+            try session.run("INSERT OR IGNORE INTO received (installation, seq) VALUES (?, 0)", installation)
+            // For books imported before the speeds had revisions.
+            try self.library.claimRates(session)
             for record in part.editions { try self.take(session, record) }
             for record in part.overrides { try self.take(session, record) }
             for record in part.chapters { try self.take(session, record) }
@@ -305,7 +308,8 @@ public final class SharedLibrary: Sendable {
             for (uid, copies) in part.copies {
                 try session.run("UPDATE edition SET partner_copy = ? WHERE uid = ?", copies.rawValue.lowercased(), uid)
             }
-            if let seq = part.seq { try session.run("INSERT OR REPLACE INTO received (installation, seq) VALUES (?, ?)", installation, seq) }
+            // Not for a series that began before `receiveAgain`, because it lacks what has to come again.
+            if let seq = part.seq { try session.run("UPDATE received SET seq = ? WHERE installation = ? AND seq >= ?", seq, installation, part.since) }
         }
     }
 
@@ -514,21 +518,23 @@ public final class SharedLibrary: Sendable {
 
     private func take(_ session: Session, _ theirs: SharedHistory) throws {
         guard let id = try id(session, of: theirs.uid) else { return }
-        if let isUndone = try session.one("SELECT undone FROM history WHERE id = ?", theirs.id, read: { $0[0] as Bool }) {
-            if theirs.isUndone, !isUndone {
+        let mine = try session.one("SELECT undone, edition_id FROM history WHERE id = ?", theirs.id) { (isUndone: $0[0] as Bool, edition: $0[1] as Int64) }
+        if let mine, mine.edition == id {
+            if theirs.isUndone, !mine.isUndone {
                 try session.run("UPDATE history SET undone = 1, seq = ? WHERE id = ?", try session.nextSeq(), theirs.id)
             }
             return
         }
         guard theirs.atMs >= now() - historyMs, let place = try track(session, id, theirs.place), let furthest = try track(session, id, theirs.furthest)
         else { return }
+        // An entry of another book here has followed its book into this one on the other device.
         try session.run(
             """
-            INSERT INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, undone, seq)
+            INSERT OR REPLACE INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, undone, seq)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            theirs.id, id, theirs.cycle, place, theirs.place.offsetMs, furthest, theirs.furthest.offsetMs, theirs.atMs, theirs.isUndone,
-            try session.nextSeq())
+            theirs.id, id, theirs.cycle, place, theirs.place.offsetMs, furthest, theirs.furthest.offsetMs, theirs.atMs,
+            theirs.isUndone || mine?.isUndone == true, try session.nextSeq())
     }
 
     private func take(_ session: Session, _ theirs: SharedSetting) throws {
@@ -558,9 +564,9 @@ public final class SharedLibrary: Sendable {
 
     private func take(_ session: Session, _ theirs: SharedRemoval) throws {
         if let id = try id(session, of: theirs.uid) {
-            // It stays, and its newer listening brings it back to the other device.
+            // It stays, and its newer listening brings it back to the other device, which has deleted everything about it.
             guard try removes(theirs.revision, listening: revision(session, id), hasCopy: hasCopy(session, id)) else {
-                return try session.run("UPDATE edition SET seq = ? WHERE id = ?", try session.nextSeq(), id)
+                return try library.renumber(session, id)
             }
             try session.run("DELETE FROM edition WHERE id = ?", id)
         }
@@ -589,6 +595,17 @@ public final class SharedLibrary: Sendable {
 }
 
 extension Library {
+    /// A book starts with the default speed. When it is not 1.0×, it counts as a choice made here, because two devices could
+    /// never settle different speeds without revisions.
+    func claimRates(_ session: Session) throws {
+        try session.run(
+            "UPDATE listening SET rate_revision = ? WHERE rate_percent <> 100 AND rate_revision = '{}'", try json(Revision([installation: 1])))
+    }
+
+    /// At the next connection everything comes again. Every call goes below all numbers used before, so the end of a series
+    /// that is already on its way cannot cancel it.
+    func receiveAgain(_ session: Session) throws { try session.run("UPDATE received SET seq = min(seq, 0) - 1") }
+
     /// Everything about the book goes to the other device again, for example under a new name.
     func renumber(_ session: Session, _ edition: Int64) throws {
         try session.run("UPDATE edition SET seq = ? WHERE id = ?", try session.nextSeq(), edition)
@@ -600,7 +617,7 @@ extension Library {
     func leave(_ session: Session, _ uid: String, _ title: String, _ revision: Revision) throws {
         try session.run(
             "INSERT OR REPLACE INTO removal (uid, title, revision, removed_at, seq) VALUES (?, ?, ?, ?, ?)", uid, title, try json(revision),
-            Date.now.ms, try session.nextSeq())
+            now(), try session.nextSeq())
     }
 
     /// The other device may know a merged book by its own name, and there it has to disappear too.

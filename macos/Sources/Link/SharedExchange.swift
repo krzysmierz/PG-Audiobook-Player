@@ -96,8 +96,7 @@ struct Greeting: Sendable {
         case Kind.cover:
             guard let hash = incomplete?.covers.first, message.body.cover == hash else { return true }
             if let text = message.body.jpeg {
-                guard let jpeg = Data(base64Encoded: text) else { return false }
-                await books.saveCover(hash, jpeg)
+                guard let jpeg = Data(base64Encoded: text), await books.saveCover(hash, jpeg) else { return false }
             }
             incomplete?.covers.removeFirst()
             return await askForCover()

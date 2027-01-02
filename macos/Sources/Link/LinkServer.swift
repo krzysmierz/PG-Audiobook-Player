@@ -42,6 +42,7 @@ import Observation
     @ObservationIgnored private let file: URL
     @ObservationIgnored private let name: String
     @ObservationIgnored private let now: () -> PairingHost.Instant
+    @ObservationIgnored private let wall: () -> Date
     @ObservationIgnored private let allowsLoopback: Bool
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var port: UInt16 = 0
@@ -59,16 +60,18 @@ import Observation
 
     public init(
         identity: MacIdentity, file: URL, name: String, allowsLoopback: Bool = false,
-        now: @escaping () -> PairingHost.Instant = { .now }
+        now: @escaping () -> PairingHost.Instant = { .now }, wall: @escaping () -> Date = { .now }
     ) throws {
         self.identity = identity
         self.file = file
         self.name = name
         self.now = now
+        self.wall = wall
         self.allowsLoopback = allowsLoopback
         let saved = FileManager.default.fileExists(atPath: file.path)
             ? try JSONDecoder().decode(PairedPhone.self, from: Data(contentsOf: file)) : nil
-        host = PairingHost(phone: saved, now: now())
+        let remaining = saved?.expires.map { Duration.seconds($0.timeIntervalSince(wall())) }
+        host = PairingHost(phone: saved, now: now(), remaining: remaining ?? PairingHost.validity)
         update()
     }
 
@@ -261,9 +264,10 @@ import Observation
             return send(hello(re: message.id, to: id), to: id)
         }
         let partner = Greeting(installation: installation, received: message.body.received ?? [:])
-        Task {
+        Task { [weak self] in
             let me = await sync.greeting()
-            guard let peer = peers[id] else { return }
+            // The phone can have been unpaired in the meantime.
+            guard let self, let peer = peers[id], let key = peer.key, host.knows(key, now: now()) else { return }
             var answer = hello(re: message.id, to: id)
             (answer.body.installation, answer.body.received) = (me.installation, me.received)
             send(answer, to: id)
@@ -314,7 +318,8 @@ import Observation
     /// Keeps the previous state when the disk refuses, so the Mac never answers with a pair it would forget.
     private func save(_ next: PairingHost) -> Bool {
         do {
-            if let phone = next.phone {
+            if var phone = next.phone {
+                phone.expires = phone.confirmed ? nil : next.deadline.map { wall() + Double(now().duration(to: $0).components.seconds) }
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try JSONEncoder().encode(phone).write(to: file, options: .atomic)
             } else if FileManager.default.fileExists(atPath: file.path) {
@@ -332,7 +337,6 @@ import Observation
     private func update() {
         var next = host
         next.expire(now: now())
-        // If this fails, the restarted app gives the unconfirmed phone two more minutes.
         if next.phone != host.phone { _ = save(next) }
         host = next
         phone = host.isPaired ? host.phone : nil

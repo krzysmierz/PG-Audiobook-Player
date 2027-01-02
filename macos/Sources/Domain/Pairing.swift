@@ -60,6 +60,8 @@ public struct PairedPhone: Codable, Equatable, Sendable {
     public var confirmed = false
     /// Repeated to the same phone until it confirms, also after a restart.
     var answer: Data?
+    /// When an unconfirmed pair ends, by the wall clock, so that a restart does not prolong it.
+    public var expires: Date?
 }
 
 /// The Mac side of pairing. `ContinuousClock` also counts sleep, so a code cannot outlive its two minutes.
@@ -71,9 +73,10 @@ public struct PairingHost: Sendable {
     private var offer: (code: PairingCode, deadline: Instant)?
     private var provisionalDeadline: Instant
 
-    public init(phone: PairedPhone? = nil, now: Instant) {
+    /// `remaining` is the time left for an unconfirmed `phone`.
+    public init(phone: PairedPhone? = nil, now: Instant, remaining: Duration = validity) {
         self.phone = phone
-        provisionalDeadline = now + Self.validity
+        provisionalDeadline = now + min(max(remaining, .zero), Self.validity)
     }
 
     public var isPaired: Bool { phone?.confirmed == true }

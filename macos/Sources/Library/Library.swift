@@ -37,7 +37,9 @@ public struct LibraryBook: Identifiable, Equatable, Hashable, Sendable {
 public struct PastPlace: Identifiable, Equatable, Sendable {
     public let id: String
     public let entry: HistoryEntry
+    /// The end of its cycle and the progress in it.
     public let finishedAtMs: Int64?
+    public let cycleFurthest: TrackPosition?
     public let isUndone: Bool
 }
 
@@ -77,7 +79,7 @@ public final class Library: @unchecked Sendable {
 
     // Used only on the queue.
     private let database: Database
-    private let now: @Sendable () -> Int64
+    let now: @Sendable () -> Int64
     private var joined: [Int64: Joined] = [:]
 
     public init(_ database: sending Database, now: @escaping @Sendable () -> Int64 = { Date.now.ms }) {
@@ -470,7 +472,7 @@ public final class Library: @unchecked Sendable {
             let tracks = try session.all("SELECT id FROM track WHERE edition_id = ? ORDER BY position", book) { $0[0] as Int64 }
             return try session.all(
                 """
-                SELECT h.id, h.cycle, h.place_track, h.place_ms, h.furthest_track, h.furthest_ms, h.at, h.undone, c.finished_at
+                SELECT h.id, h.cycle, h.place_track, h.place_ms, h.furthest_track, h.furthest_ms, h.at, h.undone, c.finished_at, c.furthest_track, c.furthest_ms
                 FROM history h LEFT JOIN cycle c ON c.edition_id = h.edition_id AND c.id = h.cycle
                 WHERE h.edition_id = ? AND h.at >= ? ORDER BY h.at DESC, h.seq DESC
                 """, book, self.now() - historyMs
@@ -478,7 +480,7 @@ public final class Library: @unchecked Sendable {
                 func place(_ column: Int) -> TrackPosition { TrackPosition(track: tracks.firstIndex(of: row[column])!, offsetMs: row[column + 1]) }
                 return PastPlace(
                     id: row[0], entry: HistoryEntry(cycle: row[1], place: place(2), furthest: place(4), atMs: row[6]), finishedAtMs: row[8],
-                    isUndone: row[7])
+                    cycleFurthest: (row[9] as Int64?) == nil ? nil : place(9), isUndone: row[7])
             }
         }
     }

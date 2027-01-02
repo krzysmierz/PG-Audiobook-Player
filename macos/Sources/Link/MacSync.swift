@@ -64,6 +64,8 @@ import Observation
     @ObservationIgnored private var command: Command?
     @ObservationIgnored private var grant: Grant?
     @ObservationIgnored private var lastSent: ContinuousClock.Instant?
+    /// The book of the last `sendOpenState`.
+    @ObservationIgnored private var sentOpen: String?
     @ObservationIgnored private var timeout: Task<Void, Never>?
 
     private static let answerTime = Duration.seconds(10)
@@ -107,7 +109,7 @@ import Observation
         (job, events, send, exchange) = (nil, nil, nil, nil)
         (isConnected, isReady, phone, states, questions) = (false, false, nil, [:], [])
         (awaiting, asked, choices) = ([:], [], [:])
-        (liveCheck, grant, lastSent) = (nil, nil, nil)
+        (liveCheck, grant, lastSent, sentOpen) = (nil, nil, nil, nil)
         if command != nil { notice = .noAnswer }
         command = nil
         isSyncing = false
@@ -173,6 +175,8 @@ import Observation
         if change == .progress, let lastSent, now() - lastSent < Self.sendInterval { return }
         enqueue { [weak self] in
             guard let self, exchange?.isReady == true else { return }
+            // The user can have opened another book before this event, and the last place in the previous one must not wait.
+            if let left = sentOpen, await books.open()?.uid != left { await sendState(of: left) }
             await sendOpenState()
             if change == .started, phone?.playing == true { checkPhone() }
             // The phone has closed these questions, and only the save on this Mac failed.
@@ -212,7 +216,9 @@ import Observation
     private func sendState(of uid: String, re: String? = nil) async {
         guard let book = await books.find(uid) else { return }
         if book.isOpen { lastSent = now() }
-        send?(LinkMessage(type: LinkMessage.Kind.state, re: re, body: .init(state: book.state(nowMs: wallMs))))
+        let state = book.state(nowMs: wallMs)
+        showOwn(state)
+        send?(LinkMessage(type: LinkMessage.Kind.state, re: re, body: .init(state: state)))
     }
 
     private func sendOpenState(re: String? = nil) async {
@@ -220,6 +226,8 @@ import Observation
         var state = await books.open()?.state(nowMs: wallMs) ?? BookState()
         state.open = true
         state.playing = books.isPlaying
+        sentOpen = state.uid
+        showOwn(state)
         send?(LinkMessage(type: LinkMessage.Kind.state, re: re, body: .init(state: state)))
     }
 
@@ -228,6 +236,11 @@ import Observation
         guard let uid = state.uid else { return }
         states[uid] = state
         if let index = questions.firstIndex(where: { $0.uid == uid }) { questions[index].phone = state }
+    }
+
+    /// The answer to a question means the current place of the chosen device, so the question has to show it.
+    private func showOwn(_ state: BookState) {
+        if let index = questions.firstIndex(where: { $0.uid == state.uid }) { questions[index].mac = state }
     }
 
     /// The phone took this Mac's state, so it now stands in the same place.
@@ -419,14 +432,16 @@ import Observation
         guard let done = command, done.id == re, done.uid == state.uid else { return await received(state, re: nil) }
         show(state)
         let (me, nowMs) = (books.installation, wallMs)
-        let saving = await books.change(done.uid) { mine -> (SyncChange?, Bool) in
+        let saving = await books.change(done.uid) { mine -> (SyncChange?, Bool?) in
+            // An import can have changed the files since the command.
+            guard mine.matchesFiles(of: state) else { return (nil, nil) }
             let isUnchanged = !mine.isPlaying && mine.listening.revision == done.sent.revision
             var next = mine.listening
             if isUnchanged { next.adopt(state, by: me, nowMs: nowMs) } else { next.keepPlace(after: state, by: me) }
             return (SyncChange(next, conflict: mine.conflict), isUnchanged)
         }
         if case .saved(false) = saving { await sendState(of: done.uid) }
-        await finishCommand(saving.isRefused ? .storage : .setOnPhone)
+        await finishCommand(saving.isRefused ? .storage : saving.result.flatMap { $0 } == nil ? .refused(.copyDiffers) : .setOnPhone)
     }
 
     private func syncRefused(_ message: LinkMessage) async {
@@ -455,42 +470,65 @@ import Observation
         struct Decision: Sendable {
             var refusal: SyncRefusal? = .noCopy
             var mine: BookState?
+            var applied: SyncResult?
         }
-        let saving = await books.change(uid) { book -> (SyncChange?, Decision) in
+        @Sendable func decide(_ book: SyncedBook, _ grant: GrantCheck, _ expected: Revision) -> Decision {
             let mine = book.state(nowMs: nowMs)
             let match = book.matches(theirs)
             let needsAnswer = hasQuestion || book.conflict.question != nil
                 || (mine.revision.compared(to: theirs.revision) == .independent && judge(mac: mine, phone: theirs) == .ask)
             let refusal = syncRefusal(
                 copy: match == .same && !theirs.isValid(hashes: book.hashes) ? .copyDiffers : match, question: needsAnswer, playing: book.isPlaying,
-                grant: check, basisIsCurrent: basis == mine.revision)
-            return (nil, Decision(refusal: refusal, mine: mine))
+                grant: grant, basisIsCurrent: expected == mine.revision)
+            return Decision(refusal: refusal, mine: mine)
         }
-        if saving.isRefused { return reply(SyncResult(refusal: .storage), to: id) }
-        let decision = saving.result ?? Decision()
-        if let reason = decision.refusal {
-            // Saved too, so a repeated command cannot succeed later, for example after the missing files come back.
-            let result = SyncResult(refusal: reason, state: decision.mine, grant: reason == .active ? makeGrant(uid) : nil)
-            await books.keep(id, result)
-            reply(result, to: id)
-            if reason == .conflict, awaiting[uid] == nil {
-                show(theirs)
-                await settle(uid)
+        let first = await books.change(uid) { (nil, decide($0, check, basis)) }
+        if first.isRefused { return reply(SyncResult(refusal: .storage), to: id) }
+        let decision = first.result ?? Decision()
+        if let reason = decision.refusal { return await refuse(reason, theirs, decision.mine, to: id) }
+        var expected = basis
+        let consent = check == .valid ? grant : nil
+        if let consent {
+            books.pause()
+            // This pause has taken the consent back. From now on only the user can do that.
+            grant = consent
+            guard case .saved(let paused) = await books.change(uid, { (nil, $0.listening.revision) }) else {
+                return reply(SyncResult(refusal: .storage), to: id)
             }
-            return
+            if grant?.token != consent.token { return await refuse(.grantVoid, theirs, decision.mine, to: id) }
+            expected = paused
         }
         grant = nil
-        if decision.mine?.playing == true { books.pause() }
-        let applied = await books.change(uid) { book -> (SyncChange?, SyncResult) in
+        let last = await books.change(uid) { [expected] book -> (SyncChange?, Decision) in
+            // The user can have moved or started the book since the decision.
+            var decision = decide(book, .none, expected)
+            if decision.refusal != nil { return (nil, decision) }
             var next = book
             next.isPlaying = false
             next.listening.set(theirs, by: me, nowMs: nowMs)
             let result = SyncResult(state: next.state(nowMs: nowMs))
+            decision.applied = result
             let history = book.listening.losing(to: theirs, nowMs: nowMs)
-            return (SyncChange(next.listening, history: history, conflict: book.conflict, command: id, outcome: result), result)
+            return (SyncChange(next.listening, history: history, conflict: book.conflict, command: id, outcome: result), decision)
         }
-        notice = applied.result == nil ? .storage : .setByPhone
-        reply(applied.result ?? SyncResult(refusal: .storage), to: id)
+        if let reason = last.result?.refusal {
+            let isVoid = consent != nil && (reason == .active || reason == .stale)
+            return await refuse(isVoid ? .grantVoid : reason, theirs, last.result?.mine, to: id)
+        }
+        notice = last.result == nil ? .storage : .setByPhone
+        reply(last.result?.applied ?? SyncResult(refusal: .storage), to: id)
+    }
+
+    /// Saved too, so a repeated command cannot succeed later, for example after the missing files come back.
+    private func refuse(_ reason: SyncRefusal, _ theirs: BookState, _ mine: BookState?, to id: String) async {
+        guard let uid = theirs.uid else { return }
+        let result = SyncResult(refusal: reason, state: mine, grant: reason == .active ? makeGrant(uid) : nil)
+        await books.keep(id, result)
+        reply(result, to: id)
+        if reason == .conflict, awaiting[uid] == nil {
+            show(theirs)
+            await settle(uid)
+        }
     }
 
     private func check(_ token: String?, _ uid: String) -> GrantCheck {

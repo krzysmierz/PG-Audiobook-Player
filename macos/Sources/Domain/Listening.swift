@@ -78,9 +78,9 @@ public struct Listening: Equatable, Sendable {
         return next
     }
 
-    /// **Cofnij** from the history. `finishedAtMs` is the end of the cycle that the entry comes from.
-    public mutating func undo(_ entry: HistoryEntry, finishedAtMs: Int64?, by installation: String, nowMs: Int64) {
-        furthest = entry.cycle == cycle ? max(furthest, entry.furthest) : entry.furthest
+    /// **Cofnij** from the history. The entry can be older than the end `finishedAtMs` and the progress `cycleFurthest` of its cycle.
+    public mutating func undo(_ entry: HistoryEntry, finishedAtMs: Int64?, cycleFurthest: TrackPosition?, by installation: String, nowMs: Int64) {
+        furthest = max(entry.furthest, (entry.cycle == cycle ? furthest : cycleFurthest) ?? entry.furthest)
         if entry.cycle != cycle { self.finishedAtMs = finishedAtMs }
         cycle = entry.cycle
         place = entry.place

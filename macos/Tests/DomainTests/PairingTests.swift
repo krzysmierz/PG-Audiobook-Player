@@ -68,7 +68,9 @@ private func proof(_ code: PairingCode, _ key: Data = phoneKey) -> Data {
 private final class Host {
     private(set) var state: PairingHost
 
-    init(phone: PairedPhone? = nil, at seconds: Int = 0) { state = PairingHost(phone: phone, now: start + .seconds(seconds)) }
+    init(phone: PairedPhone? = nil, at seconds: Int = 0, remaining: Int = 120) {
+        state = PairingHost(phone: phone, now: start + .seconds(seconds), remaining: .seconds(remaining))
+    }
 
     func offer(at seconds: Int = 0) -> PairingCode? { state.makeOffer(now: start + .seconds(seconds)) }
     func request(_ code: PairingCode, proofFor: Data = phoneKey, from key: Data = phoneKey, at seconds: Int = 0) -> Data? {
@@ -109,8 +111,8 @@ private final class Host {
 @Test func unconfirmedPhoneIsForgotten() throws {
     let host = Host(), code = try #require(host.offer())
     #expect(host.request(code) != nil)
-    let restarted = Host(phone: host.state.phone, at: 500)
-    #expect(restarted.knows(phoneKey, at: 619) && !restarted.knows(phoneKey, at: 620))
+    let restarted = Host(phone: host.state.phone, at: 500, remaining: 30)
+    #expect(restarted.knows(phoneKey, at: 529) && !restarted.knows(phoneKey, at: 530))
     #expect(restarted.offer(at: 501) != nil)
     #expect(!restarted.knows(phoneKey, at: 501))
     #expect(!host.confirm(at: 120))

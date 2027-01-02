@@ -119,10 +119,20 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         #expect(store.saves.last?.listening.revision["mac"] == 10)
     }
 
+    @Test func jointResultTakenBackLeavesNothingBehind() throws {
+        player.open(try book(seconds: [5, 1], at: place(0, 500)))
+        let before = try #require(player.openListening)
+        var joint = before
+        (joint.furthest, joint.revision) = (place(1, 500), Revision(["phone": 1]))
+        player.take(joint)()
+        player.saveNow()
+        #expect(player.openListening == before)
+    }
+
     @Test func undoReturnsToAPlaceAndLeavesTheCurrentOneInTheHistory() throws {
         player.open(try book(seconds: [1, 1], declaredMs: [600_000, 600_000], at: place(1, 300_000)))
         player.jump(to: place(0, 1_000))
-        player.undo(try #require(store.history.first), finishedAtMs: nil)
+        player.undo(try #require(store.history.first), finishedAtMs: nil, cycleFurthest: nil)
         #expect(player.place == place(1, 300_000))
         #expect(store.history.map(\.place) == [place(1, 300_000), place(0, 1_000)])
         #expect(store.saves.last?.listening.furthest == place(1, 300_000))

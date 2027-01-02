@@ -221,6 +221,7 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
         let joint: Bool?
         let entry: EntryCase?
         let finishedAtMs: Int64?
+        let cycleFurthest: TrackPosition?
         let winner: Side?
         let proposed: StateCase?
         let remembered: [EntryCase]?
@@ -240,7 +241,7 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
         case .adopt: listening.adopt(state, by: c.by, nowMs: c.nowMs)
         case .set: listening.set(state, by: c.by, nowMs: c.nowMs)
         case .keep: listening.keepPlace(after: state, by: c.by)
-        case .undo: listening.undo(try #require(c.entry).entry, finishedAtMs: c.finishedAtMs, by: c.by, nowMs: c.nowMs)
+        case .undo: listening.undo(try #require(c.entry).entry, finishedAtMs: c.finishedAtMs, cycleFurthest: c.cycleFurthest, by: c.by, nowMs: c.nowMs)
         case .propose:
             let book = SyncedBook(uid: "", copy: nil, hashes: [], durationsMs: [], hasCopy: true, listening: listening)
             let found = listening.propose(try #require(c.winner), phone: state, mac: book.state(nowMs: c.nowMs), by: c.by).state

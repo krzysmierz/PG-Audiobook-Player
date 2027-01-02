@@ -55,10 +55,10 @@ data class Listening(
     fun replacedWith(other: Listening, by: String) =
         other.copy(revision = revision, spent = spent, ratePercent = ratePercent, rateRevision = rateRevision).touch(by).withRate(other.ratePercent, by)
 
-    /** **Cofnij** from the history. [finishedAtMs] is the end of the cycle that the entry comes from. */
-    fun undo(entry: HistoryEntry, finishedAtMs: Long?, by: String, nowMs: Long) = copy(
+    /** **Cofnij** from the history. The entry can be older than the end [finishedAtMs] and the progress [cycleFurthest] of its cycle. */
+    fun undo(entry: HistoryEntry, finishedAtMs: Long?, cycleFurthest: TrackPosition?, by: String, nowMs: Long) = copy(
         cycle = entry.cycle, place = entry.place, interruption = null, pausedAtMs = nowMs,
-        furthest = if (entry.cycle == cycle) maxOf(furthest, entry.furthest) else entry.furthest,
+        furthest = maxOf(entry.furthest, (if (entry.cycle == cycle) furthest else cycleFurthest) ?: entry.furthest),
         finishedAtMs = if (entry.cycle == cycle) this.finishedAtMs else finishedAtMs,
     ).touch(by)
 

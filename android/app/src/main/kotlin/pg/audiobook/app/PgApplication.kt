@@ -21,9 +21,12 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -124,7 +127,13 @@ class AppModel(private val context: Context) {
         scope.launch { followChanges() }
         scope.launch { followListening() }
         scope.launch { library.sharedChanges.collect { mac.sync.libraryChanged() } }
-        scope.launch { PlaybackService.player.collect { player -> if (player != null) connect(player) else mac.listeningChanged(false) } }
+        scope.launch {
+            PlaybackService.player.collectLatest { player ->
+                if (player == null) return@collectLatest mac.listeningChanged(false)
+                player.onChange = mac.sync::playerChanged
+                player.state.map { it.isPlaying }.distinctUntilChanged().collect(mac::listeningChanged)
+            }
+        }
         scope.launch { importer.merged.collect { runLogged("merged book") { followMerged(it) } } }
         scope.launch {
             while (true) {
@@ -174,13 +183,6 @@ class AppModel(private val context: Context) {
             awaitReady()
             local.lastBook?.let { open(it) }
             startImport()
-        }
-    }
-
-    private fun connect(player: BookPlayer) {
-        player.onChange = { change ->
-            mac.sync.playerChanged(change)
-            mac.listeningChanged(player.state.value.isPlaying)
         }
     }
 
@@ -306,7 +308,7 @@ class AppModel(private val context: Context) {
     /** **Cofnij** to a place from the history, in the book that is open in the player. */
     fun undo(past: PastPlace) {
         val player = PlaybackService.player.value ?: return
-        player.undo(past.entry, past.finishedAtMs)
+        player.undo(past.entry, past.finishedAtMs, past.cycleFurthest)
         editing("undo") { library.markUndone(past.id) }
     }
 

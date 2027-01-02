@@ -155,13 +155,15 @@ public struct SharedPart: Codable, Equatable, Sendable {
     /// Which files the sender can play now, by edition. The first series of a connection names all that it has.
     public var copies: [String: Copies] = [:]
     public var areCopiesComplete = false
+    /// The series holds the changes after this number.
+    public var since: Int64 = 0
     public var seq: Int64?
 
     public init() {}
 
     /// Everything that a damaged or hostile message could break in the database or on the screen.
     public var isValid: Bool {
-        (0...longestMs).contains(seq ?? 0) && editions.allSatisfy(\.isValid) && overrides.allSatisfy(\.isValid)
+        (0...longestMs).contains(seq ?? 0) && (-longestMs...longestMs).contains(since) && editions.allSatisfy(\.isValid) && overrides.allSatisfy(\.isValid)
             && chapters.allSatisfy { $0.uid.isHash && $0.key.isValidId && $0.title.isText && $0.place.isValid && $0.revision.isValid }
             && cycles.allSatisfy { $0.uid.isHash && $0.id.isValidId && $0.furthest.isValid && ($0.startedAtMs ?? 0).isTime && ($0.finishedAtMs ?? 0).isTime }
             && history.allSatisfy {
@@ -185,7 +187,7 @@ public struct SharedSeries: Equatable, Sendable {
 
     public var isEmpty: Bool {
         var nothing = SharedPart()
-        nothing.seq = seq
+        (nothing.since, nothing.seq) = (parts[0].since, seq)
         return parts == [nothing]
     }
 }

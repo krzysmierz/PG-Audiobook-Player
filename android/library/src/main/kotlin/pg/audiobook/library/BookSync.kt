@@ -69,10 +69,10 @@ class BookSync(
         val change = edit(now) ?: if (asLastSaved) return true else SyncChange(now.listening, conflict = now.conflict)
         val next = change.listening.moved(found.first.tracks, open.tracks) ?: return false
         // Before the disk answers, so that a save of the player started meanwhile already contains this change.
-        if (next != before) player.take(next)
+        val takeBack = if (next != before) player.take(next) else null
         val saving = shared.saveOpen(found.first, change, player.isActive)
         if (succeeds { saving.await() }) return true
-        if (next != before && player.openBook?.id == open.id && player.openListening == next) player.take(before)
+        if (player.openBook?.id == open.id && player.openListening == next) takeBack?.invoke()
         return false
     }
 
@@ -86,9 +86,7 @@ class BookSync(
     override suspend fun copies(): Map<String, Copies> = attempt { shared.copies() }.orEmpty()
     override suspend fun cover(hash: String): ByteArray? = attempt { shared.cover(hash) }
     override suspend fun missingCovers(part: SharedPart): List<String> = attempt { shared.missingCovers(part) }.orEmpty()
-    override suspend fun saveCover(hash: String, jpeg: ByteArray) {
-        succeeds { shared.saveCover(hash, jpeg) }
-    }
+    override suspend fun saveCover(hash: String, jpeg: ByteArray) = succeeds { shared.saveCover(hash, jpeg) }
 
     override suspend fun take(part: SharedPart, from: String): Boolean {
         val refused = attempt { shared.refused(part) } ?: return false

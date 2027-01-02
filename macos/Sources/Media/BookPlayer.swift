@@ -478,8 +478,9 @@ public struct PlayerState: Equatable, Sendable {
     public var openListening: Listening? { state.listening }
     public var isPlaying: Bool { state.isPlaying }
 
-    public func take(_ listening: Listening) {
-        guard let book = state.book, let old = state.listening else { return }
+    @discardableResult public func take(_ listening: Listening) -> () -> Void {
+        guard let book = state.book, let old = state.listening else { return {} }
+        let oldProgress = progress
         state.listening = listening
         if listening.place == old.place, listening.cycle == old.cycle {
             progress.reach(listening.furthest)
@@ -497,16 +498,21 @@ public struct PlayerState: Equatable, Sendable {
         }
         if state.needsConfirmation != progress.needsConfirmation { state.needsConfirmation = progress.needsConfirmation }
         if state.isPlaying, pendingSeek == nil, listening.ratePercent != old.ratePercent { player.rate = Float(listening.ratePercent) / 100 }
+        return { [self] in
+            take(old)
+            progress = oldProgress
+            state.needsConfirmation = progress.needsConfirmation
+        }
     }
 
     /// **Cofnij** to a place from the history. The current one takes its position there.
-    public func undo(_ entry: HistoryEntry, finishedAtMs: Int64?) {
+    public func undo(_ entry: HistoryEntry, finishedAtMs: Int64?, cycleFurthest: TrackPosition?) {
         let wasPlaying = state.isPlaying
         pause()
         capture()
         guard let book = state.book, let old = state.listening else { return }
         var next = old
-        next.undo(entry, finishedAtMs: finishedAtMs, by: store.installation, nowMs: now())
+        next.undo(entry, finishedAtMs: finishedAtMs, cycleFurthest: cycleFurthest, by: store.installation, nowMs: now())
         take(next)
         store.save(book, next, old.isUntouched ? [] : [old.history(nowMs: now())], isPlaying: false)
         onChange(.moved)

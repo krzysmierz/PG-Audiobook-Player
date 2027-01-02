@@ -35,6 +35,7 @@ Dwa urządzenia, które bez połączenia zaimportują te same pliki, nadadzą wi
 
 - Ten sam odcisk przy różnych `uid` oznacza to samo wydanie, na przykład gdy jedno urządzenie najpierw miało niepełny folder. Mac przyjmuje `uid` telefonu. Gdy urządzenie zna już to wydanie z katalogu drugiego, łączy z nim swój wpis, gdy tylko ma komplet plików. Porzucone `uid` staje się usunięciem, żeby nie zostało na drugim urządzeniu jako książka bez plików.
 - `uid` przeżywa podmianę pliku, więc o scaleniu dwóch wpisów na jednym urządzeniu decydują tylko bieżące skróty. Scalenie przenosi cykle, ukończenia i historię obu wpisów.
+- Gdy obliczone `uid` ma już książka z podmienionymi plikami, nowa dostaje jego skrót. Oba urządzenia wyliczą ten sam.
 - Ręczne powiązanie różnych nagrań to pole `linked`. Pozwala pokazać miejsce z drugiego urządzenia, ale go nie przenosi (D-03).
 - Wydanie bez kompletu skrótów nie ma `uid`. Działa lokalnie, a eksport i synchronizacja je pomijają i to pokazują.
 
@@ -49,7 +50,7 @@ PoC wymaga 30 s po każdym skoku poza postęp. W produkcie regułę określa [`p
 
 ## Uzgadnianie wspólnych danych
 
-Bieżące miejsce, cykl i prędkość nadal uzgadnia `STATE` według [kontraktu](../poc/KONTRAKT.md#stan-i-rewizje). Ten rozdział obejmuje resztę: katalog, okładki, korekty, rozdziały, zakończone cykle, historię, ustawienia i usunięcia.
+Bieżące miejsce, cykl i prędkość nadal uzgadnia `STATE` według [kontraktu](../poc/KONTRAKT.md#stan-i-rewizje). Domyślna prędkość inna niż 1,0× liczy się przy imporcie jako własna zmiana, bo różnych prędkości bez rewizji nie dałoby się uzgodnić. Ten rozdział obejmuje resztę: katalog, okładki, korekty, rozdziały, zakończone cykle, historię, ustawienia i usunięcia.
 
 ### Przebieg
 
@@ -57,7 +58,7 @@ Każda zmiana wspólnego rekordu dostaje następny lokalny numer `seq`. **Odbior
 
 1. `HELLO` podaje identyfikator instalacji i ostatnie numery przyjęte od każdej instalacji drugiej strony, bo telefon wysyła go, zanim pozna instalację Maca. Dla nieznanej instalacji numerem jest zero.
 2. Każda strona wysyła w `SHARED` rekordy z wyższym numerem, porcjami do 512 kB, najpierw wydania. Następną porcję wysyła po `SHARED_ACK`, czyli po trwałym zapisie.
-3. Tylko ostatnia porcja podaje nowy numer. Po zerwaniu seria zaczyna się od początku, a powtórzone rekordy mają równe rewizje i niczego nie zmieniają.
+3. Tylko ostatnia porcja podaje nowy numer oraz ten, od którego zaczęła się seria. Po zerwaniu seria zaczyna się od początku, a powtórzone rekordy mają równe rewizje i niczego nie zmieniają.
 4. Brakujące okładki odbiorca pobiera pojedynczo przez `COVER_GET` i `COVER`, zanim zapisze i potwierdzi porcję. Pobrane zostają po zerwaniu połączenia.
 5. Dopiero potem urządzenia wymieniają `STATE`, bo odcisk musi już uwzględniać wspólną kolejność. Stan wysyła strona, która ma potwierdzoną ostatnią własną porcję i zapisaną ostatnią cudzą.
 
@@ -65,7 +66,7 @@ Pierwsza seria w połączeniu podaje też, które książki nadawca może teraz 
 
 W trakcie połączenia zmiany idą od razu tym samym komunikatem. Rozmiar wiadomości, sprawdzanie zakresów i brak ścieżek dostępu obowiązują jak w kontrakcie. Lista plików zawiera skrót, długość i rozmiar, bez nazw. Rekord wydania podaje też rewizję słuchania, potrzebną do oceny [usunięcia](#usunięcie-książki). Okładka ma najwyżej 500 kB.
 
-Rozdział, cykl lub wpis historii wskazujący plik, którego odbiorca nie ma na liście, zostaje pominięty. Gdy lista plików wydania się zmieni albo drugie urządzenie rozpocznie nowy cykl, urządzenie zeruje przyjęty numer i przy następnym połączeniu dostaje wszystko od nowa. Bez tego data ukończenia poprzedniego cyklu, pominięta, dopóki był bieżący, nie dotarłaby nigdy.
+Rozdział, cykl lub wpis historii wskazujący plik, którego odbiorca nie ma na liście, zostaje pominięty. Gdy lista plików wydania się zmieni albo drugie urządzenie rozpocznie nowy cykl, urządzenie zeruje przyjęty numer i przy następnym połączeniu dostaje wszystko od nowa. Bez tego data ukończenia poprzedniego cyklu, pominięta, dopóki był bieżący, nie dotarłaby nigdy. Seria, która zaczęła się przed wyzerowaniem, nie ustawia już numeru. Odwrotnie działa to samo: gdy książka odzyska komplet skrótów albo zostanie mimo usunięcia, wszystkie jej rekordy dostają nowe numery.
 
 ### Reguły
 
@@ -81,7 +82,7 @@ Rekordy z rewizją porównuje się jak pozycje. Zmiana jednostronna przechodzi z
 | Dane odczytane z plików | Nie ma konfliktu: urządzenie z kopią używa własnych, urządzenie bez kopii otrzymanych. Gdy własne pliki nie mają rozdziałów, na przykład z braku CUE, używa otrzymanych. |
 | Dostępność | Każde urządzenie podaje tylko własną. |
 
-**Zmiana wobec wersji 1 kontraktu.** Skoro historia jest wspólna, zastąpione miejsce zapisuje urządzenie, które je zmieniło, a odbiorca zmiany jednostronnej już go nie dopisuje. Autor zawsze zna to miejsce, bo inaczej zmiana nie byłaby jednostronna. Miejsce przegrane w konflikcie nadal zapisuje strona, która je traci.
+**Zmiana wobec wersji 1 kontraktu.** Skoro historia jest wspólna, zastąpione miejsce zapisuje urządzenie, które je zmieniło, a odbiorca zmiany jednostronnej już go nie dopisuje. Autor zawsze zna to miejsce, bo inaczej zmiana nie byłaby jednostronna. Miejsce przegrane w konflikcie nadal zapisuje strona, która je traci. Gdy telefon zacznie grać, zanim dostanie wynik z miejscem Maca, zostaje przy swoim i sam zapisuje miejsce Maca, bo tylko on o tym wie.
 
 ### Usunięcie książki
 
