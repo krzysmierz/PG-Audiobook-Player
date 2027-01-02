@@ -27,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ import pg.audiobook.app.ui.date
 import pg.audiobook.app.ui.isDark
 import pg.audiobook.app.ui.palette
 import pg.audiobook.app.ui.polish
+import pg.audiobook.app.ui.rememberCodeScanner
 import pg.audiobook.app.ui.rememberPlace
 import pg.audiobook.library.DatabaseProblem
 import pg.audiobook.media.BookPlayer
@@ -121,6 +123,9 @@ fun App(model: AppModel) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val isDark = isDark(theme)
+    // The camera covers the app, which ends a paused player and with it `Main`. The scanned code has to outlive both.
+    val dialog = remember { mutableStateOf<Dialog?>(null) }
+    val scanCode = rememberCodeScanner(model.mac) { dialog.value = it }
     SideEffect {
         (context as? ComponentActivity)?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -136,14 +141,14 @@ fun App(model: AppModel) {
             when (val now = startup) {
                 Startup.Opening -> Unit
                 is Startup.Blocked -> BlockedPage(model, now)
-                Startup.Ready -> if (running != null && shown != null) Main(model, running, shown)
+                Startup.Ready -> if (running != null && shown != null) Main(model, running, shown, dialog, scanCode)
             }
         }
     }
 }
 
 @Composable
-private fun Main(model: AppModel, player: BookPlayer, shelf: Shelf) {
+private fun Main(model: AppModel, player: BookPlayer, shelf: Shelf, dialog: MutableState<Dialog?>, scanCode: () -> Unit) {
     val scope = rememberCoroutineScope()
     // Turning the phone in the system screen creates this one anew.
     var use by rememberSaveable { mutableStateOf<FolderUse?>(null) }
@@ -154,7 +159,7 @@ private fun Main(model: AppModel, player: BookPlayer, shelf: Shelf) {
     }
     var saved by rememberSaveable { mutableStateOf(if (model.local.lastBook != null) Page.PLAYER else Page.LIBRARY) }
     val navigation = remember(player) {
-        Navigation(model, player, scope, saved) {
+        Navigation(model, player, scope, saved, dialog, scanCode) {
             use = it
             picker.launch(null)
         }
