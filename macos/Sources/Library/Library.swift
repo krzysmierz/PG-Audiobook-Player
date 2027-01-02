@@ -115,6 +115,9 @@ public final class Library: @unchecked Sendable {
             self.joined = [:]
             let installation = try self.database.use { try $0.one("SELECT installation FROM meta") { $0[0] as String } }
             self.ownInstallation.withLock { $0 = installation! }
+            // For books imported before their speeds had revisions, and before the player opens one of them. If the disk
+            // refuses, the next start tries again.
+            try? self.database.use { session in try session.transaction { try self.claimRates(session) } }
         }
         didChange.yield()
     }

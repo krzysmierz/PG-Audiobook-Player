@@ -187,9 +187,11 @@ abstract class InteropTest {
 
     /** Nothing came or went for a while. */
     protected fun quiet() {
+        val end = System.nanoTime() + 20_000_000_000
         var count = -1
         while (count != sent.size + received.size) {
             count = sent.size + received.size
+            check(System.nanoTime() < end) { "The devices never stop\nsent: ${sent.size}\nreceived: ${received.size}" }
             Thread.sleep(250)
         }
     }

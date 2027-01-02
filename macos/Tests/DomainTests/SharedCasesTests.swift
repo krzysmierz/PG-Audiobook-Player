@@ -209,6 +209,12 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
             return listening
         }
     }
+    struct PastCase: Decodable {
+        let furthest: TrackPosition
+        let finishedAtMs: Int64?
+
+        var cycle: PastCycle { PastCycle(furthest: furthest, finishedAtMs: finishedAtMs) }
+    }
     struct Case: Decodable {
         let name, by: String
         let operation: Operation
@@ -222,6 +228,8 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
         let entry: EntryCase?
         let finishedAtMs: Int64?
         let cycleFurthest: TrackPosition?
+        /// What is known here about the cycle of `state`.
+        let past: PastCase?
         let winner: Side?
         let proposed: StateCase?
         let remembered: [EntryCase]?
@@ -238,8 +246,8 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
             }
         #expect(remembered == (c.remembered ?? []).map(\.entry), "\(c.name)")
         switch c.operation {
-        case .adopt: listening.adopt(state, by: c.by, nowMs: c.nowMs)
-        case .set: listening.set(state, by: c.by, nowMs: c.nowMs)
+        case .adopt: listening.adopt(state, past: c.past?.cycle, by: c.by, nowMs: c.nowMs)
+        case .set: listening.set(state, past: c.past?.cycle, by: c.by, nowMs: c.nowMs)
         case .keep: listening.keepPlace(after: state, by: c.by)
         case .undo: listening.undo(try #require(c.entry).entry, finishedAtMs: c.finishedAtMs, cycleFurthest: c.cycleFurthest, by: c.by, nowMs: c.nowMs)
         case .propose:

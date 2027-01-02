@@ -35,7 +35,7 @@ Dwa urządzenia, które bez połączenia zaimportują te same pliki, nadadzą wi
 
 - Ten sam odcisk przy różnych `uid` oznacza to samo wydanie, na przykład gdy jedno urządzenie najpierw miało niepełny folder. Mac przyjmuje `uid` telefonu. Gdy urządzenie zna już to wydanie z katalogu drugiego, łączy z nim swój wpis, gdy tylko ma komplet plików. Porzucone `uid` staje się usunięciem, żeby nie zostało na drugim urządzeniu jako książka bez plików.
 - `uid` przeżywa podmianę pliku, więc o scaleniu dwóch wpisów na jednym urządzeniu decydują tylko bieżące skróty. Scalenie przenosi cykle, ukończenia i historię obu wpisów.
-- Gdy obliczone `uid` ma już książka z podmienionymi plikami, nowa dostaje jego skrót. Oba urządzenia wyliczą ten sam.
+- Gdy obliczone `uid` ma już książka z podmienionymi plikami, nowa dostaje jego skrót. Gdy pod tym `uid` telefon ma pliki tej nowej, Mac zamienia nazwy obu książek.
 - Ręczne powiązanie różnych nagrań to pole `linked`. Pozwala pokazać miejsce z drugiego urządzenia, ale go nie przenosi (D-03).
 - Wydanie bez kompletu skrótów nie ma `uid`. Działa lokalnie, a eksport i synchronizacja je pomijają i to pokazują.
 
@@ -77,8 +77,8 @@ Rekordy z rewizją porównuje się jak pozycje. Zmiana jednostronna przechodzi z
 | Pole metadanych, okładka, **Odłożona**, ustawienie | Osobne pola łączą się bez konfliktu. W tym samym polu obowiązuje wartość z telefonu, tak jak prędkość w K-4. |
 | Rozdział | Osobne rozdziały łączą się. W tym samym obowiązuje telefon, ale edycja wygrywa z usunięciem. |
 | Kolejność ścieżek | Uzgadnia się tylko przy tym samym zestawie skrótów. Obowiązuje telefon, także gdy automatyczny import ustalił różną kolejność i obie rewizje są puste. Miejsca zostają przy swoich plikach. Przy innym zestawie każde urządzenie z kopią zachowuje własną listę, a pozycji pilnuje D-03. |
-| Zakończone cykle | Suma. Zakończony cykl się nie zmienia. |
-| Historia | Suma wpisów. **Cofnij** oznacza wpis jako użyty, a oznaczenia nie da się zdjąć. Wpisy starsze niż 90 dni każda strona usuwa sama. |
+| Zakończone cykle | Suma. Zakończony cykl się nie zmienia. Gdy drugie urządzenie wróci przez **Cofnij** do cyklu, o którym tutaj wiadomo więcej, zostaje większy postęp i data ukończenia, a wynik wraca jako nowa zmiana. |
+| Historia | Suma wpisów. Wpis zostaje przy swojej książce, dopóki ona tu istnieje, także gdy drugie urządzenie scaliło ją z inną. **Cofnij** oznacza wpis jako użyty, a oznaczenia nie da się zdjąć. Wpisy starsze niż 90 dni każda strona usuwa sama. |
 | Dane odczytane z plików | Nie ma konfliktu: urządzenie z kopią używa własnych, urządzenie bez kopii otrzymanych. Gdy własne pliki nie mają rozdziałów, na przykład z braku CUE, używa otrzymanych. |
 | Dostępność | Każde urządzenie podaje tylko własną. |
 

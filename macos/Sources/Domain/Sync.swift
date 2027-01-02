@@ -153,12 +153,15 @@ public struct SyncedBook: Equatable, Sendable {
     public var isOpen = false
     public var isPlaying = false
     public var conflict = Conflict()
+    /// By their names.
+    public let cycles: [String: PastCycle]
 
     public init(
-        uid: String, copy: String?, hashes: [String], durationsMs: [Int64?], hasCopy: Bool, listening: Listening, conflict: Conflict = Conflict()
+        uid: String, copy: String?, hashes: [String], durationsMs: [Int64?], hasCopy: Bool, listening: Listening, conflict: Conflict = Conflict(),
+        cycles: [String: PastCycle] = [:]
     ) {
         (self.uid, self.copy, self.hashes, self.durationsMs) = (uid, copy, hashes, durationsMs)
-        (self.hasCopy, self.listening, self.conflict) = (hasCopy, listening, conflict)
+        (self.hasCopy, self.listening, self.conflict, self.cycles) = (hasCopy, listening, conflict, cycles)
     }
 
     public func state(nowMs: Int64) -> BookState {
@@ -274,8 +277,9 @@ public func settleOnMac(
         result.answers = true
     case .older where !book.isPlaying:
         if lostToPhone { result.change.history = book.listening.losing(to: theirs, nowMs: nowMs) }
-        book.listening.adopt(theirs, by: me, nowMs: nowMs)
+        book.listening.adopt(theirs, past: book.cycles[theirs.cycle], by: me, nowMs: nowMs)
         result.acknowledges = true
+        if book.listening.revision != theirs.revision { result.answers = true }
     case .older, .independent:
         // Listening here is a change of its own, also before its first periodic save.
         if order == .older { book.listening.touch(by: me) }
@@ -328,6 +332,9 @@ public enum Saving<Result: Sendable>: Sendable {
 
     /// The book in the player with its newest place. Nil without one, or until its files have been read.
     func open() async -> SyncedBook?
+    /// The book in the player at this moment, with an ID of this device for `uid(of:)`.
+    var openId: Int64? { get }
+    func uid(of id: Int64) async -> String?
     /// Also a book that `open` does not know.
     var isPlaying: Bool { get }
     func find(_ uid: String) async -> SyncedBook?

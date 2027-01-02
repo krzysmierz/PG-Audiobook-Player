@@ -10,6 +10,7 @@ import pg.audiobook.domain.Book
 import pg.audiobook.domain.Conflict
 import pg.audiobook.domain.Copies
 import pg.audiobook.domain.FIRST_CYCLE
+import pg.audiobook.domain.PastCycle
 import pg.audiobook.domain.RecordChange
 import pg.audiobook.domain.Revision
 import pg.audiobook.domain.RewindRule
@@ -29,6 +30,7 @@ import pg.audiobook.domain.Side
 import pg.audiobook.domain.SyncChange
 import pg.audiobook.domain.SyncResult
 import pg.audiobook.domain.SyncedBook
+import pg.audiobook.domain.TrackPosition
 import pg.audiobook.domain.copyFingerprint
 import pg.audiobook.domain.removes
 import pg.audiobook.domain.settleOrder
@@ -80,7 +82,11 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
             Conflict(it.textOrNull(0), it.textOrNull(1)?.let(json::decodeFromString))
         }
         val copy = one("SELECT fingerprint FROM edition WHERE id = ?", id) { it.textOrNull(0) }
-        return book to SyncedBook(uid, copy, hashes(id).map { it.orEmpty() }, book.durationsMs, hasCopy(id), book.listening, conflict = conflict)
+        val tracks = book.tracks.withIndex().associate { (index, track) -> track.id to index }
+        val cycles = all("SELECT id, furthest_track, furthest_ms, finished_at FROM cycle WHERE edition_id = ? AND id <> ?", id, book.listening.cycle) {
+            it.getText(0) to PastCycle(TrackPosition(tracks.getValue(it.getLong(1)), it.getLong(2)), it.longOrNull(3))
+        }.toMap()
+        return book to SyncedBook(uid, copy, hashes(id).map { it.orEmpty() }, book.durationsMs, hasCopy(id), book.listening, conflict = conflict, cycles = cycles)
     }
 
     /** Reads, decides and saves as one step. Null from [edit] changes nothing. */
@@ -253,15 +259,17 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
     /** Saves the whole part together with the number that came with it. */
     suspend fun apply(part: SharedPart, from: String) = library.write {
         run("INSERT OR IGNORE INTO received (installation, seq) VALUES (?, 0)", from)
-        // For books imported before the speeds had revisions.
-        library.run { claimRates() }
         part.editions.forEach { take(it) }
         part.overrides.forEach { take(it) }
         part.chapters.forEach { take(it) }
         part.cycles.forEach { take(it) }
-        part.history.forEach { take(it) }
         part.settings.forEach { take(it) }
+        // Before the history, because entries of a merged book here can come back under the name of the other one.
+        val known = if (part.removals.isEmpty()) emptyMap() else all("SELECT id, undone FROM history") { it.getText(0) to it.getBoolean(1) }.toMap()
         part.removals.forEach { take(it) }
+        part.history.forEach { take(it, known[it.id] == true) }
+        // The entries of a removed book could have come in an earlier part, when they still belonged to it.
+        if (known.keys.any { one("SELECT 1 FROM history WHERE id = ?", it) { row -> row.getLong(0) } == null }) library.run { receiveAgain() }
         if (part.areCopiesComplete) run("UPDATE edition SET partner_copy = 'none'")
         part.copies.forEach { (uid, copies) -> run("UPDATE edition SET partner_copy = ? WHERE uid = ?", copies.name.lowercase(), uid) }
         // Not for a series that began before [receiveAgain], because it lacks what has to come again.
@@ -275,8 +283,9 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
             if (removes(removal, theirs.listening, hasCopy = false)) return
             run("DELETE FROM removal WHERE uid = ?", theirs.uid)
         }
-        val hashes = theirs.tracks.map { it.hash }
-        val id = idOf(theirs.uid) ?: one("SELECT id FROM edition WHERE fingerprint = ?", copyFingerprint(hashes)) { it.getLong(0) }?.also {
+        val copy = copyFingerprint(theirs.tracks.map { it.hash })
+        if (side == Side.MAC) giveName(theirs.uid, copy)
+        val id = idOf(theirs.uid) ?: one("SELECT id FROM edition WHERE fingerprint = ?", copy) { it.getLong(0) }?.also {
             // The same files under two names. The name from the phone holds, so the phone waits for the Mac to take it.
             if (side == Side.PHONE) return
             rename(it, theirs.uid)
@@ -337,6 +346,24 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
         library.run { leaveName(edition) }
         run("UPDATE edition SET uid = ? WHERE id = ?", uid, edition)
         library.run { renumber(edition) }
+    }
+
+    /**
+     * Two books here, and the one with another set of files holds the name that the phone uses for the files of the second.
+     * They exchange their names, because only the same files can share a place (D-03).
+     */
+    private fun Session.giveName(uid: String, copy: String?) {
+        val holder = one("SELECT id FROM edition WHERE uid = ? AND fingerprint IS NOT ?", uid, copy) { it.getLong(0) }?.takeIf { hasCopy(it) } ?: return
+        val (same, name) = one("SELECT id, uid FROM edition WHERE fingerprint = ? AND uid IS NOT NULL", copy) { it.getLong(0) to it.getText(1) } ?: return
+        if (!hasCopy(same)) return
+        run("UPDATE edition SET uid = NULL WHERE id = ?", holder)
+        run("UPDATE edition SET uid = ? WHERE id = ?", uid, same)
+        run("UPDATE edition SET uid = ? WHERE id = ?", name, holder)
+        library.run {
+            renumber(holder)
+            renumber(same)
+            receiveAgain()
+        }
     }
 
     private fun Session.leave(uid: String, title: String, revision: Revision) = run(
@@ -460,20 +487,19 @@ class SharedLibrary(private val library: Library, private val side: Side, privat
         if (isFurther) run("UPDATE cycle SET furthest_track = ?, furthest_ms = ? WHERE edition_id = ? AND id = ?", track, theirs.furthest.offsetMs, id, theirs.id)
     }
 
-    private fun Session.take(theirs: SharedHistory) {
+    private fun Session.take(theirs: SharedHistory, wasUndone: Boolean) {
         val id = idOf(theirs.uid) ?: return
-        val mine = one("SELECT undone, edition_id FROM history WHERE id = ?", theirs.id) { it.getBoolean(0) to it.getLong(1) }
-        val isUndone = theirs.isUndone || mine?.first == true
-        if (mine?.second == id) {
-            if (isUndone != mine.first) run("UPDATE history SET undone = 1, seq = ? WHERE id = ?", nextSeq(), theirs.id)
+        val mine = one("SELECT undone FROM history WHERE id = ?", theirs.id) { it.getBoolean(0) }
+        if (mine != null) {
+            // It stays with its book here, also when the other device has merged that book into another one.
+            if (theirs.isUndone && !mine) run("UPDATE history SET undone = 1, seq = ? WHERE id = ?", nextSeq(), theirs.id)
             return
         }
         if (theirs.atMs < now() - HISTORY_MS) return
-        // An entry of another book here has followed its book into this one on the other device.
         run(
-            "INSERT OR REPLACE INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, undone, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, undone, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             theirs.id, id, theirs.cycle, track(id, theirs.place) ?: return, theirs.place.offsetMs, track(id, theirs.furthest) ?: return, theirs.furthest.offsetMs,
-            theirs.atMs, isUndone, nextSeq(),
+            theirs.atMs, theirs.isUndone || wasUndone, nextSeq(),
         )
     }
 

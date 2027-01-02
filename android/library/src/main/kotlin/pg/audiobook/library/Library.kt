@@ -1,5 +1,7 @@
 package pg.audiobook.library
 
+import android.util.Log
+import androidx.sqlite.SQLiteException
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +100,12 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         open()
         joined.clear()
         installation = database.session.one("SELECT installation FROM meta") { it.getText(0) }!!
+        try {
+            // For books imported before their speeds had revisions, and before the player opens one of them.
+            database.session.run { transaction { claimRates() } }
+        } catch (e: SQLiteException) {
+            Log.w("Library", "The disk refused, so the next start tries again", e)
+        }
         changed()
     }
 

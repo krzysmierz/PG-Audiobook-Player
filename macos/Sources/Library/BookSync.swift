@@ -19,15 +19,14 @@ import os
     }
 
     public var installation: String { library.installation }
+    public var openId: Int64? { player.openBook?.id }
+    public func uid(of id: Int64) async -> String? { await attempt { try await self.shared.uid(of: id) } ?? nil }
     public var isPlaying: Bool { player.isPlaying }
     public func pause() { player.pause() }
 
     public func open() async -> SyncedBook? {
-        guard let id = player.openBook?.id else { return nil }
-        return await attempt { () async throws -> SyncedBook? in
-            guard let uid = try await self.shared.uid(of: id) else { return nil }
-            return await self.find(uid)
-        } ?? nil
+        guard let id = openId, let uid = await uid(of: id) else { return nil }
+        return await find(uid)
     }
 
     public func find(_ uid: String) async -> SyncedBook? {

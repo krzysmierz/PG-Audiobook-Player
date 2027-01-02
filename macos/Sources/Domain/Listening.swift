@@ -91,17 +91,19 @@ public struct Listening: Equatable, Sendable {
 
     // MARK: Changes from the other device
 
-    /// The change belongs to the other device, unless this one has made another since.
-    public mutating func adopt(_ state: BookState, by installation: String, nowMs: Int64) {
-        take(state, nowMs)
+    /// The change belongs to the other device, unless this one has made another since or knows more about the cycle from `past`.
+    public mutating func adopt(_ state: BookState, past: PastCycle?, by installation: String, nowMs: Int64) {
+        let isOtherCycle = state.cycle != cycle
+        take(state, past, nowMs)
         revision = revision.joined(with: state.revision)
         spent = max(spent, revision[installation])
-        if revision != state.revision { touch(by: installation) }
+        let knowsMore = isOtherCycle && (furthest != state.furthest || finishedAtMs != state.finishedAtMs)
+        if revision != state.revision || knowsMore { touch(by: installation) }
     }
 
     /// **Synchronizuj** from the other device.
-    public mutating func set(_ state: BookState, by installation: String, nowMs: Int64) {
-        take(state, nowMs)
+    public mutating func set(_ state: BookState, past: PastCycle?, by installation: String, nowMs: Int64) {
+        take(state, past, nowMs)
         revision = revision.joined(with: state.revision)
         touch(by: installation)
     }
@@ -130,13 +132,15 @@ public struct Listening: Equatable, Sendable {
 
     public func isSamePlace(as state: BookState) -> Bool { cycle == state.cycle && place == state.place }
 
-    private mutating func take(_ state: BookState, _ nowMs: Int64) {
-        furthest = state.cycle == cycle ? max(furthest, state.furthest) : state.furthest
+    /// The other device can go back to a cycle before it has learned how that cycle ended here, in `past`.
+    private mutating func take(_ state: BookState, _ past: PastCycle?, _ nowMs: Int64) {
+        let past = state.cycle == cycle ? PastCycle(furthest: furthest, finishedAtMs: nil) : past
+        furthest = max(state.furthest, past?.furthest ?? state.furthest)
         cycle = state.cycle
         place = state.place
         interruption = state.interruption
         pausedAtMs = nowMs - state.pausedMs
-        finishedAtMs = state.finishedAtMs
+        finishedAtMs = state.finishedAtMs ?? past?.finishedAtMs
     }
 
     /// Marks the current place as a change of its own.
@@ -148,6 +152,14 @@ public struct Listening: Equatable, Sendable {
 
 extension TrackPosition {
     fileprivate func isAlmost(_ other: TrackPosition) -> Bool { track == other.track && abs(offsetMs - other.offsetMs) <= samePlaceMs }
+}
+
+/// What this device knows about a cycle other than the current one.
+public struct PastCycle: Equatable, Sendable {
+    public let furthest: TrackPosition
+    public let finishedAtMs: Int64?
+
+    public init(furthest: TrackPosition, finishedAtMs: Int64?) { (self.furthest, self.finishedAtMs) = (furthest, finishedAtMs) }
 }
 
 /// A place that **Cofnij** can return to.

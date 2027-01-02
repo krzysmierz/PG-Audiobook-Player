@@ -709,5 +709,13 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         try mp3("Lalka/01.mp3", "a")
         try await importer.refresh(source())
         #expect(try await book("Lalka").listening.ratePercent == 150)
+        let own = Revision([library.installation: 1])
+        #expect(try await book("Lalka").listening.rateRevision == own)
+
+        // From an app that did not count the default speed as a change yet.
+        try await library.write { try $0.run("UPDATE listening SET rate_revision = '{}'") }
+        library.closeNow()
+        try await library.open()
+        #expect(try await book("Lalka").listening.rateRevision == own)
     }
 }

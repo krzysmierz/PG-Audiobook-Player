@@ -67,9 +67,14 @@ public final class SharedLibrary: Sendable {
             Conflict(question: $0[0], proposal: try ($0[1] as String?).map { try fromJson($0) })
         }
         let copy = try session.one("SELECT fingerprint FROM edition WHERE id = ?", id) { $0[0] as String? }
+        let index = Dictionary(uniqueKeysWithValues: book.tracks.enumerated().map { ($1.id, $0) })
+        let cycles = try session.all("SELECT id, furthest_track, furthest_ms, finished_at FROM cycle WHERE edition_id = ? AND id <> ?", id, book.listening.cycle) {
+            ($0[0] as String, PastCycle(furthest: TrackPosition(track: index[$0[1]]!, offsetMs: $0[2]), finishedAtMs: $0[3]))
+        }
         let synced = SyncedBook(
             uid: uid, copy: copy, hashes: try tracks(session, id).map { $0.hash ?? "" }, durationsMs: book.durationsMs,
-            hasCopy: try hasCopy(session, id), listening: book.listening, conflict: conflict ?? Conflict())
+            hasCopy: try hasCopy(session, id), listening: book.listening, conflict: conflict ?? Conflict(),
+            cycles: Dictionary(uniqueKeysWithValues: cycles))
         return (book, synced)
     }
 
@@ -295,15 +300,18 @@ public final class SharedLibrary: Sendable {
     public func apply(_ part: SharedPart, from installation: String) async throws {
         try await library.write { session in
             try session.run("INSERT OR IGNORE INTO received (installation, seq) VALUES (?, 0)", installation)
-            // For books imported before the speeds had revisions.
-            try self.library.claimRates(session)
             for record in part.editions { try self.take(session, record) }
             for record in part.overrides { try self.take(session, record) }
             for record in part.chapters { try self.take(session, record) }
             for record in part.cycles { try self.take(session, record) }
-            for record in part.history { try self.take(session, record) }
             for record in part.settings { try self.take(session, record) }
+            // Before the history, because entries of a merged book here can come back under the name of the other one.
+            let known = part.removals.isEmpty ? [] : try session.all("SELECT id, undone FROM history") { (id: $0[0] as String, isUndone: $0[1] as Bool) }
+            let undone = Set(known.filter(\.isUndone).map(\.id))
             for record in part.removals { try self.take(session, record) }
+            for record in part.history { try self.take(session, record, wasUndone: undone.contains(record.id)) }
+            // The entries of a removed book could have come in an earlier part, when they still belonged to it.
+            if try known.contains(where: { try !session.has("SELECT 1 FROM history WHERE id = ?", $0.id) }) { try self.library.receiveAgain(session) }
             if part.areCopiesComplete { try session.run("UPDATE edition SET partner_copy = 'none'") }
             for (uid, copies) in part.copies {
                 try session.run("UPDATE edition SET partner_copy = ? WHERE uid = ?", copies.rawValue.lowercased(), uid)
@@ -323,9 +331,10 @@ public final class SharedLibrary: Sendable {
             if removes(removal, listening: theirs.listening, hasCopy: false) { return }
             try session.run("DELETE FROM removal WHERE uid = ?", theirs.uid)
         }
+        let copy = copyFingerprint(theirs.tracks.map(\.hash))
+        if side == .mac { try giveName(session, theirs.uid, copy) }
         var found = try id(session, of: theirs.uid)
         if found == nil {
-            let copy = copyFingerprint(theirs.tracks.map(\.hash))
             if let same = try session.one("SELECT id FROM edition WHERE fingerprint = ?", copy, read: { $0[0] as Int64 }) {
                 // The same files under two names. The name from the phone holds, so the phone waits for the Mac to take it.
                 if side == .phone { return }
@@ -355,6 +364,20 @@ public final class SharedLibrary: Sendable {
             try replaceChapters(session, id, theirs.chapters)
         }
         if try editionRow(session, id) != before { try session.run("UPDATE edition SET seq = ? WHERE id = ?", try session.nextSeq(), id) }
+    }
+
+    /// Two books here, and the one with another set of files holds the name that the phone uses for the files of the second.
+    /// They exchange their names, because only the same files can share a place (D-03).
+    private func giveName(_ session: Session, _ uid: String, _ copy: String?) throws {
+        let holder = try session.one("SELECT id FROM edition WHERE uid = ? AND fingerprint IS NOT ?", uid, copy) { $0[0] as Int64 }
+        let same = try session.one("SELECT id, uid FROM edition WHERE fingerprint = ? AND uid IS NOT NULL", copy) { (id: $0[0] as Int64, uid: $0[1] as String) }
+        guard let holder, let same, try hasCopy(session, holder), try hasCopy(session, same.id) else { return }
+        try session.run("UPDATE edition SET uid = NULL WHERE id = ?", holder)
+        try session.run("UPDATE edition SET uid = ? WHERE id = ?", uid, same.id)
+        try session.run("UPDATE edition SET uid = ? WHERE id = ?", same.uid, holder)
+        try library.renumber(session, holder)
+        try library.renumber(session, same.id)
+        try library.receiveAgain(session)
     }
 
     private func known(_ session: Session, _ cover: String?) throws -> String? { try cover.flatMap { try hasCover(session, $0) ? $0 : nil } }
@@ -516,25 +539,24 @@ public final class SharedLibrary: Sendable {
         }
     }
 
-    private func take(_ session: Session, _ theirs: SharedHistory) throws {
+    private func take(_ session: Session, _ theirs: SharedHistory, wasUndone: Bool) throws {
         guard let id = try id(session, of: theirs.uid) else { return }
-        let mine = try session.one("SELECT undone, edition_id FROM history WHERE id = ?", theirs.id) { (isUndone: $0[0] as Bool, edition: $0[1] as Int64) }
-        if let mine, mine.edition == id {
-            if theirs.isUndone, !mine.isUndone {
+        if let isUndone = try session.one("SELECT undone FROM history WHERE id = ?", theirs.id, read: { $0[0] as Bool }) {
+            // It stays with its book here, also when the other device has merged that book into another one.
+            if theirs.isUndone, !isUndone {
                 try session.run("UPDATE history SET undone = 1, seq = ? WHERE id = ?", try session.nextSeq(), theirs.id)
             }
             return
         }
         guard theirs.atMs >= now() - historyMs, let place = try track(session, id, theirs.place), let furthest = try track(session, id, theirs.furthest)
         else { return }
-        // An entry of another book here has followed its book into this one on the other device.
         try session.run(
             """
-            INSERT OR REPLACE INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, undone, seq)
+            INSERT INTO history (id, edition_id, cycle, place_track, place_ms, furthest_track, furthest_ms, at, undone, seq)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             theirs.id, id, theirs.cycle, place, theirs.place.offsetMs, furthest, theirs.furthest.offsetMs, theirs.atMs,
-            theirs.isUndone || mine?.isUndone == true, try session.nextSeq())
+            theirs.isUndone || wasUndone, try session.nextSeq())
     }
 
     private func take(_ session: Session, _ theirs: SharedSetting) throws {

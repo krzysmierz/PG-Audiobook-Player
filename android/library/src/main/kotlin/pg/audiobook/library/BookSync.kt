@@ -25,13 +25,14 @@ class BookSync(
     private val onChanged: suspend (Long) -> Unit,
 ) : SyncedBooks {
     override val installation get() = library.installation
+    override val openId get() = player()?.openBook?.id
+    override suspend fun uidOf(id: Long) = attempt { shared.uidOf(id) }
     override val isPlaying get() = player()?.isActive == true
     override fun pause() = player()?.pause() ?: Unit
     override suspend fun isAdvancing() = player()?.isAdvancing() == true
 
     override suspend fun open(): SyncedBook? {
-        val id = player()?.openBook?.id ?: return null
-        return attempt { shared.uidOf(id) }?.let { find(it) }
+        return uidOf(openId ?: return null)?.let { find(it) }
     }
 
     override suspend fun find(uid: String): SyncedBook? {

@@ -116,6 +116,8 @@ data class SyncedBook(
     val uid: String, val copy: String?, val hashes: List<String>, val durationsMs: List<Long?>,
     /** Whether this device holds files of the edition, even if they cannot be reached now. */
     val hasCopy: Boolean, val listening: Listening, val isOpen: Boolean = false, val isPlaying: Boolean = false, val conflict: Conflict? = null,
+    /** By their names. */
+    val cycles: Map<String, PastCycle> = emptyMap(),
 ) {
     fun toState(nowMs: Long) = BookState(
         uid, copy, isOpen, listening.cycle, listening.revision, hashes.getOrNull(listening.place.track), listening.place,
@@ -162,7 +164,9 @@ fun settleOnPhone(mine: SyncedBook, theirs: BookState, me: String, nowMs: Long):
         Revision.Order.NEWER -> settled(withRate, !waitsForRate, true)
         // Listening here is a change of its own, also before its first periodic save.
         Revision.Order.OLDER -> if (mine.isPlaying) settled(withRate.touch(me), acknowledges = false, answers = true)
-        else settled(withRate.adopt(theirs, me, nowMs), !waitsForRate, tellsRate)
+        else withRate.adopt(theirs, mine.cycles[theirs.cycle], me, nowMs).let { next ->
+            settled(next, !waitsForRate, tellsRate || next.revision.comparedTo(theirs.revision) != Revision.Order.EQUAL)
+        }
         Revision.Order.INDEPENDENT -> settled(withRate, acknowledges = false, answers = true)
     }
 }
@@ -198,6 +202,10 @@ interface SyncedBooks {
 
     /** The book in the player with its newest place. Null without one, or until its files have been read. */
     suspend fun open(): SyncedBook?
+
+    /** The book in the player at this moment, with an ID of this device for [uidOf]. */
+    val openId: Long?
+    suspend fun uidOf(id: Long): String?
 
     /** Also a book that [open] does not know. */
     val isPlaying: Boolean

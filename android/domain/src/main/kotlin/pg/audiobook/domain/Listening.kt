@@ -64,15 +64,16 @@ data class Listening(
 
     // Changes from the other device
 
-    /** The change belongs to the other device, unless this one has made another since. */
-    fun adopt(state: BookState, by: String, nowMs: Long): Listening {
+    /** The change belongs to the other device, unless this one has made another since or knows more about the cycle from [past]. */
+    fun adopt(state: BookState, past: PastCycle?, by: String, nowMs: Long): Listening {
         val both = revision.joinedWith(state.revision)
-        val taken = taking(state, nowMs).copy(revision = both, spent = maxOf(spent, both[by]))
-        return if (both.comparedTo(state.revision) == Revision.Order.EQUAL) taken else taken.touch(by)
+        val taken = taking(state, past, nowMs).copy(revision = both, spent = maxOf(spent, both[by]))
+        val knowsMore = state.cycle != cycle && (taken.furthest != state.furthest || taken.finishedAtMs != state.finishedAtMs)
+        return if (both.comparedTo(state.revision) == Revision.Order.EQUAL && !knowsMore) taken else taken.touch(by)
     }
 
     /** **Synchronizuj** from the other device. */
-    fun set(state: BookState, by: String, nowMs: Long) = taking(state, nowMs).copy(revision = revision.joinedWith(state.revision)).touch(by)
+    fun set(state: BookState, past: PastCycle?, by: String, nowMs: Long) = taking(state, past, nowMs).copy(revision = revision.joinedWith(state.revision)).touch(by)
 
     /** Accepts a joint result without leaving the place where this device is listening. */
     fun keepPlace(after: BookState, by: String) = copy(
@@ -86,9 +87,11 @@ data class Listening(
 
     fun isSamePlace(state: BookState) = cycle == state.cycle && place == state.place
 
-    private fun taking(state: BookState, nowMs: Long) = copy(
-        furthest = if (state.cycle == cycle) maxOf(furthest, state.furthest) else state.furthest, cycle = state.cycle, place = state.place,
-        interruption = state.interruption, pausedAtMs = nowMs - state.pausedMs, finishedAtMs = state.finishedAtMs,
+    /** The other device can go back to a cycle before it has learned how that cycle ended here, in [past]. */
+    private fun taking(state: BookState, past: PastCycle?, nowMs: Long) = copy(
+        furthest = maxOf(state.furthest, (if (state.cycle == cycle) furthest else past?.furthest) ?: state.furthest), cycle = state.cycle,
+        place = state.place, interruption = state.interruption, pausedAtMs = nowMs - state.pausedMs,
+        finishedAtMs = state.finishedAtMs ?: past?.finishedAtMs.takeIf { state.cycle != cycle },
     )
 
     /** Marks the current place as a change of its own. */
@@ -99,6 +102,10 @@ data class Listening(
 }
 
 private fun TrackPosition.isAlmost(other: TrackPosition) = track == other.track && abs(offsetMs - other.offsetMs) <= SAME_PLACE_MS
+
+/** What this device knows about a cycle other than the current one. */
+@Serializable
+data class PastCycle(val furthest: TrackPosition, val finishedAtMs: Long? = null)
 
 /** A place that **Cofnij** can return to. */
 @Serializable

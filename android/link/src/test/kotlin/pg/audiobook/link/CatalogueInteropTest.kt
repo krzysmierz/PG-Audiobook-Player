@@ -194,6 +194,53 @@ class CatalogueInteropTest : InteropTest() {
     }
 
     @Test
+    fun `a book merged on one device and kept on the other ends with one exchange`() {
+        book(phoneFiles, "Lalka", "abc")
+        book(macFiles, "Lalka", "ab")
+        importBoth()
+        tell("open Lalka")
+        tell("listen 50000")
+        tell("seek 0 1000")
+        tell("close")
+        connectAndSettle()
+        disconnect()
+        book(macFiles, "Lalka", "abc")
+        book(macFiles, "Potop", "xy")
+        tell("import ${macFiles.path}")
+        book(phoneFiles, "Lalka 2", "ab")
+        phone.import(phoneFiles)
+        val short = runBlocking { phone.library.books() }.single { it.files == 2 && it.hasCopy }
+        phone.onMain {
+            phone.player.open(runBlocking { phone.library.book(short.id) }!!)
+            phone.player.seek(1, 3_000)
+        }
+        connectAndSettle()
+        assertEquals(3, mac().books.size)
+        assertEquals(TrackPosition(1, 3_000), mac().books.single { it.uid == short.uid }.place)
+        assertEquals(1, runBlocking { phone.library.history(short.id) }.count { it.entry.place == TrackPosition(0, 50_000) })
+    }
+
+    @Test
+    fun `the same files share their place also when another book holds their name`() {
+        book(phoneFiles, "Lalka", "ab")
+        book(macFiles, "Lalka", "ab")
+        importBoth()
+        book(macFiles, "Lalka", "abc")
+        tell("import ${macFiles.path}")
+        book(macFiles, "Lalka 2", "ab")
+        tell("import ${macFiles.path}")
+        tell("open Lalka 2")
+        tell("listen 50000")
+        connectAndSettle()
+        assertEquals(TrackPosition(0, 50_000), phone.book(runBlocking { phone.library.books() }.single { it.hasCopy }.title).listening.place)
+        assertEquals(2, mac().books.size)
+        assertEquals(2, runBlocking { phone.library.books() }.size)
+        disconnect()
+        connectAndSettle()
+        assertEquals(mac().books.mapNotNull { it.uid }.toSet(), runBlocking { phone.library.books() }.mapNotNull { it.uid }.toSet())
+    }
+
+    @Test
     fun `the place from before an accepted change of files reaches the other device`() {
         agree()
         val file = phoneFiles.resolve("Lalka/03.mp3")

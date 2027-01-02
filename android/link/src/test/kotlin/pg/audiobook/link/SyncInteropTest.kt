@@ -129,17 +129,44 @@ class SyncInteropTest : InteropTest() {
     }
 
     @Test
-    fun `the last place of a book goes over although another one is opened at once`() {
+    fun `going back to a cycle that ended on the other device does not take its end away`() {
+        agree()
+        seek(0, 1_000)
+        quiet()
+        disconnect()
+        tell("seek 2 20000")
+        listenOnMac(1_000)
+        tell("finish")
+        tell("cycle")
+        connect()
+        assertAgreed(0, 0)
+        val oldest = phone.history("Lalka").last()
+        phone.onMain {
+            phone.player.edit(remembers = true) { undo(oldest.entry, oldest.finishedAtMs, oldest.cycleFurthest, it, System.currentTimeMillis()) }
+            phone.player.onChange(PlayerChange.MOVED)
+        }
+        assertAgreed(1, 50_000, TrackPosition(2, 21_000))
+        assertTrue(theirs.isFinished)
+        disconnect()
+        connectAndSettle()
+        assertAgreed(1, 50_000, TrackPosition(2, 21_000))
+    }
+
+    @Test
+    fun `the last places of books go over although others are opened at once`() {
         agree()
         book(phoneFiles, "Potop", "xy")
+        book(phoneFiles, "Faraon", "vw")
         phone.import(phoneFiles)
         quiet()
-        val next = phone.book("Potop")
+        val (second, third) = phone.book("Potop") to phone.book("Faraon")
         phone.onMain {
             phone.player.listen(9_000)
-            phone.player.open(next)
+            phone.player.open(second)
+            phone.player.seek(1, 27_000)
+            phone.player.open(third)
         }
-        await("the last place") { theirs.place == TrackPosition(1, 59_000) }
+        await("the last places") { theirs.place == TrackPosition(1, 59_000) && onMac("Potop").place == TrackPosition(1, 27_000) }
     }
 
     @Test
@@ -307,6 +334,31 @@ class SyncInteropTest : InteropTest() {
     }
 
     @Test
+    fun `a result for files that have just changed is not taken`() {
+        agree()
+        disconnect()
+        listen(5_000)
+        listenOnMac(20_000)
+        book(phoneFiles, "inne", "d")
+        var changes = 0
+        beforeHandling = {
+            if (it.type == "RESOLVED" && !phone.player.isActive) {
+                phone.player.play()
+                phone.beforeChange = {
+                    if (++changes == 2) {
+                        phoneFiles.resolve("inne/01.mp3").renameTo(phoneFiles.resolve("Lalka/00.mp3"))
+                        phone.import(phoneFiles)
+                    }
+                }
+            }
+        }
+        connect()
+        await("the result") { changes >= 2 }
+        quiet()
+        assertEquals(emptyList(), history())
+    }
+
+    @Test
     fun `a playing device keeps its place against further progress`() {
         agree()
         disconnect()
@@ -436,17 +488,34 @@ class SyncInteropTest : InteropTest() {
     }
 
     @Test
-    fun `a place chosen just after the consent takes it back`() {
+    fun `anything that the user does during a confirmed sync takes the consent back`() {
         agree()
-        phone.onMain { phone.player.play() }
+        book(phoneFiles, "Potop", "xy")
+        phone.import(phoneFiles)
         quiet()
-        tell("sync")
-        await("the question") { mac().needsConfirmation }
-        var changes = 0
-        phone.beforeChange = { if (++changes == 3) phone.player.seek(2, 7_000) }
-        tell("confirm")
-        await("the refusal") { mac().notice == "refused(Optional(Domain.SyncRefusal.grantVoid))" }
-        assertEquals(TrackPosition(2, 7_000), mine.place)
+        val other = phone.book("Potop")
+        fun actDuringChange(number: Int, act: () -> Unit) {
+            phone.beforeChange = {}
+            phone.open("Lalka")
+            phone.onMain { phone.player.play() }
+            quiet()
+            tell("sync")
+            await("the question") { mac().needsConfirmation }
+            var changes = 0
+            phone.beforeChange = { if (++changes == number) act() }
+            tell("confirm")
+            await("the refusal") { mac().notice == "refused(Optional(Domain.SyncRefusal.grantVoid))" }
+            tell("seek 0 1000")
+            quiet()
+        }
+        for (number in 1..3) {
+            actDuringChange(number) {
+                phone.player.pause()
+                phone.player.seek(2, 7_000L + number)
+            }
+            assertTrue(TrackPosition(2, 7_000L + number) in history())
+            actDuringChange(number) { phone.player.open(other) }
+        }
     }
 
     @Test
