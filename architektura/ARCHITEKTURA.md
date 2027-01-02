@@ -18,7 +18,7 @@ Użytkownik otworzył etap 2 przed zamknięciem tych prób. Żadna nie blokuje p
 | --- | --- | --- |
 | Mac Pro z Intelem i macOS 14 | Xcode 27.3 nadal buduje aplikację uniwersalną | [Wycofuje obsługę Maców z Intelem](https://docs.flutter.dev/reference/supported-platforms) |
 | Dokładność MP3 (D-13) | Własny ekstraktor Media3 i koniec pliku w AVFoundation, sprawdzone w PoC | Ten sam kod natywny za dodatkową warstwą |
-| Integracje systemowe | Notch, widżet i słuchanie w tle działają w PoC. Pokrywa, uśpienie i powiadomienia mają kod bez prób na urządzeniach, a paska menu i klawiszy multimedialnych jeszcze nie ma. | Ten sam kod natywny za dodatkową warstwą |
+| Integracje systemowe | Notch, widżet i słuchanie w tle działają w PoC. Pokrywa, uśpienie i powiadomienia mają kod bez prób na urządzeniach, a paska menu jeszcze nie ma. | Ten sam kod natywny za dodatkową warstwą |
 | TLS z kluczem w Android Keystore i Secure Enclave, a bez niej w pliku | Działa w PoC | Ten sam kod natywny |
 | Pamięć na Macu podczas słuchania | 34–38 MB, cel 180 MB | Nie mierzono |
 | Powielony kod | Reguły w dwóch językach: 1 096 z 5 049 wierszy na Androidzie i 1 239 z 4 757 na Macu | Reguły i większość ekranów raz |
@@ -58,7 +58,7 @@ Drugi proces dostaje „database is locked”, więc regułę wymusza sama baza.
 
 **Te same pliki SQL na obu platformach.** Schemat powstaje z [`migracje/`](migracje/0001.sql). Room i podobne biblioteki opisują schemat klasami jednego języka, więc byłyby dwa opisy, a [eksport](DANE.md#eksport-i-import) wymaga jednego. Sterownik AndroidX wykonuje tylko pierwsze polecenie z podanego tekstu i nie zgłasza reszty. Dlatego każde polecenie kończy się średnikiem na końcu wiersza, a program dzieli plik i po migracji sprawdza `user_version`.
 
-**Poza bazą** pozostają klucze i dane pary, dzienniki, plik dla widżetu oraz punkty przewijania MP3. Te ostatnie zajęłyby według wyliczenia około 70 MB przy 5 000 plików po 24 min, a każda kopia bazy by je powielała. Leżą w pamięci podręcznej pod skrótem pliku i odtwarzają się w ułamku sekundy. Liczba ramek, czyli długość, jest w bazie.
+**Poza bazą** pozostają klucze i dane pary, dzienniki, plik dla widżetu oraz punkty przewijania MP3. Te ostatnie zajęłyby według wyliczenia około 70 MB przy 5 000 plików po 24 min, a każda kopia bazy by je powielała. Leżą w pamięci podręcznej pod skrótem pliku i odtwarzają się w ułamku sekundy. Mac ich nie używa, bo przewijaniem zajmuje się AVFoundation. Liczba ramek, czyli długość, jest w bazie.
 
 ## Podział kodu
 
@@ -113,7 +113,7 @@ Zachowanie widoczne dla użytkownika określa [README](../README.md#awarie-i-odz
 | Odtwarzacz | Robolectric z Media3, AVFoundation na Macu | Zmiany odtwarzacza |
 | Urządzenia | [Scenariusze odbioru](../README.md#scenariusze-odbioru), Pixel 9 i oba Maki, raport według szablonu | Koniec każdego etapu |
 
-Kryteria odbioru każdego zadania są w [backlogu](../README.md#backlog-priorytetowy), a komendy w [AGENTS.md](../AGENTS.md#verification). Komendy aplikacji na macOS powstaną w etapie 5 razem z projektem.
+Kryteria odbioru każdego zadania są w [backlogu](../README.md#backlog-priorytetowy), a komendy w [AGENTS.md](../AGENTS.md#verification).
 
 ## Co zostaje z PoC
 

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>files_count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key><string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key><string>lld</string>
+			<key>one</key><string>%lld plik</string>
+			<key>few</key><string>%lld pliki</string>
+			<key>many</key><string>%lld plików</string>
+			<key>other</key><string>%lld pliku</string>
+		</dict>
+	</dict>
+	<key>books_count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key><string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key><string>lld</string>
+			<key>one</key><string>%lld książka</string>
+			<key>few</key><string>%lld książki</string>
+			<key>many</key><string>%lld książek</string>
+			<key>other</key><string>%lld książki</string>
+		</dict>
+	</dict>
+	<key>folders_count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key><string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key><string>lld</string>
+			<key>one</key><string>%lld folder</string>
+			<key>few</key><string>%lld foldery</string>
+			<key>many</key><string>%lld folderów</string>
+			<key>other</key><string>%lld folderu</string>
+		</dict>
+	</dict>
+</dict>
+</plist>
