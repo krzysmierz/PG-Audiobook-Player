@@ -278,6 +278,40 @@ class BookPlayerTest {
     }
 
     @Test
+    fun `a shorter length learned in a pause limits the progress`() {
+        val long = at(2, 14 * MINUTE)
+        val unread = book(long).let { it.copy(tracks = tracks.map { track -> track.copy(durationMs = null) }) }
+        val player = open(unread)
+        val revision = player.state.value.listening!!.revision
+        player.open(unread.copy(tracks = tracks.dropLast(1) + tracks.last().copy(durationMs = 6 * MINUTE)), null)
+        assertPlace(at(2, 6 * MINUTE), player)
+        player.saveNow()
+        player.finish()
+        assertEquals(at(2, 6 * MINUTE) to at(2, 6 * MINUTE), saved.last().let { it.place to it.furthest })
+        assertEquals(revision["phone"] + 1, saved.last().revision["phone"])
+    }
+
+    @Test
+    fun `a place past the end of a shorter file opens at its end`() {
+        val player = open(book(at(0, 12 * MINUTE)))
+        assertPlace(at(0, 10 * MINUTE), player)
+        player.saveNow()
+        assertEquals(emptyList(), saved)
+    }
+
+    @Test
+    fun `every next chapter in the same file is saved at once`() {
+        // Many, because the regular save can happen to come at the same moment as one of them.
+        val player = open(book(chapters = List(8) { ChapterStart("$it", at(0, it * 1_000L)) }))
+        player.play()
+        for (chapter in 1..7) {
+            runUntil { player.mediaMetadata.artist.toString().toInt() >= chapter }
+            // Up to 100 ms is the same place, which is not saved again.
+            assertTrue(saved.last().place >= at(0, chapter * 1_000L - 100), "$chapter: ${saved.last().place}")
+        }
+    }
+
+    @Test
     fun `another book opens at its own place and the previous one is saved`() {
         val player = open(book())
         player.listenFor(4_000)

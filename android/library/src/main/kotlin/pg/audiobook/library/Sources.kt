@@ -24,9 +24,21 @@ interface SourceReader {
     fun list(location: String): Listing
 
     /** Finds only these files, without walking the whole source. */
-    fun find(location: String, paths: Collection<String>): Map<String, String>
+    fun find(location: String, paths: Collection<String>): Map<String, SourceFile>
     fun open(uri: String): FileInputStream
 }
+
+/** Uris by track. A file of another size waits for the import, because it can be another recording. */
+fun SourceReader.locate(files: List<BookFile>): Map<Long, String> = files.groupBy { it.location }.flatMap { (location, inside) ->
+    try {
+        val found = find(location, inside.map { it.path })
+        inside.mapNotNull { file -> found[file.path]?.takeIf { it.size == file.size }?.let { file.trackId to it.uri } }
+    } catch (e: IOException) {
+        emptyList()
+    } catch (e: SecurityException) {
+        emptyList()
+    }
+}.toMap()
 
 private val audio = setOf("m4b", "m4a", "mp3", "wav")
 private val images = setOf("jpg", "jpeg", "png", "webp")
@@ -44,7 +56,7 @@ class DocumentTrees(private val resolver: ContentResolver) : SourceReader {
                     // Also the files with attributes that macOS leaves on memory cards.
                     entry.name.startsWith(".") -> Unit
                     entry.isFolder -> visit(entry.id, "$path/")
-                    else -> found += SourceFile(path, uri(tree, entry), entry.size, entry.modifiedMs)
+                    else -> found += entry.toFile(tree, path)
                 }
             }
         }
@@ -52,7 +64,7 @@ class DocumentTrees(private val resolver: ContentResolver) : SourceReader {
         return Listing(found.filter { extensionOf(it.path) in audio }, found.filter { extensionOf(it.path) in images })
     }
 
-    override fun find(location: String, paths: Collection<String>): Map<String, String> {
+    override fun find(location: String, paths: Collection<String>): Map<String, SourceFile> {
         val tree = Uri.parse(location)
         val folders = mutableMapOf<String, Map<String, Entry>>()
         fun entries(folder: String): Map<String, Entry> = folders.getOrPut(folder) {
@@ -60,7 +72,7 @@ class DocumentTrees(private val resolver: ContentResolver) : SourceReader {
             else entries(folderOf(folder))[folder.substringAfterLast('/')]?.id
             id?.let { children(tree, it).associateBy { entry -> entry.name } }.orEmpty()
         }
-        return paths.mapNotNull { path -> entries(folderOf(path))[path.substringAfterLast('/')]?.let { path to uri(tree, it) } }.toMap()
+        return paths.mapNotNull { path -> entries(folderOf(path))[path.substringAfterLast('/')]?.let { path to it.toFile(tree, path) } }.toMap()
     }
 
     override fun open(uri: String): FileInputStream = try {
@@ -69,7 +81,8 @@ class DocumentTrees(private val resolver: ContentResolver) : SourceReader {
         throw FileNotFoundException(uri).initCause(e)
     }
 
-    private fun uri(tree: Uri, entry: Entry) = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id).toString()
+    private fun Entry.toFile(tree: Uri, path: String) =
+        SourceFile(path, DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(), size, modifiedMs)
 
     private fun children(tree: Uri, folder: String): List<Entry> {
         val columns = arrayOf(

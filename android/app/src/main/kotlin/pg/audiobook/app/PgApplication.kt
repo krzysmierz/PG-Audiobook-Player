@@ -10,7 +10,6 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.edit
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -48,6 +47,7 @@ import pg.audiobook.library.SourceKind
 import pg.audiobook.library.SourceState
 import pg.audiobook.library.TrackFile
 import pg.audiobook.library.Undecided
+import pg.audiobook.library.locate
 import pg.audiobook.media.BookPlayer
 import pg.audiobook.media.MediaTagReader
 
@@ -265,18 +265,7 @@ class AppModel(private val context: Context) {
     private suspend fun load(id: Long): OpenedBook? {
         awaitReady()
         val files = library.files(id)
-        val uris = withContext(Dispatchers.IO) {
-            files.groupBy { it.location }.flatMap { (location, inside) ->
-                try {
-                    val found = trees.find(location, inside.map { it.path })
-                    inside.mapNotNull { file -> found[file.path]?.let { file.trackId to it } }
-                } catch (e: IOException) {
-                    emptyList()
-                } catch (e: SecurityException) {
-                    emptyList()
-                }
-            }.toMap()
-        }
+        val uris = withContext(Dispatchers.IO) { trees.locate(files) }
         // Read last, so that it has the newest place.
         val book = describe(id) ?: return null
         val cover = book.coverHash?.let { library.cover(it) }

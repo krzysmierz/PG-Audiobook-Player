@@ -11,6 +11,10 @@ data class TrackPosition(val track: Int, val offsetMs: Long) : Comparable<TrackP
     }
 }
 
+/** A file can turn out shorter once it is read whole, or after another one has taken its place. */
+fun TrackPosition.fitted(durationsMs: List<Long?>): TrackPosition =
+    copy(offsetMs = minOf(offsetMs, durationsMs.getOrNull(track) ?: return this))
+
 /** Null when a preceding duration is unknown or the position lies outside the track list. */
 fun globalPosition(durationsMs: List<Long?>, position: TrackPosition): Long? {
     if (position.track !in durationsMs.indices || position.offsetMs < 0) return null

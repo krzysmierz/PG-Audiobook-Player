@@ -3,6 +3,8 @@ package pg.audiobook.library
 import android.os.Process
 import java.io.FileInputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.channels.FileChannel.MapMode.READ_ONLY
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -22,6 +24,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import pg.audiobook.domain.ChapterSource
 import pg.audiobook.domain.FIRST_CYCLE
+import pg.audiobook.domain.FileChapter
 import pg.audiobook.domain.FileInfo
 import pg.audiobook.domain.FoundBook
 import pg.audiobook.domain.ScannedFile
@@ -34,6 +37,7 @@ import pg.audiobook.domain.describeBook
 import pg.audiobook.domain.editionUid
 import pg.audiobook.domain.groupFiles
 import pg.audiobook.domain.indexMp3
+import pg.audiobook.domain.isCutMp4
 import pg.audiobook.domain.folderOf
 import pg.audiobook.domain.toHistory
 import pg.audiobook.domain.undecidedFolders
@@ -129,7 +133,7 @@ class Importer(
             val listing = sources.list(source.location)
             compare(sourceId, listing.audio)
             findRenamed(sourceId, listing, onProgress)
-            findBooks(source, listing)
+            findBooks(source, listing, onProgress)
             readFiles(source, listing, onProgress)
             SourceState.READY
         } catch (e: CancellationException) {
@@ -225,23 +229,27 @@ class Importer(
         null
     }
 
-    private class Loose(val id: Long, val path: String, val edition: Long?)
+    /** [isTrusted] when what it says about itself belongs to its book, so it has not been replaced since. */
+    private class Loose(val id: Long, val path: String, val edition: Long?, val isTrusted: Boolean)
 
     /** Files without a book become books. A file added to the folder of a present book joins it. */
-    private suspend fun findBooks(source: Source, listing: Listing) {
+    private suspend fun findBooks(source: Source, listing: Listing, onProgress: (Int, Int) -> Unit) {
         val files = library.read {
             all(
                 """
-                SELECT f.id, f.path, cf.edition_id FROM file f LEFT JOIN copy_file cf ON cf.file_id = f.id
+                SELECT f.id, f.path, cf.edition_id, t.id IS NULL OR f.state = 'ready' OR f.state = 'new' AND f.hash IS NULL AND t.hash IS NULL AND f.size = t.size
+                FROM file f LEFT JOIN copy_file cf ON cf.file_id = f.id LEFT JOIN track t ON t.id = cf.track_id
                 WHERE f.source_id = ? AND f.state <> 'missing'
                 """, source.id,
-            ) { Loose(it.getLong(0), it.getText(1), it.longOrNull(2)) }
+            ) { Loose(it.getLong(0), it.getText(1), it.longOrNull(2), it.getBoolean(3)) }
         }
         val hasNew = library.read {
             long("SELECT count(*) FROM file WHERE source_id = ? AND state = 'new' AND id NOT IN (SELECT file_id FROM copy_file)", source.id) > 0
         }
         if (!hasNew) return
         val loose = files.filter { it.edition == null }
+        // Reading the tags can take long, and the user can stop only an import that shows itself.
+        onProgress(0, loose.size)
         val folders = loose.mapTo(mutableSetOf()) { folderOf(it.path) }
         val neighbours = files.filter { it.edition != null && (source.kind == SourceKind.BOOK || isNear(it.path, folders)) }
         val uris = listing.audio.associate { it.path to it.uri }
@@ -310,7 +318,7 @@ class Importer(
                 "INSERT INTO listening (edition_id, place_track, place_ms, paused_at, rate_percent) VALUES (?, ?, 0, ?, ?)", edition, tracks.first(),
                 now(), library.run { readSettings() }.defaultRatePercent,
             )
-            saveChapters(edition, found.files, read, tracks)
+            saveChapters(edition, infos(tracks, files, read))
         }
     }
 
@@ -323,13 +331,23 @@ class Importer(
         return track
     }
 
-    private fun Session.saveChapters(edition: Long, paths: List<String>, read: Map<String, FileInfo?>, tracks: List<Long>) {
-        val chapters = chaptersOf(paths.map { ChapterSource(it, read[it]?.tags ?: Tags(), read[it]?.chapters.orEmpty()) }, unnamedChapter)
+    private fun infos(tracks: List<Long>, files: List<Loose>, read: Map<String, FileInfo?>): Map<Long, FileInfo> =
+        tracks.zip(files).filter { (_, file) -> file.isTrusted }.mapNotNull { (track, file) -> read[file.path]?.let { track to it } }.toMap()
+
+    /** The files that are not in [read], also those missing now, keep their chapters. */
+    private fun Session.saveChapters(edition: Long, read: Map<Long, FileInfo>) {
+        val book = library.run { readBook(edition) } ?: return
+        val sources = book.tracks.mapIndexed { index, track ->
+            val info = read[track.id]
+            val known = book.embeddedChapters.filter { it.place.track == index }.map { FileChapter(it.title, it.place.offsetMs) }
+            ChapterSource(track.path, info?.tags ?: Tags(), info?.chapters ?: known)
+        }
+        val chapters = chaptersOf(sources, unnamedChapter)
         run("DELETE FROM chapter WHERE edition_id = ?", edition)
         chapters.forEachIndexed { index, chapter ->
             run(
                 "INSERT INTO chapter (edition_id, key, title, track_id, offset_ms) VALUES (?, ?, ?, ?, ?)",
-                edition, "f:$index", chapter.title, tracks[chapter.place.track], chapter.place.offsetMs,
+                edition, "f:$index", chapter.title, book.tracks[chapter.place.track].id, chapter.place.offsetMs,
             )
         }
     }
@@ -350,7 +368,7 @@ class Importer(
         // Tracks whose files are missing now go last in their old order.
         all("SELECT id FROM track WHERE edition_id = ? AND position < 0 ORDER BY position DESC", edition) { it.getLong(0) }
             .forEachIndexed { index, track -> run("UPDATE track SET position = ? WHERE id = ?", files.size + index, track) }
-        saveChapters(edition, found.files, read, tracks)
+        saveChapters(edition, infos(tracks, files, read))
         run("UPDATE edition SET fingerprint = NULL, seq = ? WHERE id = ?", nextSeq(), edition)
     }
 
@@ -367,26 +385,33 @@ class Importer(
 
     // Contents
 
-    private class Unread(val fileId: Long, val path: String, val edition: Long, val track: Long, val hasDuration: Boolean)
+    /** [isReplaced] when another file has taken the place of the one that gave the known length and chapters. */
+    private class Unread(
+        val fileId: Long, val path: String, val edition: Long, val track: Long, val hasDuration: Boolean, val isReplaced: Boolean,
+    )
 
     private suspend fun readFiles(source: Source, listing: Listing, onProgress: (Int, Int) -> Unit) {
         val unread = library.read {
             all(
                 """
-                SELECT f.id, f.path, cf.edition_id, cf.track_id, t.duration_ms IS NOT NULL
+                SELECT f.id, f.path, cf.edition_id, cf.track_id, t.duration_ms IS NOT NULL, t.hash IS NULL AND (f.hash IS NOT NULL OR f.size <> t.size)
                 FROM file f JOIN copy_file cf ON cf.file_id = f.id JOIN track t ON t.id = cf.track_id
                 WHERE f.source_id = ? AND f.state = 'new' ORDER BY cf.edition_id, t.position
                 """, source.id,
-            ) { Unread(it.getLong(0), it.getText(1), it.getLong(2), it.getLong(3), it.getBoolean(4)) }
+            ) { Unread(it.getLong(0), it.getText(1), it.getLong(2), it.getLong(3), it.getBoolean(4), it.getBoolean(5)) }
         }
-        val uris = listing.audio.associate { it.path to it.uri }
+        val listed = listing.audio.associateBy { it.path }
         onProgress(0, unread.size)
         unread.forEachIndexed { index, file ->
             currentCoroutineContext().ensureActive()
-            val content = uris[file.path]?.let { readContent(it, file.hasDuration) }
+            val source = listed[file.path]
+            val content = source?.let { readContent(it.uri, file) }
             val isLastOfBook = unread.getOrNull(index + 1)?.edition != file.edition
+            // Changed since the listing, perhaps into another recording. The next import sees it with its new size. Zero is
+            // also the size of a file whose provider does not tell it.
+            val isOutdated = content != null && source.size > 0 && content.size != source.size
             identifying {
-                saveContent(file, content)
+                if (!isOutdated && saveContent(file, content)) content?.info?.let { saveChapters(file.edition, mapOf(file.track to it)) }
                 listOfNotNull(if (isLastOfBook) identify(file.edition) else null)
             }
             onProgress(index + 1, unread.size)
@@ -402,16 +427,23 @@ class Importer(
     private suspend fun identifying(block: Session.() -> List<Merged>) =
         withContext(NonCancellable) { library.write(block).forEach { mergedBooks.emit(it) } }
 
-    private class Content(val hash: String, val durationMs: Long?, val durationSource: String?)
+    /** [info] only when the length or the chapters were not known. */
+    private class Content(
+        val hash: String, val size: Long, val durationMs: Long?, val durationSource: String?, val info: FileInfo?, val isCut: Boolean,
+    )
 
     @OptIn(ExperimentalStdlibApi::class)
-    private suspend fun readContent(uri: String, hasDuration: Boolean): Content? = try {
+    private suspend fun readContent(uri: String, file: Unread): Content? = try {
         sources.open(uri).use { stream ->
             val hash = hash(stream)
             val channel = stream.channel
             val index = if (channel.size() > Int.MAX_VALUE) null else indexMp3(channel.map(READ_ONLY, 0, channel.size()))
-            val container = if (index == null && !hasDuration) tags.read(uri)?.durationMs else null
-            Content(hash.toHexString(), index?.durationMs ?: container, if (index != null) "mp3_frames" else container?.let { "container" })
+            val isCut = index == null && isCutMp4(channel.size(), channel::readAt)
+            val info = if (!isCut && (file.isReplaced || index == null && !file.hasDuration)) tags.read(uri) else null
+            Content(
+                hash.toHexString(), channel.size(), index?.durationMs ?: info?.durationMs,
+                if (index != null) "mp3_frames" else info?.durationMs?.let { "container" }, info, isCut,
+            )
         }
     } catch (e: SecurityException) {
         throw e
@@ -432,10 +464,25 @@ class Importer(
         return digest.digest()
     }
 
-    private fun Session.saveContent(file: Unread, content: Content?) {
-        if (content == null) return run("UPDATE file SET state = 'damaged' WHERE id = ?", file.fileId)
+    /** `false` when the file is damaged or waits for the user. */
+    private fun Session.saveContent(file: Unread, content: Content?): Boolean {
+        fun isOfKnownSize() = long("SELECT t.size = f.size FROM track t JOIN file f ON f.id = ? WHERE t.id = ?", file.fileId, file.track) != 0L
+        if (content == null || content.isCut) {
+            // The length that it declares is not there.
+            if (content != null && isOfKnownSize()) {
+                run("UPDATE track SET duration_ms = NULL, duration_source = NULL WHERE id = ? AND hash IS NULL", file.track)
+            }
+            run("UPDATE file SET state = 'damaged' WHERE id = ?", file.fileId)
+            return false
+        }
         run("UPDATE file SET hash = ? WHERE id = ?", content.hash, file.fileId)
-        if (content.durationMs != null) {
+        // Without a hash the size is all that is known about the file that the user has listened to.
+        val isUnknown = one("SELECT 1 FROM track WHERE id = ? AND hash IS NULL", file.track) { it.getLong(0) } != null
+        if (isUnknown && !isOfKnownSize() && library.run { readBook(file.edition) }?.listening?.isUntouched == false) {
+            run("UPDATE file SET state = 'changed' WHERE id = ?", file.fileId)
+            return false
+        }
+        if (content.durationMs != null || file.isReplaced) {
             run(
                 "UPDATE track SET duration_ms = ?, duration_source = ? WHERE id = ? AND (hash IS NULL OR hash = ?)",
                 content.durationMs, content.durationSource, file.track, content.hash,
@@ -443,6 +490,7 @@ class Importer(
         }
         run("UPDATE track SET hash = ?, size = (SELECT size FROM file WHERE id = ?) WHERE id = ? AND hash IS NULL", content.hash, file.fileId, file.track)
         setState(file.fileId, file.track)
+        return one("SELECT 1 FROM file WHERE id = ? AND state = 'ready'", file.fileId) { it.getLong(0) } != null
     }
 
     private fun Session.setState(file: Long, track: Long) =
@@ -546,4 +594,10 @@ class Importer(
     private companion object {
         const val HASHED_AT_ONCE = 64L * 1024 * 1024
     }
+}
+
+private fun FileChannel.readAt(offset: Long, count: Int): ByteArray {
+    val buffer = ByteBuffer.allocate(count)
+    while (buffer.hasRemaining()) if (read(buffer, offset + buffer.position()) < 0) break
+    return buffer.array().copyOf(buffer.position())
 }

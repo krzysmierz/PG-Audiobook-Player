@@ -44,7 +44,7 @@ enum class FileState { READY, NEW, CHANGED, DAMAGED, MISSING }
 /** For the list of files of a book. */
 data class TrackFile(val name: String, val durationMs: Long?, val state: FileState)
 
-data class BookFile(val trackId: Long, val sourceId: Long, val location: String, val path: String)
+data class BookFile(val trackId: Long, val sourceId: Long, val location: String, val path: String, val size: Long)
 
 /** Another copy of the same book has taken its place. */
 class BookGone : IllegalStateException("The book is no longer in the library")
@@ -111,8 +111,9 @@ class Library(private val database: Database, private val now: () -> Long = Syst
             "JOIN source s ON s.id = f.source_id WHERE cf.edition_id = e.id AND f.state IN ($states) AND s.state NOT IN ('unavailable', 'no_permission'))"
         all(
             """
-            SELECT e.id, e.title, e.author, e.cover, ${knownSum("")}, l.place_ms + ${knownSum("AND position < p.position")},
-                c.furthest_ms + ${knownSum("AND position < u.position")}, p.position > 0 OR l.place_ms > 0 OR u.position > 0 OR c.furthest_ms > 0,
+            SELECT e.id, e.title, e.author, e.cover, ${knownSum("")},
+                min(l.place_ms, coalesce(p.duration_ms, l.place_ms)) + ${knownSum("AND position < p.position")},
+                min(c.furthest_ms, coalesce(u.duration_ms, c.furthest_ms)) + ${knownSum("AND position < u.position")}, p.position > 0 OR l.place_ms > 0 OR u.position > 0 OR c.furthest_ms > 0,
                 c.finished_at, l.rate_percent, e.added_at, l.listened_at, (SELECT count(*) FROM track WHERE edition_id = e.id),
                 ${filesIn("'new', 'ready'")}, ${filesIn("'changed'")}, ${filesIn("'damaged'")}, coalesce(o.value, '0')
             FROM edition e JOIN listening l ON l.edition_id = e.id JOIN cycle c ON c.edition_id = e.id AND c.id = l.cycle
@@ -166,7 +167,7 @@ class Library(private val database: Database, private val now: () -> Long = Syst
                 pausedAtMs = it.getLong(6), place = place(0)!!, furthest = place(2)!!, interruption = place(4), cycle = it.getText(7),
                 finishedAtMs = it.longOrNull(8), revision = Json.decodeFromString(it.getText(9)), spent = it.getLong(10),
                 ratePercent = it.getLong(11).toInt(), rateRevision = Json.decodeFromString(it.getText(12)),
-            )
+            ).fitted(tracks.map { track -> track.durationMs })
         } ?: return null
         return one("SELECT title, author, narrator, cover FROM edition WHERE id = ?", id) {
             Book(id, it.getText(0), it.textOrNull(1), it.textOrNull(2), it.textOrNull(3), tracks, chapters, listening)
@@ -175,17 +176,17 @@ class Library(private val database: Database, private val now: () -> Long = Syst
 
     /**
      * The best file for each track that this device may be able to open, a damaged one last. Another recording must not
-     * play with the progress of this one, so a changed file waits for the user, and for its hash when the size differs.
+     * play with the progress of this one, so a changed file waits for the user, and one of another size for its hash.
      */
     suspend fun files(id: Long): List<BookFile> = read {
         all(
             """
-            SELECT cf.track_id, f.source_id, s.location, f.path FROM copy_file cf JOIN file f ON f.id = cf.file_id JOIN copy c ON c.id = cf.copy_id
+            SELECT cf.track_id, f.source_id, s.location, f.path, f.size FROM copy_file cf JOIN file f ON f.id = cf.file_id JOIN copy c ON c.id = cf.copy_id
                 JOIN source s ON s.id = f.source_id JOIN track t ON t.id = cf.track_id
-            WHERE cf.edition_id = ? AND f.state NOT IN ('missing', 'changed') AND (f.state <> 'new' OR t.hash IS NULL OR f.size = t.size) AND s.state NOT IN ('unavailable', 'no_permission')
+            WHERE cf.edition_id = ? AND f.state NOT IN ('missing', 'changed') AND (f.state = 'ready' OR f.size = t.size) AND s.state NOT IN ('unavailable', 'no_permission')
             ORDER BY f.state NOT IN ('ready', 'new'), c.preferred DESC, c.id
             """, id,
-        ) { BookFile(it.getLong(0), it.getLong(1), it.getBlob(2).decodeToString(), it.getText(3)) }.distinctBy { it.trackId }
+        ) { BookFile(it.getLong(0), it.getLong(1), it.getBlob(2).decodeToString(), it.getText(3), it.getLong(4)) }.distinctBy { it.trackId }
     }
 
     suspend fun trackFiles(id: Long): List<TrackFile> = read {
@@ -214,7 +215,7 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         }
 
     /** What became of a merged book, for the saves that began before the player has learned about it. */
-    private class Joined(val into: Long, val tracks: Map<Long, Long>, val cycles: Map<String, String>) {
+    private class Joined(val into: Long, val tracks: Map<Long, Long>, val cycles: MutableMap<String, String>) {
         var hasSaved = false
     }
 
@@ -224,6 +225,10 @@ class Library(private val database: Database, private val now: () -> Long = Syst
     private fun Session.writeJoined(book: Book, listening: Listening, history: List<HistoryEntry>, isPlaying: Boolean, joined: Joined) {
         val kept = readBook(joined.into) ?: throw BookGone()
         val tracks = book.tracks.map { it.copy(id = joined.tracks[it.id] ?: throw BookGone()) }
+        val cycle = joined.cycles[listening.cycle] ?: listening.cycle
+        // The user can have finished the other book since.
+        val isFinished = one("SELECT 1 FROM cycle WHERE edition_id = ? AND id = ? AND finished_at IS NOT NULL", kept.id, cycle) { it.getLong(0) } != null
+        if (isFinished && listening.finishedAtMs == null) joined.cycles[listening.cycle] = UUID.randomUUID().toString()
         val moved = listening.moved(tracks, kept.tracks)?.let { it.copy(cycle = joined.cycles[it.cycle] ?: it.cycle) } ?: throw BookGone()
         val isSameCycle = moved.cycle == kept.listening.cycle
         val next = kept.listening.replacedWith(
@@ -286,13 +291,15 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         fun cycles(edition: Long) = all("SELECT id, started_at, finished_at, furthest_track, furthest_ms FROM cycle WHERE edition_id = ?", edition) {
             Cycle(it.getText(0), it.longOrNull(1), it.longOrNull(2), it.getLong(3), it.getLong(4))
         }
-        val present = cycles(into).mapTo(mutableSetOf()) { it.id }
-        // The first cycle has the same name everywhere. Two of them become one unless that would hide a finished one.
-        val names = cycles(from).associate { cycle ->
-            val joins = if (lostWins && cycle.id == lost.listening.cycle) cycle.id == kept.listening.cycle && kept.listening.finishedAtMs == null
-            else cycle.finishedAt == null
-            val name = if (cycle.id !in present || joins) cycle.id else UUID.randomUUID().toString()
-            if (name !in present) {
+        val present = cycles(into).associateBy { it.id }
+        // The first cycle has the same name everywhere. Two of them become one unless either is finished, because a late
+        // save of the other one would undo that.
+        val names = cycles(from).associateTo(mutableMapOf()) { cycle ->
+            val same = present[cycle.id]
+            val isOpen = cycle.finishedAt == null && same?.finishedAt == null
+            val joins = isOpen && (!lostWins || cycle.id != lost.listening.cycle || cycle.id == kept.listening.cycle)
+            val name = if (same == null || joins) cycle.id else UUID.randomUUID().toString()
+            if (name != same?.id && !lost.listening.isUntouched) {
                 run(
                     "INSERT INTO cycle (edition_id, id, started_at, finished_at, furthest_track, furthest_ms, seq) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     into, name, cycle.startedAt, cycle.finishedAt, tracks.getValue(cycle.track), cycle.offsetMs, nextSeq(),
