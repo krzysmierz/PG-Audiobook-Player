@@ -67,6 +67,13 @@ private struct Columns: View {
                     ToolbarItem { Button(tr("add_books"), systemImage: "plus") { navigation.dialog = .add }.help(tr("add_books")) }
                 }
                 ToolbarItem {
+                    let needsAttention = model.phone.needsAttention
+                    Button(tr("devices"), systemImage: needsAttention ? "iphone.badge.exclamationmark" : "iphone") {
+                        navigation.dialog = model.phone.isPaired || needsAttention ? .devices : .pair
+                    }
+                    .help(needsAttention ? model.phone.status : tr("devices"))
+                }
+                ToolbarItem {
                     let name = tr(local.showsChapters ? "hide_chapters" : "show_chapters")
                     Button(name, systemImage: "sidebar.trailing") { local.showsChapters.toggle() }.help(name)
                 }
@@ -98,7 +105,8 @@ private struct Sidebar: View {
                 }
             }
             Section(tr("library")) {
-                ForEach(LibraryView.allCases, id: \.self) { view in
+                let hasPhoneBooks = navigation.model.shelf.books.contains(where: \.isOnlyOnPhone) || navigation.page == .library(.onPhone)
+                ForEach(LibraryView.allCases.filter { $0 != .onPhone || hasPhoneBooks }, id: \.self) { view in
                     Label(view.name, systemImage: view.image).badge(view == .attention ? navigation.model.shelf.problems : 0)
                         .tag(Navigation.Page.library(view))
                 }

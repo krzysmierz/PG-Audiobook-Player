@@ -57,6 +57,7 @@ import pg.audiobook.app.ui.FolderUse
 import pg.audiobook.app.ui.IconButton
 import pg.audiobook.app.ui.LibraryPage
 import pg.audiobook.app.ui.LinkButton
+import pg.audiobook.app.ui.MacQuestions
 import pg.audiobook.app.ui.Navigation
 import pg.audiobook.app.ui.OneLine
 import pg.audiobook.app.ui.Page
@@ -100,12 +101,14 @@ class MainActivity : ComponentActivity() {
         appModel.isVisible.value = true
         appModel.startImport()
         appModel.backUpDaily()
+        appModel.mac.appShown()
     }
 
     override fun onStop() {
         controller?.let(MediaController::releaseFuture)
         controller = null
         appModel.isVisible.value = false
+        appModel.mac.appHidden()
         super.onStop()
     }
 }
@@ -180,6 +183,7 @@ private fun Main(model: AppModel, player: BookPlayer, shelf: Shelf) {
     }
     Sheets(navigation, state, shelf)
     PlayerQuestions(navigation, state, shelf)
+    MacQuestions(navigation, shelf)
 }
 
 @Composable

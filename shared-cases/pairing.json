@@ -1,0 +1,34 @@
+{
+  "codes": [
+    {"name": "grupy po cztery znaki", "input": "0123-4567-89AB", "expected": "0123456789AB"},
+    {"name": "małe litery i odstępy", "input": " 0123 4567 89ab ", "expected": "0123456789AB"},
+    {"name": "mylone znaki O, I, L", "input": "OIL3-4567-89AB", "expected": "0113456789AB"},
+    {"name": "za krótki", "input": "0123-4567-89A", "expected": null},
+    {"name": "za długi", "input": "0123-4567-89AB-C", "expected": null},
+    {"name": "znak spoza alfabetu", "input": "0123-4567-89AU", "expected": null},
+    {"name": "cyfra spoza ASCII", "input": "0123-4567-89A٣", "expected": null},
+    {"name": "pusty", "input": "", "expected": null}
+  ],
+  "proofs": [
+    {"name": "klucze z połączenia", "code": "0123456789AB", "macKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "phoneKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f", "phone": "bf284d3b01d57c99625735f7222e55c4c722b68c7585291e82218ee05cedf68a", "mac": "db7cebe2d6b27bfc1ab1711af8b25aa014b60e319a85387f49803809f3ee31b3"},
+    {"name": "inny kod", "code": "0123456789AC", "macKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "phoneKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f", "phone": "b79eefbfd2fe244a831ae9f84644de75bac74a946029762158478c89daac01c9", "mac": "eb7d51a8fb365a5bf562fe3a0f5a95fe9fa297947f6ae9393409f2bef39e52dd"},
+    {"name": "pośrednik zamiast Maca", "code": "0123456789AB", "macKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf", "phoneKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f", "phone": "11ffa741b59f937d33c34f8a860ffa23c2ceb32f92d6b713a6a28f3c202e6a9a", "mac": "cd3214a523552e090f0aee26370c05c353a436c9e862ebe4200c878a212c4505"},
+    {"name": "inny telefon", "code": "0123456789AB", "macKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "phoneKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf", "phone": "33ba10bb34cbea57ae3dbee186187f637d5288c49a7023599075fd7626793c1b", "mac": "7fe8bfc77715a7b284c560c16f39fed556e48f214766f5b1564bfc62a4009c92"}
+  ],
+  "offers": [
+    {"name": "dwa adresy", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=192.168.1.14,10.0.0.5&p=47820", "expected": {"version": 2, "code": "0123456789AB", "macKeyHash": "0131dda9654fef86d57812b9960f260523c27a40c3a18fa8ecc7303510e78c22", "addresses": ["192.168.1.14", "10.0.0.5"], "port": 47820}},
+    {"name": "nowsza wersja protokołu", "text": "pgaudiobook:pair?v=3&x=1", "expected": {"version": 3}},
+    {"name": "starsza wersja protokołu", "text": "pgaudiobook:pair?v=1&s=0123456789AB", "expected": {"version": 1}},
+    {"name": "obcy kod QR", "text": "https://example.com/?v=1&s=0123456789AB", "expected": null},
+    {"name": "bez skrótu klucza", "text": "pgaudiobook:pair?v=2&s=0123456789AB&a=192.168.1.14,10.0.0.5&p=47820", "expected": null},
+    {"name": "za krótki skrót klucza", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDn&a=192.168.1.14,10.0.0.5&p=47820", "expected": null},
+    {"name": "bez adresu", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=&p=47820", "expected": null},
+    {"name": "nazwa zamiast adresu", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=example.com&p=47820", "expected": null},
+    {"name": "adres z portem", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=192.168.1.14:47820&p=47820", "expected": null},
+    {"name": "adres IPv6", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=fd00::1&p=47820", "expected": null},
+    {"name": "same dwukropki", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=:::&p=47820", "expected": null},
+    {"name": "liczba spoza zakresu", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=192.168.1.256&p=47820", "expected": null},
+    {"name": "błędny port", "text": "pgaudiobook:pair?v=2&s=0123456789AB&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=192.168.1.14,10.0.0.5&p=70000", "expected": null},
+    {"name": "błędny kod", "text": "pgaudiobook:pair?v=2&s=0123&k=ATHdqWVP74bVeBK5lg8mBSPCekDDoY-o7McwNRDnjCI&a=192.168.1.14,10.0.0.5&p=47820", "expected": null}
+  ]
+}

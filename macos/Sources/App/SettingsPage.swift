@@ -23,6 +23,9 @@ struct SettingsPage: View {
                 ValueRow(name: tr("sources"), value: "\(model.shelf.sources.count)") { navigation.dialog = .sources }
                 ValueRow(name: tr("add_books")) { navigation.dialog = .add }
             }
+            Section(tr("devices")) {
+                ValueRow(name: model.phone.phoneName, value: model.phone.status) { navigation.dialog = model.phone.isPaired ? .devices : .pair }
+            }
             Section(tr("section_device")) {
                 Picker(tr("theme"), selection: $local.theme) {
                     Text(tr("theme_system")).tag(LocalSettings.Theme.system)

@@ -184,6 +184,20 @@ struct ValueRow: View {
     }
 }
 
+/// A name with its value.
+struct FactRow: View {
+    let name, value: String
+
+    var body: some View {
+        HStack {
+            Text(name).foregroundStyle(Color.sub)
+            Spacer()
+            Text(value).foregroundStyle(Color.ink).monospacedDigit().multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct Paragraph: View {
     let text: String
     var isWarning = false

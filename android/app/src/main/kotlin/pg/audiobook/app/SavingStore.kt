@@ -60,6 +60,9 @@ class SavingStore(private val saveToDisk: SaveListening, private val ownInstalla
         return book.copy(listening = state.listening.moved(state.book.tracks, book.tracks) ?: return book)
     }
 
+    /** Also while the save is still on its way. */
+    fun isUnsaved(book: Long) = book in unsaved
+
     fun retryNow() {
         retry?.cancel()
         unsaved.values.filter { it.isRefused }.forEach { write(it, emptyList()) }

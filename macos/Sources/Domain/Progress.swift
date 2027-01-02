@@ -32,6 +32,9 @@ public struct Progress: Equatable, Sendable {
         needsConfirmation = false
     }
 
+    /// The other device has listened up to here.
+    public mutating func reach(_ place: TrackPosition) { furthest = max(furthest, place) }
+
     /// A pause, also with an automatic rewind, starts the 30 s again.
     public mutating func resume(at position: TrackPosition) { anchor = position }
 

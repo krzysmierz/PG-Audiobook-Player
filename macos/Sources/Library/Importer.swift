@@ -583,7 +583,19 @@ public final class Importer: Sendable {
                 return try merge(session, edition, into: same)
             }
             try session.run("UPDATE OR IGNORE edition SET uid = ? WHERE id = ?", uid, edition)
+            try library.renumber(session, edition)
+            try library.outlastRemoval(session, edition, uid)
+        } else {
+            // The other device has had these files all along, and here they were not complete.
+            let same = try session.one(
+                "SELECT id FROM edition WHERE id <> ? AND fingerprint = ? AND NOT EXISTS (SELECT 1 FROM copy WHERE edition_id = edition.id)", edition,
+                fingerprint
+            ) { $0[0] as Int64 }
+            if let same { return try merge(session, edition, into: same) }
         }
+        // What the other device has said about files unknown until now was left out.
+        try session.run(
+            "UPDATE received SET seq = 0 WHERE EXISTS (SELECT 1 FROM edition WHERE id = ? AND fingerprint IS NOT ?)", edition, fingerprint)
         try session.run("UPDATE edition SET fingerprint = ?, seq = ? WHERE id = ?", fingerprint, try session.nextSeq(), edition)
         return nil
     }
@@ -606,6 +618,7 @@ public final class Importer: Sendable {
             WHERE cf.edition_id = ? ORDER BY cf.file_id
             """, from
         ) { (copy: $0[0] as Int64, file: $0[1] as Int64, track: $0[2] as Int64, path: $0[3] as String) }
+        try library.leaveName(session, from)
         try session.run("DELETE FROM edition WHERE id = ?", from)
         for (id, source, path) in copies {
             let inside = files.filter { $0.copy == id }

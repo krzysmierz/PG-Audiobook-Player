@@ -38,6 +38,9 @@ fun SettingsPage(navigation: Navigation, state: PlayerState, shelf: Shelf) {
         SettingRow(stringResource(R.string.sources), "${shelf.sources.size}") { navigation.dialog = Dialog.Sources }
         SettingRow(stringResource(R.string.add_books)) { navigation.dialog = Dialog.Add }
 
+        Heading(stringResource(R.string.devices))
+        SettingRow(macName(navigation), macStatus(navigation)) { navigation.dialog = Dialog.Devices }
+
         Heading(stringResource(R.string.section_device))
         val themes = listOf(
             Theme.SYSTEM to stringResource(R.string.theme_system), Theme.LIGHT to stringResource(R.string.theme_light),

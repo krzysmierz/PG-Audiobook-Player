@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import java.util.UUID
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -22,7 +23,9 @@ import pg.audiobook.domain.Book
 import pg.audiobook.domain.HistoryEntry
 import pg.audiobook.domain.Listening
 import pg.audiobook.domain.PlaybackSettings
+import pg.audiobook.domain.PlayerChange
 import pg.audiobook.domain.Progress
+import pg.audiobook.domain.SyncedPlayer
 import pg.audiobook.domain.TrackPosition
 import pg.audiobook.domain.fitted
 import pg.audiobook.domain.globalPosition
@@ -62,11 +65,14 @@ data class PlayerState(
 @OptIn(UnstableApi::class)
 class BookPlayer(
     private val exo: ExoPlayer, private val store: ListeningStore, private val now: () -> Long = System::currentTimeMillis,
-) : ForwardingPlayer(exo) {
+) : ForwardingPlayer(exo), SyncedPlayer {
     private val handler = Handler(exo.applicationLooper)
     private val states = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = states
     var settings = PlaybackSettings()
+
+    /** After every change that the other device should know. */
+    var onChange: (PlayerChange) -> Unit = {}
 
     private var progress = Progress(TrackPosition.START, TrackPosition.START)
     private var cover: ByteArray? = null
@@ -141,6 +147,7 @@ class BookPlayer(
                     capture()
                 }
                 announce()
+                onChange(if (isPlaying) PlayerChange.STARTED else PlayerChange.PAUSED)
             }
 
             override fun onPlaybackSuppressionReasonChanged(reason: Int) {
@@ -159,7 +166,10 @@ class BookPlayer(
                 states.update { it.copy(brokenTrack = place.track) }
             }
 
-            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = capture()
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                capture()
+                onChange(PlayerChange.RATE)
+            }
 
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                 val from = TrackPosition(old.mediaItemIndex, old.positionMs)
@@ -235,6 +245,7 @@ class BookPlayer(
         exo.setPlaybackSpeed(listening.ratePercent / 100f)
         exo.prepare()
         announce()
+        onChange(PlayerChange.OPENED)
     }
 
     private fun pg.audiobook.domain.Track.toMediaItem(book: Book): MediaItem = MediaItem.Builder()
@@ -312,6 +323,7 @@ class BookPlayer(
         val history = if (isSignificantMove(from, to, durations)) listOf(HistoryEntry(listening.cycle, from, progress.furthest, now())) else emptyList()
         states.update { it.copy(listening = listening.copy(interruption = null), asksToFinish = false, brokenTrack = null) }
         capture(history)
+        onChange(PlayerChange.MOVED)
     }
 
     fun skip(deltaMs: Long) {
@@ -348,6 +360,7 @@ class BookPlayer(
         progress = progress.accept(place)
         states.update { it.copy(asksToFinish = false) }
         capture()
+        onChange(PlayerChange.MOVED)
     }
 
     fun finish() = change { it.finish(store.installation, now()) }
@@ -368,6 +381,57 @@ class BookPlayer(
         moveTo(next.place)
         if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
         store(book, next, listOf(listening.toHistory(now())))
+        onChange(PlayerChange.MOVED)
+    }
+
+    /** **Cofnij** to a place from the history. The current one takes its position there. */
+    fun undo(entry: HistoryEntry, finishedAtMs: Long?) {
+        val wasPlaying = exo.playWhenReady
+        exo.pause()
+        capture()
+        val book = states.value.book ?: return
+        val old = states.value.listening ?: return
+        val next = old.undo(entry, finishedAtMs, store.installation, now())
+        take(next)
+        store(book, next, if (old.isUntouched) emptyList() else listOf(old.toHistory(now())))
+        onChange(PlayerChange.MOVED)
+        if (wasPlaying) play()
+    }
+
+    // The other device
+
+    override val openBook get() = states.value.book
+    override val openListening get() = states.value.listening
+    override val isActive get() = states.value.isPlaying
+
+    override fun take(listening: Listening) {
+        val book = states.value.book ?: return
+        val old = states.value.listening ?: return
+        states.update { it.copy(listening = listening) }
+        if (listening.place == old.place && listening.cycle == old.cycle) {
+            progress = progress.reaching(listening.furthest)
+            if (!exo.isPlaying) pausedAtMs = listening.pausedAtMs
+        } else {
+            exo.pause()
+            progress = Progress.restored(listening.furthest, listening.place, book.durationsMs)
+            pausedAtMs = listening.pausedAtMs
+            pausedPlace = listening.place
+            states.update { it.copy(asksToFinish = false, brokenTrack = null) }
+            moveTo(listening.place)
+            if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
+            announce()
+        }
+        states.update { it.copy(needsConfirmation = progress.needsConfirmation) }
+        if (listening.ratePercent != old.ratePercent) exo.setPlaybackSpeed(listening.ratePercent / 100f)
+    }
+
+    override suspend fun isAdvancing(): Boolean {
+        val from = place
+        repeat(10) {
+            delay(100)
+            if (place.track > from.track || place.offsetMs - from.offsetMs > 50) return exo.isPlaying
+        }
+        return false
     }
 
     fun retryBrokenTrack() = play()
@@ -385,11 +449,12 @@ class BookPlayer(
         val next = edit(states.value.listening ?: return)
         states.update { it.copy(listening = next, asksToFinish = false) }
         store(book, next)
+        onChange(PlayerChange.MOVED)
     }
 
     // Saving
 
-    fun saveNow() = capture()
+    override fun saveNow() = capture()
 
     private fun capture(history: List<HistoryEntry> = emptyList()) {
         val book = states.value.book ?: return
@@ -402,7 +467,9 @@ class BookPlayer(
         val next = old.move(at, progress.furthest, interruption, if (exo.isPlaying) now() else pausedAtMs, store.installation)
             .withRate(rate, store.installation)
         states.update { it.copy(listening = next, needsConfirmation = progress.needsConfirmation) }
-        if (next != old || history.isNotEmpty()) store(book, next, history)
+        if (next == old && history.isEmpty()) return
+        store(book, next, history)
+        if (exo.isPlaying) onChange(PlayerChange.PROGRESS)
     }
 
     private fun store(book: Book, listening: Listening, history: List<HistoryEntry> = emptyList()) =

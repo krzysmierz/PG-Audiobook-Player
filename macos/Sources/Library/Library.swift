@@ -20,6 +20,25 @@ public struct LibraryBook: Identifiable, Equatable, Hashable, Sendable {
     public let listenedAtMs: Int64?
     public let files: Int
     public let problem: BookProblem?
+    /// The name of the book for the other device. Nil until all files have been read.
+    public let uid: String?
+    /// Files of the book on this device, also those that cannot be reached now. Without them the book is only known from the
+    /// other one.
+    public let hasCopy: Bool
+    /// Nil when the other device has not told yet.
+    public let partnerCopy: Copies?
+    /// The `uid` of another recording that the user counts as the same book.
+    public let linked: String?
+
+    public var isOnPartner: Bool { partnerCopy == .partial || partnerCopy == .complete }
+}
+
+/// An entry of **Historia pozycji**. `finishedAtMs` is the end of its cycle.
+public struct PastPlace: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let entry: HistoryEntry
+    public let finishedAtMs: Int64?
+    public let isUndone: Bool
 }
 
 /// For the list of files of a book.
@@ -49,9 +68,11 @@ public final class Library: @unchecked Sendable {
     public let changes: AsyncStream<Void>
     /// Every saved place, so one each few seconds while a book plays.
     public let saves: AsyncStream<Void>
+    /// After every change that the other device gets as a record, such as a new place in the history.
+    public let sharedChanges: AsyncStream<Void>
 
     private let queue = DispatchQueue(label: "library", qos: .userInitiated)
-    private let didChange, didSave: AsyncStream<Void>.Continuation
+    private let didChange, didSave, didNumber: AsyncStream<Void>.Continuation
     private let ownInstallation = OSAllocatedUnfairLock(initialState: "")
 
     // Used only on the queue.
@@ -64,6 +85,7 @@ public final class Library: @unchecked Sendable {
         self.now = now
         (changes, didChange) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
         (saves, didSave) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+        (sharedChanges, didNumber) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
     /// Counts the own changes in revisions. A restored copy gets another one.
@@ -122,7 +144,38 @@ public final class Library: @unchecked Sendable {
     func write<T: Sendable>(_ block: @escaping @Sendable (Session) throws -> T) async throws -> T {
         let result = try await perform { try self.database.use { session in try session.transaction { try block(session) } } }
         didChange.yield()
+        didNumber.yield()
         return result
+    }
+
+    /// Like `write`, for what only the listening and the other device see.
+    @discardableResult
+    func saving<T: Sendable>(_ block: @escaping @Sendable (Session) throws -> T) async throws -> T {
+        try await perform { try self.save(block) }
+    }
+
+    private func save<T>(_ block: (Session) throws -> T) throws -> T {
+        try database.use { session in
+            let before = try session.long("SELECT seq FROM meta")
+            let result = try session.transaction { try block(session) }
+            if try session.long("SELECT seq FROM meta") != before { didNumber.yield() }
+            didSave.yield()
+            return result
+        }
+    }
+
+    /// Queued at once, in the order of the calls. Fails when the disk refuses.
+    func savingLater(_ block: @escaping @Sendable (Session) throws -> Void) -> Task<Void, any Error> {
+        let (result, continuation) = AsyncThrowingStream.makeStream(of: Never.self)
+        queue.async {
+            do {
+                try self.save(block)
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        return Task { for try await _ in result {} }
     }
 
     // MARK: Lists
@@ -142,7 +195,9 @@ public final class Library: @unchecked Sendable {
                 min(l.place_ms, coalesce(p.duration_ms, l.place_ms)) + \(knownSum("AND position < p.position")),
                 min(c.furthest_ms, coalesce(u.duration_ms, c.furthest_ms)) + \(knownSum("AND position < u.position")), p.position > 0 OR l.place_ms > 0 OR u.position > 0 OR c.furthest_ms > 0,
                 c.finished_at IS NOT NULL, l.rate_percent, e.added_at, l.listened_at, (SELECT count(*) FROM track WHERE edition_id = e.id),
-                \(filesIn("'new', 'ready'")), \(filesIn("'changed'")), \(filesIn("'damaged'")), coalesce(o.value, '0') = '1'
+                \(filesIn("'new', 'ready'")), \(filesIn("'changed'")), \(filesIn("'damaged'")), coalesce(o.value, '0') = '1',
+                e.uid, EXISTS (SELECT 1 FROM copy WHERE edition_id = e.id), e.partner_copy,
+                (SELECT value FROM override WHERE edition_id = e.id AND field = 'linked')
             FROM edition e JOIN listening l ON l.edition_id = e.id JOIN cycle c ON c.edition_id = e.id AND c.id = l.cycle
                 JOIN track p ON p.id = l.place_track JOIN track u ON u.id = c.furthest_track
                 LEFT JOIN override o ON o.edition_id = e.id AND o.field = 'shelved'
@@ -150,12 +205,15 @@ public final class Library: @unchecked Sendable {
         return try await read { session in
             try session.all(sql) { row in
                 let (files, ready, changed, damaged): (Int, Int, Int, Int) = (row[12], row[13], row[14], row[15])
+                let (hasCopy, partnerCopy) = (row[18] as Bool, Copies(rawValue: (row[19] as String).uppercased()))
+                // A book that is only on the other device is not a problem here.
+                let isElsewhere = !hasCopy && (partnerCopy == .partial || partnerCopy == .complete)
                 let problem: BookProblem? =
-                    ready == files ? nil : changed > 0 ? .changed : damaged > 0 ? .damaged : ready == 0 ? .gone : .incomplete
+                    ready == files || isElsewhere ? nil : changed > 0 ? .changed : damaged > 0 ? .damaged : ready == 0 ? .gone : .incomplete
                 return LibraryBook(
                     id: row[0], title: row[1], author: row[2], coverHash: row[3], lengthMs: row[4], placeMs: row[5], furthestMs: row[6],
                     isStarted: row[7], isFinished: row[8], isShelved: row[16], ratePercent: row[9], addedAtMs: row[10], listenedAtMs: row[11],
-                    files: files, problem: problem)
+                    files: files, problem: problem, uid: row[17], hasCopy: hasCopy, partnerCopy: partnerCopy, linked: row[20])
             }
         }
     }
@@ -254,20 +312,21 @@ public final class Library: @unchecked Sendable {
 
     /// Queued at once, so a pause is saved even when the app ends right after it. Fails when the disk refuses.
     public func save(_ book: Book, _ listening: Listening, _ history: [HistoryEntry] = [], isPlaying: Bool = false) -> Task<Void, any Error> {
-        let (result, continuation) = AsyncThrowingStream.makeStream(of: Never.self)
-        queue.async {
-            do {
-                try self.database.use { session in
-                    try session.transaction { try self.writeListening(session, book, listening, history, isPlaying: isPlaying) }
-                }
-                self.didSave.yield()
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-        return Task { for try await _ in result {} }
+        savingLater { try self.writeListening($0, book, listening, history, isPlaying: isPlaying) }
     }
+
+    /// For a book that is not in the player.
+    public func change(_ id: Int64, _ edit: @escaping @Sendable (inout Listening) -> Void) async throws {
+        try await saving { session in
+            guard let book = try self.readBook(session, id) else { return }
+            var listening = book.listening
+            edit(&listening)
+            try self.writeListening(session, book, listening, [], isPlaying: false)
+        }
+    }
+
+    /// `true` until the next start, when the book has become a copy of another one.
+    public func isJoined(_ id: Int64) async -> Bool { (try? await perform { self.joined[id] != nil }) ?? false }
 
     /// What became of a merged book, for the saves that began before the player has learned about it.
     private struct Joined {
@@ -405,17 +464,47 @@ public final class Library: @unchecked Sendable {
         try session.run("UPDATE listening SET listened_at = coalesce(?, listened_at) WHERE edition_id = ?", try listenedAt(from), into)
     }
 
+    /// Newest first.
+    public func history(_ book: Int64) async throws -> [PastPlace] {
+        try await read { session in
+            let tracks = try session.all("SELECT id FROM track WHERE edition_id = ? ORDER BY position", book) { $0[0] as Int64 }
+            return try session.all(
+                """
+                SELECT h.id, h.cycle, h.place_track, h.place_ms, h.furthest_track, h.furthest_ms, h.at, h.undone, c.finished_at
+                FROM history h LEFT JOIN cycle c ON c.edition_id = h.edition_id AND c.id = h.cycle
+                WHERE h.edition_id = ? AND h.at >= ? ORDER BY h.at DESC, h.seq DESC
+                """, book, self.now() - historyMs
+            ) { row in
+                func place(_ column: Int) -> TrackPosition { TrackPosition(track: tracks.firstIndex(of: row[column])!, offsetMs: row[column + 1]) }
+                return PastPlace(
+                    id: row[0], entry: HistoryEntry(cycle: row[1], place: place(2), furthest: place(4), atMs: row[6]), finishedAtMs: row[8],
+                    isUndone: row[7])
+            }
+        }
+    }
+
+    /// The place has been used by **Cofnij**.
+    public func markUndone(_ entry: String) async throws {
+        try await write { try $0.run("UPDATE history SET undone = 1, seq = ? WHERE id = ? AND undone = 0", try $0.nextSeq(), entry) }
+    }
+
     /// **Odłóż książkę** and back.
     public func setShelved(_ book: Int64, _ isShelved: Bool) async throws {
-        let value = isShelved ? "1" : "0"
+        try await override(book, "shelved", isShelved ? "1" : nil) { $0 == "1" ? $0 : nil }
+    }
+
+    /// **Powiąż wydania** with another recording, or nil to take it back. Places still never move between them (D-03).
+    public func setLinked(_ book: Int64, _ uid: String?) async throws { try await override(book, "linked", uid) { $0 } }
+
+    private func override(_ book: Int64, _ field: String, _ value: String?, _ meaning: @escaping @Sendable (String?) -> String?) async throws {
         try await write { session in
-            let old = try session.one("SELECT value, revision FROM override WHERE edition_id = ? AND field = 'shelved'", book) {
+            let old = try session.one("SELECT value, revision FROM override WHERE edition_id = ? AND field = ?", book, field) {
                 ($0[0] as String?, try fromJson($0[1]) as Revision)
             }
-            if old?.0 ?? "0" == value { return }
+            if meaning(old?.0) == meaning(value) { return }
             try session.run(
-                "INSERT OR REPLACE INTO override (edition_id, field, value, revision, seq) VALUES (?, 'shelved', ?, ?, ?)",
-                book, value, try json(self.raised(old?.1)), try session.nextSeq())
+                "INSERT OR REPLACE INTO override (edition_id, field, value, revision, seq) VALUES (?, ?, ?, ?, ?)",
+                book, field, value, try json(self.raised(old?.1)), try session.nextSeq())
         }
     }
 

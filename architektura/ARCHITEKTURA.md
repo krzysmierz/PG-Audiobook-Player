@@ -74,7 +74,8 @@ android/                                macos/
 ```
 
 - `domain` nie zna systemu, bazy, sieci ani zegara. Dostaje dane i czas, zwraca wynik.
-- `app` łączy pozostałe moduły, które nie znają się nawzajem. `link` widzi odtwarzacz i bazę tylko przez interfejsy z `domain`, jak `SyncedPlayer` w PoC. Dzięki temu testy łączą oba kody przez prawdziwy TLS bez urządzeń.
+- `app` łączy pozostałe moduły, które nie znają się nawzajem. `link` widzi odtwarzacz i bazę tylko przez interfejsy `SyncedPlayer` i `SyncedBooks` z `domain`. Drugi z nich realizuje `BookSync` w `library`. Dzięki temu testy łączą oba kody i obie bazy przez prawdziwy TLS bez urządzeń.
+- Miejsce otwartej książki należy do odtwarzacza, a pozostałych do bazy. Zmiana z drugiego urządzenia trafia najpierw do odtwarzacza, potem na dysk, a potwierdzenie czeka na zapis. Inaczej zapis odtwarzacza w tej samej chwili cofnąłby przyjętą zmianę.
 - Odtwarzanie nie czeka na bazę, sieć ani import. Przy braku bazy gra dalej i trzyma miejsce w pamięci.
 - Zapis miejsca i zmiana rewizji są jedną transakcją. `STATE_ACK`, `READY` i pauza źródła przed `START` czekają na jej zatwierdzenie.
 
@@ -109,7 +110,7 @@ Zachowanie widoczne dla użytkownika określa [README](../README.md#awarie-i-odz
 | --- | --- | --- |
 | Reguły | Wspólne przypadki JSON w obu językach. Wartości oczekiwane liczy niezależny skrypt albo człowiek, nie sprawdzana implementacja. | Każda zmiana reguły |
 | Schemat, eksport, migracje | `architektura/sprawdz-schemat.sh`, a od schematu 2 baza testowa z każdej wydanej wersji | Każda zmiana w `architektura/` |
-| Uzgadnianie i przeniesienie | Kotlin i Swift przez prawdziwy TLS, z utratą, opóźnieniem i powtórzeniem każdego komunikatu | Zmiany protokołu |
+| Uzgadnianie i przeniesienie | Kotlin i Swift przez prawdziwy TLS z prawdziwymi bazami, z utratą, opóźnieniem i powtórzeniem komunikatów. Mac działa jako `SyncProbe`. | Zmiany protokołu, bazy i reguł wspólnych |
 | Odtwarzacz | Robolectric z Media3, AVFoundation na Macu | Zmiany odtwarzacza |
 | Urządzenia | [Scenariusze odbioru](../README.md#scenariusze-odbioru), Pixel 9 i oba Maki, raport według szablonu | Koniec każdego etapu |
 

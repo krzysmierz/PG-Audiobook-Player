@@ -1,0 +1,13 @@
+[
+  {"name": "nowy rekord", "mine": null, "theirs": {"phone": 1}, "by": "mac", "expected": "take", "revision": {"phone": 1}},
+  {"name": "równe rewizje", "mine": {"phone": 2}, "theirs": {"phone": 2}, "by": "mac", "expected": "keep", "revision": {"phone": 2}},
+  {"name": "nowszy u nadawcy", "mine": {"mac": 1}, "theirs": {"mac": 1, "phone": 1}, "by": "mac", "expected": "take", "revision": {"mac": 1, "phone": 1}},
+  {"name": "starszy u nadawcy", "mine": {"mac": 2}, "theirs": {"mac": 1}, "by": "phone", "expected": "keep", "revision": {"mac": 2}},
+  {"name": "niezależne zmiany, na Macu obowiązuje telefon", "mine": {"mac": 2}, "theirs": {"mac": 1, "phone": 3}, "by": "mac", "expected": "take", "revision": {"mac": 3, "phone": 3}},
+  {"name": "niezależne zmiany, telefon czeka na wynik Maca", "mine": {"mac": 1, "phone": 3}, "theirs": {"mac": 2}, "by": "phone", "expected": "keep", "revision": {"mac": 1, "phone": 3}},
+  {"name": "edycja na Macu wygrywa z usunięciem na telefonie", "mine": {"mac": 1}, "theirs": {"phone": 1}, "by": "mac", "theirsDeleted": true, "expected": "join", "revision": {"mac": 2, "phone": 1}},
+  {"name": "edycja na telefonie wygrywa z usunięciem na Macu", "mine": {"mac": 1}, "theirs": {"phone": 1}, "by": "mac", "mineDeleted": true, "expected": "take", "revision": {"mac": 2, "phone": 1}},
+  {"name": "oba usunięcia", "mine": {"mac": 1}, "theirs": {"phone": 1}, "by": "mac", "mineDeleted": true, "theirsDeleted": true, "expected": "take", "revision": {"mac": 2, "phone": 1}},
+  {"name": "usunięcie po znanej edycji przechodzi", "mine": {"mac": 1}, "theirs": {"mac": 1, "phone": 1}, "by": "mac", "theirsDeleted": true, "expected": "take", "revision": {"mac": 1, "phone": 1}},
+  {"name": "nowa instalacja Maca zwiększa tylko własny licznik", "mine": {"old": 4, "mac": 1}, "theirs": {"old": 3, "phone": 2}, "by": "mac", "expected": "take", "revision": {"old": 4, "mac": 2, "phone": 2}}
+]

@@ -31,10 +31,12 @@ import kotlinx.coroutines.withContext
 import pg.audiobook.domain.Book
 import pg.audiobook.domain.Listening
 import pg.audiobook.domain.PlaybackSettings
+import pg.audiobook.domain.Side
 import pg.audiobook.domain.SplitRule
 import pg.audiobook.domain.moved
 import pg.audiobook.library.Backup
 import pg.audiobook.library.BookFile
+import pg.audiobook.library.BookSync
 import pg.audiobook.library.Database
 import pg.audiobook.library.DatabaseProblem
 import pg.audiobook.library.DocumentTrees
@@ -42,6 +44,8 @@ import pg.audiobook.library.Importer
 import pg.audiobook.library.Library
 import pg.audiobook.library.LibraryBook
 import pg.audiobook.library.Merged
+import pg.audiobook.library.PastPlace
+import pg.audiobook.library.SharedLibrary
 import pg.audiobook.library.Source
 import pg.audiobook.library.SourceKind
 import pg.audiobook.library.SourceState
@@ -86,6 +90,12 @@ class AppModel(private val context: Context) {
     private val importer = Importer(library, trees, MediaTagReader(context), { context.getString(R.string.chapter_number, it) })
     val store = SavingStore(library::save, { library.installation }, scope)
     val local = LocalSettings(context)
+    private val shared = SharedLibrary(library, Side.PHONE)
+    private val books = BookSync(library, shared, { PlaybackService.player.value }, { store.isNotSaved.value }, ::followMac)
+    val mac = MacModel(context, scope, books, { runLogged("end of the pair") { shared.forgetPartner() } }, ::awaitReady)
+
+    /** Raised when the Mac has changed the listening of a book outside the player. */
+    private var changesByMac = 0
 
     private val startups = MutableStateFlow<Startup>(Startup.Opening)
     val startup: StateFlow<Startup> = startups
@@ -113,6 +123,8 @@ class AppModel(private val context: Context) {
         opening { library.open() }
         scope.launch { followChanges() }
         scope.launch { followListening() }
+        scope.launch { library.sharedChanges.collect { mac.sync.libraryChanged() } }
+        scope.launch { PlaybackService.player.collect { player -> if (player != null) connect(player) else mac.listeningChanged(false) } }
         scope.launch { importer.merged.collect { runLogged("merged book") { followMerged(it) } } }
         scope.launch {
             while (true) {
@@ -156,13 +168,27 @@ class AppModel(private val context: Context) {
         store.clear()
         opening {
             cancelImport().joinAll()
-            replace()
+            mac.pauseFor(replace)
         }
         scope.launch {
             awaitReady()
             local.lastBook?.let { open(it) }
             startImport()
         }
+    }
+
+    private fun connect(player: BookPlayer) {
+        player.onChange = { change ->
+            mac.sync.playerChanged(change)
+            mac.listeningChanged(player.state.value.isPlaying)
+        }
+    }
+
+    /** A book that is not in the player has another listening now. It can have been opened in the meantime. */
+    private suspend fun followMac(book: Long) {
+        changesByMac++
+        val player = PlaybackService.player.value ?: return
+        if (player.state.value.book?.id == book) reopen(player, book)
     }
 
     /** Once a day, whenever the app happens to work. */
@@ -201,9 +227,22 @@ class AppModel(private val context: Context) {
 
     private suspend fun showChanges() {
         runLogged("lists") {
+            // The Mac can have changed them.
+            playback.value = library.settings()
             shelves.value = Shelf(library.books(), importer.sources(), importer.undecided())
+            closeRemovedBook()
             refreshOpenBook()
         }
+    }
+
+    private suspend fun closeRemovedBook() {
+        val player = PlaybackService.player.value ?: return
+        val open = player.state.value.book?.id ?: return
+        if (library.book(open) != null || player.state.value.book?.id != open) return
+        // A merged copy takes its place a moment later.
+        if (library.isJoined(open)) return
+        player.close()
+        local.lastBook = null
     }
 
     /** An import can learn lengths and chapters of the book being played, or find out that its files moved, changed or are gone. */
@@ -262,6 +301,22 @@ class AppModel(private val context: Context) {
     /** Without looking for its files. */
     suspend fun describe(id: Long): Book? = library.book(id)?.let(store::withUnsaved)
 
+    suspend fun history(book: Long): List<PastPlace> = library.history(book)
+
+    /** **Cofnij** to a place from the history, in the book that is open in the player. */
+    fun undo(past: PastPlace) {
+        val player = PlaybackService.player.value ?: return
+        player.undo(past.entry, past.finishedAtMs)
+        editing("undo") { library.markUndone(past.id) }
+    }
+
+    fun setLinked(id: Long, uid: String?) = editing("link") { library.setLinked(id, uid) }
+
+    /** **Usuń dane książki**, on both devices. */
+    fun removeBook(id: Long) = editing("removal") {
+        if (!shared.remove(id, isPaired = mac.state.value.mac != null)) tell(R.string.remove_refused)
+    }
+
     private suspend fun load(id: Long): OpenedBook? {
         awaitReady()
         val files = library.files(id)
@@ -277,8 +332,12 @@ class AppModel(private val context: Context) {
         val request = ++requests
         val player = PlaybackService.player.first { it != null }!!
         if (player.state.value.book?.id == id) return true
-        val loaded = load(id) ?: return false
-        if (request != requests) return false
+        var loaded: OpenedBook
+        do {
+            val seen = changesByMac
+            loaded = load(id) ?: return false
+            if (request != requests) return false
+        } while (seen != changesByMac)
         openFiles = loaded.files
         player.open(loaded.book, loaded.cover)
         local.lastBook = id
@@ -287,8 +346,13 @@ class AppModel(private val context: Context) {
 
     /** Changes a book that does not have to be open. */
     fun change(id: Long, edit: Listening.(installation: String) -> Listening) = editing("change") {
-        val book = describe(id) ?: return@editing
-        store.save(book, book.listening.edit(library.installation), emptyList(), isPlaying = false)
+        if (store.isUnsaved(id)) {
+            val book = describe(id) ?: return@editing
+            store.save(book, book.listening.edit(library.installation), emptyList(), isPlaying = false)
+        } else {
+            library.change(id) { it.edit(library.installation) }
+        }
+        shared.uidOf(id)?.let(mac.sync::bookChanged)
         showChanges()
     }
 
@@ -399,7 +463,7 @@ class AppModel(private val context: Context) {
 }
 
 enum class Theme { SYSTEM, LIGHT, DARK }
-enum class LibraryView { CONTINUE, ALL, RECENT, FINISHED, ATTENTION }
+enum class LibraryView { CONTINUE, ALL, RECENT, FINISHED, ON_MAC, ATTENTION }
 
 /** Only for this device, never shared. */
 class LocalSettings(context: Context) {

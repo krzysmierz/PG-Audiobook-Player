@@ -33,7 +33,7 @@ source ─< file ── copy_file >── copy >── edition ─< track
 
 Dwa urządzenia, które bez połączenia zaimportują te same pliki, nadadzą więc to samo `uid`, nawet gdy ustalą inną kolejność. Pozycję nadal przenosi wyłącznie zgodny odcisk (D-03).
 
-- Ten sam odcisk przy różnych `uid` oznacza to samo wydanie, na przykład gdy jedno urządzenie najpierw miało niepełny folder. Mac przyjmuje `uid` telefonu. Gdy Mac ma już inne wydanie z tym `uid`, oba pozostają osobno w **Wymaga uwagi**.
+- Ten sam odcisk przy różnych `uid` oznacza to samo wydanie, na przykład gdy jedno urządzenie najpierw miało niepełny folder. Mac przyjmuje `uid` telefonu. Gdy urządzenie zna już to wydanie z katalogu drugiego, łączy z nim swój wpis, gdy tylko ma komplet plików. Porzucone `uid` staje się usunięciem, żeby nie zostało na drugim urządzeniu jako książka bez plików.
 - `uid` przeżywa podmianę pliku, więc o scaleniu dwóch wpisów na jednym urządzeniu decydują tylko bieżące skróty. Scalenie przenosi cykle, ukończenia i historię obu wpisów.
 - Ręczne powiązanie różnych nagrań to pole `linked`. Pozwala pokazać miejsce z drugiego urządzenia, ale go nie przenosi (D-03).
 - Wydanie bez kompletu skrótów nie ma `uid`. Działa lokalnie, a eksport i synchronizacja je pomijają i to pokazują.
@@ -55,15 +55,17 @@ Bieżące miejsce, cykl i prędkość nadal uzgadnia `STATE` według [kontraktu]
 
 Każda zmiana wspólnego rekordu dostaje następny lokalny numer `seq`. **Odbiorca** pamięta ostatni przyjęty numer każdej instalacji i zapisuje go w tej samej transakcji co dane. Nadawca nie musi więc wiedzieć, co dotarło, a odtworzona starsza kopia sama poprosi o brakujące zmiany.
 
-1. `HELLO` podaje identyfikator instalacji i ostatni numer przyjęty od drugiej strony. Dla nieznanej instalacji to zero.
+1. `HELLO` podaje identyfikator instalacji i ostatnie numery przyjęte od każdej instalacji drugiej strony, bo telefon wysyła go, zanim pozna instalację Maca. Dla nieznanej instalacji numerem jest zero.
 2. Każda strona wysyła w `SHARED` rekordy z wyższym numerem, porcjami do 512 kB, najpierw wydania. Następną porcję wysyła po `SHARED_ACK`, czyli po trwałym zapisie.
 3. Tylko ostatnia porcja podaje nowy numer. Po zerwaniu seria zaczyna się od początku, a powtórzone rekordy mają równe rewizje i niczego nie zmieniają.
-4. Brakujące okładki odbiorca pobiera pojedynczo przez `COVER_GET` i `COVER`.
-5. Dopiero potem urządzenia wymieniają `STATE`, bo odcisk musi już uwzględniać wspólną kolejność.
+4. Brakujące okładki odbiorca pobiera pojedynczo przez `COVER_GET` i `COVER`, zanim zapisze i potwierdzi porcję. Pobrane zostają po zerwaniu połączenia.
+5. Dopiero potem urządzenia wymieniają `STATE`, bo odcisk musi już uwzględniać wspólną kolejność. Stan wysyła strona, która ma potwierdzoną ostatnią własną porcję i zapisaną ostatnią cudzą.
+
+Pierwsza seria w połączeniu podaje też, które książki nadawca może teraz odtworzyć. Później idą tylko zmiany dostępności. Dostępność nie ma numeru, bo odbiorca poznaje ją w każdym połączeniu od nowa.
 
 W trakcie połączenia zmiany idą od razu tym samym komunikatem. Rozmiar wiadomości, sprawdzanie zakresów i brak ścieżek dostępu obowiązują jak w kontrakcie. Lista plików zawiera skrót, długość i rozmiar, bez nazw. Rekord wydania podaje też rewizję słuchania, potrzebną do oceny [usunięcia](#usunięcie-książki). Okładka ma najwyżej 500 kB.
 
-Rozdział, cykl lub wpis historii wskazujący plik, którego odbiorca nie ma na liście, zostaje pominięty. Gdy lista plików wydania się zmieni, urządzenie zeruje przyjęty numer i przy następnym połączeniu dostaje wszystko od nowa.
+Rozdział, cykl lub wpis historii wskazujący plik, którego odbiorca nie ma na liście, zostaje pominięty. Gdy lista plików wydania się zmieni albo drugie urządzenie rozpocznie nowy cykl, urządzenie zeruje przyjęty numer i przy następnym połączeniu dostaje wszystko od nowa. Bez tego data ukończenia poprzedniego cyklu, pominięta, dopóki był bieżący, nie dotarłaby nigdy.
 
 ### Reguły
 
@@ -99,10 +101,13 @@ Produkt zaczyna od wersji 2 protokołu. Nie łączy się z aplikacjami PoC.
 
 | Komunikat | Zmiana |
 | --- | --- |
-| `HELLO` | Identyfikator instalacji i numer przyjęty od drugiej strony |
+| `HELLO` | Identyfikator instalacji i numery przyjęte od drugiej strony |
 | `STATE` | `uid` wydania obok odcisku kopii, data ukończenia bieżącego cyklu |
-| `SHARED`, `SHARED_ACK`, `COVER_GET`, `COVER` | Nowe |
+| `SHARED`, `SHARED_ACK`, `COVER_GET`, `COVER` | Nowe. Okładka idzie w Base64. |
+| `REFUSED` | `CHECKING` oznacza, że odbiorca czyta jeszcze pliki tej książki |
 | `PREPARE` | Odbiorca sam otwiera wskazane wydanie. Znika ograniczenie do książki już otwartej. Miejsce poprzedniej zapisuje. |
+
+Po odłączeniu urządzenia książki znane tylko z niego zostają w swoim widoku i można je usunąć bez jego zgody.
 
 ## Kopie lokalne
 
@@ -154,4 +159,4 @@ Import nigdy nie rozstrzyga niezależnych zmian za użytkownika, bo w przeciwie�
 - **Błędy znalezione przez sprawdzian.** Na 3.39.4 zwykłe pytanie o konflikt nie dawało się zapisać, bo starszy SQLite inaczej traktuje `json_valid(NULL)`. Poprawiono.
 - **Eksport.** W pliku nie ma lokalnych ścieżek, a po celowym dopisaniu tabeli źródeł sprawdzian to wykrywa.
 
-**Nie sprawdzono** reguł uzgadniania katalogu, usuwania między urządzeniami ani importu. To opis przed implementacją. W etapach 6 i 8 zaczynają się od wspólnych przypadków JSON. Schematu nie uruchomiono też na Pixelu 9 ani na Macu Pro.
+**Uzgadnianie** katalogu, usuwanie i historię sprawdzają od 2 stycznia 2027 próby między kodem obu aplikacji oraz wspólne przypadki `records.json`, `removals.json` i `track-order.json`. **Nie sprawdzono** importu eksportu, który należy do etapu 8, ani niczego z tego na Macu Pro.

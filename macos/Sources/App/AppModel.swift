@@ -2,6 +2,7 @@ import AppKit
 import Domain
 import Foundation
 import Library
+import Link
 import Media
 import Observation
 import os
@@ -39,9 +40,13 @@ struct Shelf: Equatable {
     let player: BookPlayer
     let store: SavingStore
     let local = LocalSettings()
+    let phone: PhoneLink
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let importer: Importer
+    @ObservationIgnored private let shared: SharedLibrary
+    /// Raised when the phone has changed the listening of a book outside the player.
+    @ObservationIgnored private var changesByPhone = 0
     @ObservationIgnored private var opening: Task<Void, Never>?
     /// The running import and those that wait for it.
     @ObservationIgnored private var imports: [UUID: Task<Void, Never>] = [:]
@@ -52,12 +57,17 @@ struct Shelf: Equatable {
     @ObservationIgnored private var openFiles: [BookFile] = []
     @ObservationIgnored private let covers = NSCache<NSString, NSImage>()
 
-    init(folder: URL, migrations: Migrations) {
-        let library = Library(Database(folder: folder, migrations: migrations))
+    init(folder: URL, port: UInt16, migrations: Migrations) {
+        let library = Library(Database(folder: folder.appending(path: "biblioteka"), migrations: migrations))
         self.library = library
+        shared = SharedLibrary(library)
         importer = Importer(library, tags: MediaTagReader(), unnamedChapter: { tr("chapter_number", $0) })
         store = SavingStore(installation: { library.installation }) { library.save($0, $1, $2, isPlaying: $3) }
         player = BookPlayer(store: store)
+        let books = BookSync(library: library, shared: shared, player: player, isNotSaved: { [store] in store.isNotSaved })
+        phone = PhoneLink(folder: folder, port: port, books: books)
+        player.onChange = { [phone] in phone.sync.playerChanged($0) }
+        books.onChanged = { [weak self] in self?.followPhone($0) }
     }
 
     func start() {
@@ -74,6 +84,7 @@ struct Shelf: Equatable {
                 if isVisible { await showListening() }
             }
         }
+        Task { for await _ in library.sharedChanges { phone.sync.libraryChanged() } }
         Task { for await merged in importer.merged { await attempt("merged book") { try await self.follow(merged) } } }
         Task {
             while true {
@@ -111,6 +122,7 @@ struct Shelf: Equatable {
             await attempt("settings") { self.use(try await self.library.settings()) }
             await showChanges()
             startup = .ready
+            phone.start()
             if let last = local.lastBook { await self.open(last) }
             startImport()
             await backUpDaily()
@@ -124,12 +136,20 @@ struct Shelf: Equatable {
     private func replaceLibrary(_ replace: @escaping () async throws -> Void) {
         guard opening == nil else { return }
         requests += 1
+        // The phone has to hear the numbers of the other library.
+        phone.stop()
         player.close()
         store.clear()
         open {
             await self.cancelImport()
             try await replace()
         }
+    }
+
+    /// A book that is not in the player has another listening now. It can have been opened in the meantime.
+    private func followPhone(_ book: Int64) {
+        changesByPhone += 1
+        if player.state.book?.id == book { Task { await attempt("change by the phone") { try await self.reopen(book) } } }
     }
 
     /// Once a day, whenever the app happens to work.
@@ -155,8 +175,20 @@ struct Shelf: Equatable {
             let (books, sources, undecided) = try await (self.library.books(), self.importer.sources(), self.importer.undecided())
             let shelf = Shelf(books: books, sources: sources, undecided: undecided)
             if shelf != self.shelf { self.shelf = shelf }
+            // The phone can have changed them.
+            let settings = try await self.library.settings()
+            if settings != self.settings { self.use(settings) }
+            try await self.closeRemovedBook()
             try await self.refreshOpenBook()
         }
+    }
+
+    private func closeRemovedBook() async throws {
+        guard let open = player.state.book?.id, try await library.book(open) == nil else { return }
+        // A merged copy takes its place a moment later.
+        guard await !library.isJoined(open), player.state.book?.id == open else { return }
+        player.close()
+        local.lastBook = nil
     }
 
     /// An import can learn lengths and chapters of the book being played, or find out that its files moved, changed or are gone.
@@ -240,7 +272,13 @@ struct Shelf: Equatable {
         requests += 1
         let request = requests
         if player.state.book?.id == id { return true }
-        guard let loaded = try? await load(id), request == requests else { return false }
+        var loaded: (book: Book, files: [BookFile])
+        var seen: Int
+        repeat {
+            seen = changesByPhone
+            guard let found = try? await load(id), request == requests else { return false }
+            loaded = found
+        } while seen != changesByPhone
         openFiles = loaded.files
         player.open(loaded.book)
         local.lastBook = id
@@ -256,15 +294,34 @@ struct Shelf: Equatable {
     }
 
     /// Changes a book that does not have to be open.
-    func change(_ id: Int64, _ edit: @escaping (inout Listening, String) -> Void) {
+    func change(_ id: Int64, _ edit: @escaping @Sendable (inout Listening, String) -> Void) {
         editing("change") {
-            guard let book = try await self.describe(id) else { return }
-            var listening = book.listening
-            edit(&listening, self.library.installation)
-            self.store.save(book, listening, [], isPlaying: false)
+            let installation = self.library.installation
+            if self.store.isUnsaved(id) {
+                guard let book = try await self.describe(id) else { return }
+                var listening = book.listening
+                edit(&listening, installation)
+                self.store.save(book, listening, [], isPlaying: false)
+            } else {
+                try await self.library.change(id) { edit(&$0, installation) }
+            }
+            if let uid = try await self.shared.uid(of: id) { self.phone.sync.bookChanged(uid) }
             await self.showChanges()
         }
     }
+
+    func history(_ book: Int64) async -> [PastPlace] { (try? await library.history(book)) ?? [] }
+
+    /// **Cofnij** to a place from the history, in the book that is open in the player.
+    func undo(_ past: PastPlace) {
+        player.undo(past.entry, finishedAtMs: past.finishedAtMs)
+        editing("undo") { try await self.library.markUndone(past.id) }
+    }
+
+    func setLinked(_ id: Int64, _ uid: String?) { editing("link") { try await self.library.setLinked(id, uid) } }
+
+    /// **Usuń dane książki**, on both devices.
+    func removeBook(_ id: Int64) { editing("removal") { if try await !self.shared.remove(id, isPaired: self.phone.isPaired) { self.message = tr("remove_refused") } } }
 
     func setShelved(_ id: Int64, _ isShelved: Bool) { editing("shelving") { try await self.library.setShelved(id, isShelved) } }
 

@@ -15,8 +15,11 @@
 	<key>NSDesktopFolderUsageDescription</key><string>Aplikacja czyta książki z folderów, które wskażesz. Niczego w nich nie zmienia.</string>
 	<key>NSDocumentsFolderUsageDescription</key><string>Aplikacja czyta książki z folderów, które wskażesz. Niczego w nich nie zmienia.</string>
 	<key>NSDownloadsFolderUsageDescription</key><string>Aplikacja czyta książki z folderów, które wskażesz. Niczego w nich nie zmienia.</string>
+	<key>NSBonjourServices</key><array><string>_pgaudiobook._tcp</string></array>
+	<key>NSLocalNetworkUsageDescription</key><string>Aplikacja łączy się z Twoim telefonem w tej samej sieci, żeby uzgadniać postęp i katalog książek.</string>
 	<key>NSNetworkVolumesUsageDescription</key><string>Aplikacja czyta książki z folderów, które wskażesz. Niczego w nich nie zmienia.</string>
 	<key>NSRemovableVolumesUsageDescription</key><string>Aplikacja czyta książki z folderów, które wskażesz. Niczego w nich nie zmienia.</string>
+	<key>PgLinkPort</key><integer>47821</integer>
 	<key>PgDataFolder</key><string>PG Audiobook Player</string>
 </dict>
 </plist>

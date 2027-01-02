@@ -78,7 +78,69 @@ public struct Listening: Equatable, Sendable {
         return next
     }
 
-    private mutating func touch(by installation: String) {
+    /// **Cofnij** from the history. `finishedAtMs` is the end of the cycle that the entry comes from.
+    public mutating func undo(_ entry: HistoryEntry, finishedAtMs: Int64?, by installation: String, nowMs: Int64) {
+        furthest = entry.cycle == cycle ? max(furthest, entry.furthest) : entry.furthest
+        if entry.cycle != cycle { self.finishedAtMs = finishedAtMs }
+        cycle = entry.cycle
+        place = entry.place
+        interruption = nil
+        pausedAtMs = nowMs
+        touch(by: installation)
+    }
+
+    // MARK: Changes from the other device
+
+    /// The change belongs to the other device, unless this one has made another since.
+    public mutating func adopt(_ state: BookState, by installation: String, nowMs: Int64) {
+        take(state, nowMs)
+        revision = revision.joined(with: state.revision)
+        spent = max(spent, revision[installation])
+        if revision != state.revision { touch(by: installation) }
+    }
+
+    /// **Synchronizuj** from the other device.
+    public mutating func set(_ state: BookState, by installation: String, nowMs: Int64) {
+        take(state, nowMs)
+        revision = revision.joined(with: state.revision)
+        touch(by: installation)
+    }
+
+    /// Accepts a joint result without leaving the place where this device is listening.
+    public mutating func keepPlace(after state: BookState, by installation: String) {
+        if state.cycle == cycle { furthest = max(furthest, state.furthest) }
+        revision = revision.joined(with: state.revision)
+        touch(by: installation)
+    }
+
+    public mutating func adoptRate(_ state: BookState) { (ratePercent, rateRevision) = (state.ratePercent, state.rateRevision) }
+
+    /// Only the Mac joins independent changes of the speed, so both devices end with the same number.
+    public mutating func joinRate(_ state: BookState, by installation: String) {
+        ratePercent = state.ratePercent
+        rateRevision = rateRevision.joined(with: state.rateRevision)
+        rateRevision = rateRevision.setting(installation, to: rateRevision[installation] + 1)
+    }
+
+    /// A new change that also covers everything in `known`.
+    public mutating func outlast(_ known: Revision, by installation: String) {
+        revision = revision.joined(with: known)
+        touch(by: installation)
+    }
+
+    public func isSamePlace(as state: BookState) -> Bool { cycle == state.cycle && place == state.place }
+
+    private mutating func take(_ state: BookState, _ nowMs: Int64) {
+        furthest = state.cycle == cycle ? max(furthest, state.furthest) : state.furthest
+        cycle = state.cycle
+        place = state.place
+        interruption = state.interruption
+        pausedAtMs = nowMs - state.pausedMs
+        finishedAtMs = state.finishedAtMs
+    }
+
+    /// Marks the current place as a change of its own.
+    public mutating func touch(by installation: String) {
         spent = max(spent, revision[installation]) + 1
         revision = revision.setting(installation, to: spent)
     }

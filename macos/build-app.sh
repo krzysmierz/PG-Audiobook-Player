@@ -21,5 +21,7 @@ plutil -replace CFBundleIdentifier -string "pg.audiobook.player${variant:+.$vari
 plutil -replace CFBundleName -string "$name" "$plist"
 plutil -replace CFBundleVersion -string "$(date +%Y%m%d%H%M%S)" "$plist"
 plutil -replace PgDataFolder -string "$name" "$plist"
+# The separate copy listens beside the real one, and the test app on the phone knows its port.
+[ -z "$variant" ] || plutil -replace PgLinkPort -integer 47822 "$plist"
 codesign --force --sign "${PG_SIGN:--}" "$app"
 echo "$app"
