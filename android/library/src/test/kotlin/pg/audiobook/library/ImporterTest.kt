@@ -3,6 +3,7 @@ package pg.audiobook.library
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.File
 import java.io.FileInputStream
+import java.nio.ByteBuffer
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -18,6 +19,8 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pg.audiobook.domain.Book
+import pg.audiobook.domain.ChapterStart
 import pg.audiobook.domain.FileChapter
 import pg.audiobook.domain.FileInfo
 import pg.audiobook.domain.Listening
@@ -51,11 +54,19 @@ class ImporterTest {
             return Listing(all.filter { it.path.endsWith(".mp3") || it.path.endsWith(".m4b") }, emptyList())
         }
 
-        override fun find(location: String, paths: Collection<String>) = paths.associateWith { File(location, it).path }
+        override fun find(location: String, paths: Collection<String>) = paths.associateWith { path ->
+            File(location, path).let { SourceFile(path, it.path, it.length(), it.lastModified()) }
+        }.filterValues { File(it.uri).exists() }
+
         override fun open(uri: String) = FileInputStream(uri).also { openedFiles++ }
     }
+    private val readTags = mutableListOf<String>()
     private val reader = object : TagReader {
-        override suspend fun read(uri: String) = tags[File(uri).name] ?: FileInfo(Tags(), emptyList(), null)
+        override suspend fun read(uri: String): FileInfo {
+            readTags += File(uri).name
+            return tags[File(uri).name] ?: FileInfo(Tags(), emptyList(), null)
+        }
+
         override suspend fun cover(uri: String): ByteArray? = null
     }
     private val library by lazy { Library(Database(temporary.newFolder("db"), BundledSQLiteDriver()) { clock++ }) { clock++ } }
@@ -77,7 +88,10 @@ class ImporterTest {
     private fun source(kind: SourceKind = SourceKind.LIBRARY, folder: File = root) = runBlocking { importer.addSource(kind, folder.path, folder.name) }
     private fun refresh(id: Long) = runBlocking { importer.refresh(id) }
     private fun books() = runBlocking { library.books() }
+    /** The first reports of an import come before its books. */
+    private fun hasBook(title: String) = books().any { it.title == title }
     private fun book(title: String) = runBlocking { library.book(books().single { it.title == title }.id)!! }
+    private fun playable(title: String) = runBlocking { files.locate(library.files(books().single { it.title == title }.id)) }.values.map { File(it).name }
     private fun query(sql: String) = runBlocking { library.read { all(sql) { it.textOrNull(0) } } }
 
     private fun listen(title: String, place: TrackPosition) = book(title).let {
@@ -207,7 +221,7 @@ class ImporterTest {
         mp3("B/01.mp3", 'b')
         mp3("B/02.mp3", 'a')
         var open: pg.audiobook.domain.Book? = null
-        runBlocking { importer.refresh(id) { _, _ -> open = open ?: book("B") } }
+        runBlocking { importer.refresh(id) { _, _ -> if (hasBook("B")) open = open ?: book("B") } }
         val late = open!!
         val place = TrackPosition(1, 800)
         runBlocking { library.save(late, late.listening.move(place, place, null, clock, library.installation), isPlaying = true).await() }
@@ -227,11 +241,11 @@ class ImporterTest {
         var isDone = false
         runBlocking {
             importer.refresh(id) { _, _ ->
-                if (!isDone) {
+                if (!isDone && hasBook("B")) {
                     listen("B", TrackPosition(1, 900))
                     listen("A", TrackPosition(0, 500))
+                    isDone = true
                 }
-                isDone = true
             }
         }
         assertEquals(TrackPosition(0, 500) to TrackPosition(1, 900), book("A").listening.let { it.place to it.furthest })
@@ -286,7 +300,7 @@ class ImporterTest {
         var isDone = false
         runBlocking {
             importer.refresh(id) { _, _ ->
-                if (isDone) return@refresh
+                if (isDone || !hasBook("B")) return@refresh
                 isDone = true
                 val book = book("B")
                 val me = library.installation
@@ -333,7 +347,8 @@ class ImporterTest {
         var listened = false
         runBlocking {
             importer.refresh(id) { _, _ ->
-                if (!listened) listen("B", TrackPosition(0, 900))
+                if (listened || !hasBook("B")) return@refresh
+                listen("B", TrackPosition(0, 900))
                 listened = true
             }
         }
@@ -499,5 +514,260 @@ class ImporterTest {
         mp3("Lalka/01.mp3", 'a')
         refresh(source())
         assertEquals(150, book("Lalka").listening.ratePercent)
+    }
+
+    private fun finish(title: String) = book(title).let {
+        runBlocking { library.save(it, it.listening.finish(library.installation, 2_000)).await() }
+    }
+
+    private fun Book.saveAt(offsetMs: Long) = TrackPosition(0, offsetMs).let {
+        runBlocking { library.save(this@saveAt, listening.move(it, it, null, clock, library.installation), isPlaying = true).await() }
+    }
+
+    /** Imports an equal copy of the book A and gives it as it was before it was joined. */
+    private fun joinCopy(id: Long): Book {
+        mp3("B/01.mp3", 'a')
+        var open: Book? = null
+        runBlocking { importer.refresh(id) { _, _ -> if (hasBook("B")) open = open ?: book("B") } }
+        return open!!
+    }
+
+    @Test
+    fun `a late save of a joined copy keeps the finished cycle`() {
+        mp3("A/01.mp3", 'a')
+        val id = source()
+        refresh(id)
+        finish("A")
+        val late = joinCopy(id)
+        assertEquals(listOf("1"), query("SELECT id FROM cycle"))
+        listOf(800L, 900L).forEach { late.saveAt(it) }
+        assertEquals(TrackPosition(0, 900) to null, book("A").listening.let { it.place to it.finishedAtMs })
+        assertEquals(listOf(null, "2000"), query("SELECT finished_at FROM cycle ORDER BY finished_at"))
+    }
+
+    @Test
+    fun `a late save of the kept book keeps the finished cycle of the joined copy`() {
+        mp3("A/01.mp3", 'a')
+        val id = source()
+        refresh(id)
+        val open = book("A")
+        mp3("B/01.mp3", 'a')
+        runBlocking { importer.refresh(id) { _, _ -> if (hasBook("B")) finish("B") } }
+        assertEquals(2_000, book("A").listening.finishedAtMs)
+        open.saveAt(800)
+        assertEquals(listOf("2000"), query("SELECT finished_at FROM cycle WHERE finished_at IS NOT NULL"))
+    }
+
+    @Test
+    fun `a book finished after a merge stays finished after a late save`() {
+        mp3("A/01.mp3", 'a')
+        val id = source()
+        refresh(id)
+        val late = joinCopy(id)
+        finish("A")
+        listOf(800L, 900L).forEach { late.saveAt(it) }
+        assertEquals(TrackPosition(0, 900), book("A").listening.place)
+        assertEquals(listOf(null, "2000"), query("SELECT finished_at FROM cycle ORDER BY finished_at"))
+    }
+
+    private fun refreshUntil(id: Long, read: Int) = assertFailsWith<CancellationException> {
+        runBlocking { importer.refresh(id) { done, _ -> if (done == read) throw CancellationException() } }
+    }
+
+    @Test
+    fun `a file replaced before its first reading waits for the user`() {
+        mp3("Lalka/01.mp3", 'a')
+        mp3("Lalka/02.mp3", 'b')
+        val id = source()
+        refreshUntil(id, 1)
+        listen("Lalka", TrackPosition(1, 1_500))
+        mp3("Lalka/02.mp3", 'x', FRAMES * 2)
+        // Also before the import has noticed.
+        assertEquals(listOf("01.mp3"), playable("Lalka"))
+        refresh(id)
+        assertEquals(BookProblem.CHANGED, books().single().problem)
+        assertEquals(listOf("01.mp3"), playable("Lalka"))
+        runBlocking { importer.acceptChanged(books().single().id) }
+        refresh(id)
+        assertNull(books().single().problem)
+        assertEquals(listOf("01.mp3", "02.mp3"), playable("Lalka"))
+        assertEquals(TrackPosition(1, 1_500), book("Lalka").listening.place)
+    }
+
+    @Test
+    fun `a replaced file that is known but not read yet does not play`() {
+        mp3("Lalka/01.mp3", 'a')
+        mp3("Lalka/02.mp3", 'b')
+        val id = source()
+        refreshUntil(id, 1)
+        listen("Lalka", TrackPosition(1, 1_500))
+        mp3("Lalka/02.mp3", 'x', FRAMES * 2)
+        refreshUntil(id, 0)
+        assertEquals(listOf("01.mp3"), playable("Lalka"))
+    }
+
+    @Test
+    fun `a file replaced after the listing is read with the next import`() {
+        mp3("Lalka/01.mp3", 'a')
+        val id = source()
+        runBlocking {
+            importer.refresh(id) { done, _ ->
+                if (done > 0 || !hasBook("Lalka")) return@refresh
+                listen("Lalka", TrackPosition(0, 1_500))
+                mp3("Lalka/01.mp3", 'x', FRAMES * 2)
+            }
+        }
+        assertEquals(emptyList(), playable("Lalka"))
+        refresh(id)
+        assertEquals(BookProblem.CHANGED, books().single().problem)
+    }
+
+    @Test
+    fun `a moved source does not play another recording before it is read`() {
+        mp3("Lalka/01.mp3", 'a')
+        mp3("inny/Lalka/01.mp3", 'x', FRAMES * 2)
+        mp3("kopia/Lalka/01.mp3", 'a')
+        val id = source(SourceKind.BOOK, root.resolve("Lalka"))
+        refresh(id)
+        assertEquals(listOf("01.mp3"), playable("Lalka"))
+        runBlocking { importer.moveSource(id, root.resolve("inny/Lalka").path, "Lalka") }
+        assertEquals(emptyList(), playable("Lalka"))
+        runBlocking { importer.moveSource(id, root.resolve("kopia/Lalka").path, "Lalka") }
+        assertEquals(listOf("01.mp3"), playable("Lalka"))
+    }
+
+    private fun mp4(content: String, size: Int): ByteArray = ByteBuffer.allocate(24 + size)
+        .putInt(16).put("ftypM4B ".toByteArray()).putInt(0).putInt(size + 8).put("mdat$content".toByteArray()).array()
+
+    private fun m4b(path: String, content: String, size: Int = 200, startMs: Long = 0, durationMs: Long = 120_000) {
+        root.resolve(path).apply { parentFile!!.mkdirs() }.writeBytes(mp4(content, size))
+        tags[path.substringAfterLast('/')] = FileInfo(Tags(), listOf(FileChapter(content, startMs)), durationMs)
+    }
+
+    private fun chapters(title: String) = book(title).chapters.map { it.title }
+
+    @Test
+    fun `an accepted file brings its chapters and limits the place`() {
+        m4b("Solaris/a.m4b", "Dawny", startMs = 90_000)
+        val id = source()
+        refresh(id)
+        listen("Solaris", TrackPosition(0, 100_000))
+        val revision = book("Solaris").listening.revision
+        m4b("Solaris/a.m4b", "Nowy", 400, 30_000, 60_000)
+        refresh(id)
+        runBlocking { importer.acceptChanged(books().single().id) }
+        refresh(id)
+        val book = book("Solaris")
+        assertEquals(listOf(ChapterStart("Nowy", TrackPosition(0, 30_000))), book.embeddedChapters)
+        assertEquals(TrackPosition(0, 60_000) to TrackPosition(0, 60_000), book.listening.let { it.place to it.furthest })
+        assertEquals(revision, book.listening.revision)
+        assertEquals(60_000L to 60_000L, books().single().let { it.placeMs to it.furthestMs })
+        assertEquals(listOf("100000"), query("SELECT place_ms FROM history"))
+    }
+
+    @Test
+    fun `nothing of another recording is used before the decision`() {
+        listOf(false, true).forEachIndexed { index, isCutFirst ->
+            val title = "Solaris $index"
+            m4b("$title/cz 1.m4b", "Pierwszy$index")
+            m4b("$title/cz 2.m4b", "Drugi$index")
+            val id = source(SourceKind.BOOK, root.resolve(title))
+            refreshUntil(id, 1)
+            listen(title, TrackPosition(1, 90_000))
+            m4b("$title/cz 2.m4b", "Obcy$index", 400, durationMs = 60_000)
+            if (isCutFirst) {
+                val file = root.resolve("$title/cz 2.m4b")
+                val whole = file.readBytes()
+                file.writeBytes(whole.copyOf(whole.size - 50))
+                refresh(id)
+                assertEquals(listOf("cz 1.m4b"), playable(title))
+                file.writeBytes(whole)
+            }
+            refresh(id)
+            assertEquals(BookProblem.CHANGED, books().single { it.title == title }.problem)
+            val waiting = book(title)
+            assertEquals(listOf("Pierwszy$index", "Drugi$index"), chapters(title))
+            assertEquals(listOf<Long?>(120_000, 120_000), waiting.durationsMs)
+            assertEquals(TrackPosition(1, 90_000), waiting.listening.place)
+            runBlocking { importer.acceptChanged(waiting.id) }
+            refresh(id)
+            assertEquals(listOf("Pierwszy$index", "Obcy$index"), chapters(title))
+            assertEquals(listOf<Long?>(120_000, 60_000), book(title).durationsMs)
+            assertEquals(TrackPosition(1, 60_000), book(title).listening.place)
+        }
+    }
+
+    @Test
+    fun `a file added next to a changed one does not bring its chapters`() {
+        m4b("Solaris/cz 1.m4b", "Pierwszy")
+        m4b("Solaris/cz 2.m4b", "Drugi")
+        val id = source()
+        refresh(id)
+        listen("Solaris", TrackPosition(1, 90_000))
+        m4b("Solaris/cz 2.m4b", "Obcy", 400)
+        m4b("Solaris/cz 3.m4b", "Trzeci")
+        refresh(id)
+        assertEquals(BookProblem.CHANGED, books().single().problem)
+        assertEquals(listOf("Pierwszy", "Drugi", "Trzeci"), chapters("Solaris"))
+    }
+
+    @Test
+    fun `a missing file keeps its chapters while another is accepted or added`() {
+        m4b("Solaris/cz 1.m4b", "Pierwszy")
+        m4b("Solaris/cz 2.m4b", "Drugi")
+        val id = source()
+        refresh(id)
+        val first = root.resolve("Solaris/cz 1.m4b")
+        val aside = root.resolve("odłożony.tmp")
+        first.renameTo(aside)
+        m4b("Solaris/cz 2.m4b", "Nowy", 400)
+        refresh(id)
+        runBlocking { importer.acceptChanged(books().single().id) }
+        refresh(id)
+        assertEquals(listOf("Pierwszy", "Nowy"), chapters("Solaris"))
+        m4b("Solaris/cz 3.m4b", "Trzeci")
+        refresh(id)
+        aside.renameTo(first)
+        refresh(id)
+        assertNull(books().single().problem)
+        assertEquals(setOf("Pierwszy", "Nowy", "Trzeci"), chapters("Solaris").toSet())
+    }
+
+    @Test
+    fun `a file read again after a failure brings its chapters`() {
+        m4b("Solaris/a.m4b", "Przybysz")
+        val info = tags.remove("a.m4b")!!
+        val id = source()
+        refresh(id)
+        assertEquals(BookProblem.DAMAGED, books().single().problem)
+        tags["a.m4b"] = info
+        runBlocking { importer.retryDamaged(books().single().id) }
+        refresh(id)
+        assertNull(books().single().problem)
+        assertEquals(listOf("Przybysz"), chapters("Solaris"))
+    }
+
+    @Test
+    fun `a cut M4B is damaged and its declared length does not count`() {
+        m4b("Solaris/a.m4b", "Przybysz", 400)
+        val file = root.resolve("Solaris/a.m4b")
+        val whole = file.readBytes()
+        file.writeBytes(whole.copyOf(whole.size - 50))
+        val id = source()
+        refresh(id)
+        assertEquals(BookProblem.DAMAGED to null, books().single().let { it.problem to it.lengthMs })
+        file.writeBytes(whole)
+        refresh(id)
+        assertEquals(null to 120_000L, books().single().let { it.problem to it.lengthMs })
+        assertEquals(listOf("Przybysz"), chapters("Solaris"))
+    }
+
+    @Test
+    fun `an import shows itself before it reads the tags`() {
+        mp3("Lalka/01.mp3", 'a')
+        val id = source()
+        refreshUntil(id, 0)
+        assertEquals(emptyList(), readTags)
+        assertEquals(0, books().size)
     }
 }

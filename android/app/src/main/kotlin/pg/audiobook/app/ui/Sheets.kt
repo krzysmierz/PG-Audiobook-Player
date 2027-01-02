@@ -179,17 +179,13 @@ fun PlayerQuestions(navigation: Navigation, state: PlayerState, shelf: Shelf) {
         }
     } else if (state.asksToFinish && dismissed != state.listening?.place) {
         Sheet(stringResource(R.string.finish_title), { dismissed = state.listening?.place }) {
-            Paragraph(stringResource(R.string.finish_text, furthestText(player.durationsMs, book, state)))
-            PrimaryButton(stringResource(R.string.mark_finished)) { navigation.writing(player::finish) }
             val furthest = state.listening?.furthest ?: TrackPosition.START
-            SecondaryButton(stringResource(R.string.back_to, placeText(book, player.durationsMs, furthest))) { player.jump(furthest) }
+            val furthestText = placeText(book, player.durationsMs, furthest)
+            Paragraph(stringResource(R.string.finish_text, percentText(player.durationsMs, furthest) ?: furthestText))
+            PrimaryButton(stringResource(R.string.mark_finished)) { navigation.writing(player::finish) }
+            SecondaryButton(stringResource(R.string.back_to, furthestText)) { player.jump(furthest) }
         }
     }
-}
-
-private fun furthestText(durations: List<Long?>, book: Book, state: PlayerState): String {
-    val furthest = globalPosition(durations, state.listening?.furthest ?: TrackPosition.START) ?: 0
-    return "${100 * furthest / maxOf(1, book.lengthMs ?: 1)}%"
 }
 
 @Composable

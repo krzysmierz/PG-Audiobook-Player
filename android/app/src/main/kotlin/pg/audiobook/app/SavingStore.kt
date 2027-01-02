@@ -25,6 +25,7 @@ typealias SaveListening = (Book, Listening, List<HistoryEntry>, Boolean) -> Defe
 class SavingStore(private val saveToDisk: SaveListening, private val ownInstallation: () -> String, private val scope: CoroutineScope) : ListeningStore {
     /** The newest state of a book that is not known to be on disk. */
     private class Unsaved(var book: Book, var listening: Listening, var isPlaying: Boolean) {
+        /** Of the last write, also a repeated one. Only its success proves that nothing is left to save. */
         var number = 0
         var isRefused = false
 
@@ -34,6 +35,7 @@ class SavingStore(private val saveToDisk: SaveListening, private val ownInstalla
 
     private val unsaved = mutableMapOf<Long, Unsaved>()
     private var retry: Job? = null
+    private var lastOutcome: Job? = null
     private val notSaved = MutableStateFlow(false)
 
     /** Raised when another library takes over, so that nothing meant for the previous one is repeated. */
@@ -49,7 +51,6 @@ class SavingStore(private val saveToDisk: SaveListening, private val ownInstalla
         state.listening = listening
         // Until it is on disk, a pause must not hide that the user has listened.
         state.isPlaying = state.isPlaying || isPlaying
-        state.number++
         write(state, history)
     }
 
@@ -73,13 +74,16 @@ class SavingStore(private val saveToDisk: SaveListening, private val ownInstalla
 
     private fun write(state: Unsaved, history: List<HistoryEntry>) {
         val book = state.book
-        val number = state.number
+        val number = ++state.number
         val started = generation
         val whole = state.history.mapNotNull { (from, entry) -> entry.moved(from.tracks, book.tracks) } + history
         state.history = emptyList()
         // Queued before this returns, so the last pause is saved even when the process ends soon.
         val result = saveToDisk(book, state.listening, whole, state.isPlaying)
-        scope.launch {
+        // Results can arrive in any order, and a success handled before an older refusal would lose its history.
+        val previous = lastOutcome
+        lastOutcome = scope.launch {
+            previous?.join()
             val error = try {
                 result.await()
                 null

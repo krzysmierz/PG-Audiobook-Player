@@ -12,6 +12,7 @@ import kotlin.math.ceil
 import pg.audiobook.app.R
 import pg.audiobook.domain.Book
 import pg.audiobook.domain.TrackPosition
+import pg.audiobook.domain.bookEnd
 import pg.audiobook.domain.globalPosition
 
 val polish: Locale = Locale.forLanguageTag("pl")
@@ -46,6 +47,12 @@ fun date(ms: Long): String = dates.format(Instant.ofEpochMilli(ms).atZone(ZoneId
 fun placeText(book: Book, durationsMs: List<Long?>, place: TrackPosition): String =
     globalPosition(durationsMs, place)?.takeIf { null !in durationsMs }?.let(::clock)
         ?: "${stringResource(R.string.file_place, place.track + 1, book.tracks.size)} · ${clock(place.offsetMs)}"
+
+/** Null while a length is missing. */
+fun percentText(durationsMs: List<Long?>, place: TrackPosition): String? {
+    val length = bookEnd(durationsMs) ?: return null
+    return globalPosition(durationsMs, place)?.let { "${100 * it / maxOf(1, length)}%" }
+}
 
 @Composable
 fun filesText(count: Int) = pluralStringResource(R.plurals.files, count, count)

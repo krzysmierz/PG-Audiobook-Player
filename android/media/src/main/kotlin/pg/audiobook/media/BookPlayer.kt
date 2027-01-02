@@ -24,6 +24,7 @@ import pg.audiobook.domain.Listening
 import pg.audiobook.domain.PlaybackSettings
 import pg.audiobook.domain.Progress
 import pg.audiobook.domain.TrackPosition
+import pg.audiobook.domain.fitted
 import pg.audiobook.domain.globalPosition
 import pg.audiobook.domain.isSignificantMove
 import pg.audiobook.domain.moved
@@ -117,7 +118,11 @@ class BookPlayer(
             handler.postDelayed(this, (SAVE_EVERY_MS / maxOf(exo.playbackParameters.speed, 1f)).toLong())
         }
     }
-    private val announceChapter = Runnable { announce() }
+    private val announceChapter = Runnable {
+        announce()
+        // After it, so that the saved place already lies in the announced chapter.
+        capture()
+    }
 
     init {
         exo.addListener(object : Player.Listener {
@@ -182,7 +187,7 @@ class BookPlayer(
         capture()
         exo.pause()
         leave()
-        load(book, book.listening)
+        load(book, book.listening.fitted(book.durationsMs))
     }
 
     private fun leave() {
@@ -202,14 +207,16 @@ class BookPlayer(
     private fun update(old: Book, new: Book) {
         val isSameList = old.tracks.map { it.id to it.uri } == new.tracks.map { it.id to it.uri }
         if (isSameList) {
-            states.update { it.copy(book = new) }
+            states.update { it.copy(book = new, listening = it.listening?.fitted(new.durationsMs)) }
+            progress = progress.fitted(new.durationsMs)
+            pausedPlace = pausedPlace?.fitted(new.durationsMs)
             return announce()
         }
         capture()
         val listening = states.value.listening ?: return
         val wasPlaying = exo.playWhenReady
         leave()
-        load(new, listening.moved(old.tracks, new.tracks) ?: new.listening)
+        load(new, (listening.moved(old.tracks, new.tracks) ?: new.listening).fitted(new.durationsMs))
         if (wasPlaying) exo.play()
     }
 

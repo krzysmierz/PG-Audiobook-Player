@@ -132,6 +132,8 @@ class PlaybackService : MediaSessionService() {
         running.value = null
         session.release()
         player.release()
+        // The process can end before the next regular attempt.
+        appModel.store.retryNow()
         super.onDestroy()
     }
 

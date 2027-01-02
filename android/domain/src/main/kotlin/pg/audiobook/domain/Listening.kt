@@ -34,6 +34,11 @@ data class Listening(
         return same.copy(place = to, furthest = furthest).touch(by)
     }
 
+    /** Not a change made by the user, so the revision stays. */
+    fun fitted(durationsMs: List<Long?>) = copy(
+        place = place.fitted(durationsMs), furthest = furthest.fitted(durationsMs), interruption = interruption?.fitted(durationsMs),
+    )
+
     fun withRate(percent: Int, by: String) =
         if (percent == ratePercent) this else copy(ratePercent = percent, rateRevision = rateRevision.setting(by, rateRevision[by] + 1))
 

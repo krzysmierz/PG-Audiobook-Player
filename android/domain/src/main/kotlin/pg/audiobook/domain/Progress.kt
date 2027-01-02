@@ -32,6 +32,9 @@ data class Progress(
         return Progress(furthest, to, from, (distanceMs(from, to, durationsMs) ?: Long.MAX_VALUE) > BIG_JUMP_MS)
     }
 
+    fun fitted(durationsMs: List<Long?>) =
+        copy(furthest = furthest.fitted(durationsMs), anchor = anchor.fitted(durationsMs), base = base?.fitted(durationsMs))
+
     fun accept(position: TrackPosition) = Progress(maxOf(furthest, position), position)
 
     companion object {

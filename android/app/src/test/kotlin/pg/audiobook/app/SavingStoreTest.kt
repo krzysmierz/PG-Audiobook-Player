@@ -81,6 +81,43 @@ class SavingStoreTest {
     }
 
     @Test
+    fun `a success that arrives before an older refusal does not hide it`() = runTest {
+        val store = store()
+        store.save(10)
+        store.save(20)
+        writes[1].accept()
+        runCurrent()
+        writes[0].refuse()
+        runCurrent()
+        assertTrue(store.isNotSaved.value)
+        retry()
+        assertEquals(at(20), writes[2].listening.place)
+        assertEquals(listOf(at(10)), writes[2].history.map { it.place })
+    }
+
+    @Test
+    fun `a success does not hide a repetition that is refused after it`() = runTest {
+        val store = store()
+        store.save(10)
+        store.save(book, listening(20), emptyList(), isPlaying = false)
+        writes[0].refuse()
+        runCurrent()
+        store.retryNow()
+        assertEquals(listOf(1, 0, 1), writes.map { it.history.size })
+        writes[1].accept()
+        runCurrent()
+        writes[2].refuse()
+        runCurrent()
+        assertTrue(store.isNotSaved.value)
+        retry()
+        assertEquals(at(20), writes[3].listening.place)
+        assertEquals(listOf(at(10)), writes[3].history.map { it.place })
+        writes[3].accept()
+        runCurrent()
+        assertFalse(store.isNotSaved.value)
+    }
+
+    @Test
     fun `places follow their files when the list has changed`() = runTest {
         val store = store()
         store.save(10)
