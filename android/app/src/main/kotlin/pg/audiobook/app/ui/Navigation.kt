@@ -1,6 +1,7 @@
 package pg.audiobook.app.ui
 
 import android.os.Parcelable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -60,9 +61,12 @@ sealed interface Dialog {
 data class FolderUse(val kind: SourceKind, val movedSource: Long? = null) : Parcelable
 
 /** Where the user is and what the buttons do. */
-class Navigation(val model: AppModel, val player: BookPlayer, private val scope: CoroutineScope, first: Page, val pickFolder: (FolderUse) -> Unit) {
+class Navigation(
+    val model: AppModel, val player: BookPlayer, private val scope: CoroutineScope, first: Page, shownDialog: MutableState<Dialog?>,
+    val scanCode: () -> Unit, val pickFolder: (FolderUse) -> Unit,
+) {
     var page by mutableStateOf(first)
-    var dialog by mutableStateOf<Dialog?>(null)
+    var dialog by shownDialog
 
     /** `false` when there is nothing to go back to. */
     fun back(): Boolean {

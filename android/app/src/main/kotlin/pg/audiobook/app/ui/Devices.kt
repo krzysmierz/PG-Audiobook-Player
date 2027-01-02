@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import pg.audiobook.app.MacModel
 import pg.audiobook.app.MacProblem
 import pg.audiobook.app.R
 import pg.audiobook.app.Shelf
@@ -169,6 +170,25 @@ private fun SyncPart(navigation: Navigation, book: LibraryBook, view: PhoneSync.
 
 private val BookState.clock get() = globalMs?.let(::clock)
 
+/** Opens the camera and shows what follows from the code. */
+@Composable
+fun rememberCodeScanner(mac: MacModel, show: (Dialog) -> Unit): () -> Unit {
+    val prompt = stringResource(R.string.scan_prompt)
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val link = result.contents?.let(::parsePairingLink)
+        when {
+            link is PairingLink.OtherVersion -> mac.report(if (link.version > PROTOCOL_VERSION) MacProblem.PHONE_OUTDATED else MacProblem.MAC_OUTDATED)
+            link == null && result.contents != null -> mac.report(MacProblem.OTHER_CODE)
+        }
+        show(if (link is PairingLink.Offer) Dialog.ConfirmPair(result.contents) else Dialog.Pair)
+    }
+    return {
+        scan.launch(
+            ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(prompt).setBeepEnabled(false).setOrientationLocked(false),
+        )
+    }
+}
+
 @Composable
 fun PairSheet(navigation: Navigation) {
     val mac = navigation.model.mac
@@ -176,14 +196,6 @@ fun PairSheet(navigation: Navigation) {
     val withNetwork = rememberNetwork(navigation)
     var code by rememberSaveable { mutableStateOf("") }
     var isWrong by rememberSaveable { mutableStateOf(false) }
-    val prompt = stringResource(R.string.scan_prompt)
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        when (val link = result.contents?.let(::parsePairingLink)) {
-            is PairingLink.Offer -> navigation.dialog = Dialog.ConfirmPair(result.contents)
-            is PairingLink.OtherVersion -> mac.report(if (link.version > PROTOCOL_VERSION) MacProblem.PHONE_OUTDATED else MacProblem.MAC_OUTDATED)
-            null -> if (result.contents != null) mac.report(MacProblem.OTHER_CODE)
-        }
-    }
     fun check() {
         val parsed = PairingCode.parse(code)
         isWrong = parsed == null
@@ -195,13 +207,7 @@ fun PairSheet(navigation: Navigation) {
     Sheet(stringResource(R.string.pair_with_mac), { navigation.dialog = null }) {
         Paragraph(stringResource(R.string.pair_text))
         state.problem?.takeIf { it != MacProblem.UNREACHABLE }?.let { Note(stringResource(it.text), isWarning = true) }
-        PrimaryButton(stringResource(R.string.scan_qr)) {
-            withNetwork {
-                scan.launch(
-                    ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(prompt).setBeepEnabled(false).setOrientationLocked(false),
-                )
-            }
-        }
+        PrimaryButton(stringResource(R.string.scan_qr)) { withNetwork(navigation.scanCode) }
         OutlinedTextField(
             code, {
                 code = it
