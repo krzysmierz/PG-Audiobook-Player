@@ -54,6 +54,13 @@ struct DialogView: View {
         case .changedBook: tr("problem_changed")
         case .brokenFile: tr("broken_title")
         case .finished: tr("finish_title")
+        case .history: tr("history")
+        case .removeBook: tr("remove_title")
+        case .devices: tr("devices")
+        case .pair: tr("add_phone")
+        case .unpair: tr("unpair_title")
+        case .conflict(let question): tr(question.hasTwoCycles ? "conflict_cycles_title" : "conflict_title")
+        case .syncActive: tr("sync_active_title")
         }
     }
 
@@ -124,6 +131,28 @@ struct DialogView: View {
             AnswerButton(name: tr("not_now"), kind: .secondary, action: close)
         case .brokenFile(let id, let track): broken(id, track)
         case .finished: finished
+        case .history(let id): if let row = row(id) { HistoryView(navigation: navigation, row: row) }
+        case .removeBook(let book):
+            Paragraph(tr("remove_text", book.title))
+            AnswerButton(name: tr("remove_book"), kind: .danger) { act { model.removeBook(book.id) } }
+            AnswerButton(name: tr("keep"), kind: .secondary) { navigation.dialog = .details(book.id) }
+        case .devices: DevicesView(navigation: navigation)
+        case .pair: PairView(navigation: navigation)
+        case .unpair:
+            Paragraph(tr("unpair_text", model.phone.phoneName))
+            AnswerButton(name: tr("unpair"), kind: .danger) {
+                model.phone.server?.unpair()
+                navigation.dialog = .devices
+            }
+            AnswerButton(name: tr("cancel"), kind: .secondary) { navigation.dialog = .devices }
+        case .conflict(let question):
+            // The states move on while both devices play.
+            let newest = model.phone.sync.questions.first { $0.id == question.id } ?? question
+            ConflictView(navigation: navigation, question: newest)
+        case .syncActive:
+            Paragraph(tr("sync_active_text"))
+            AnswerButton(name: tr("leave_as_is"), action: model.phone.sync.cancel)
+            AnswerButton(name: tr("pause_and_sync"), kind: .secondary, action: model.phone.sync.confirm)
         }
     }
 
@@ -270,6 +299,7 @@ private struct DetailsView: View {
     let navigation: Navigation
     let row: LibraryBook
     @State private var loaded: Book?
+    @State private var places = 0
 
     var body: some View {
         let state = navigation.player.state
@@ -281,31 +311,37 @@ private struct DetailsView: View {
                 if let author = row.author { Text(author).foregroundStyle(Color.sub) }
             }
         }
-        .task(id: row) { loaded = (try? await navigation.model.describe(row.id)) ?? loaded }
+        .task(id: row) {
+            loaded = (try? await navigation.model.describe(row.id)) ?? loaded
+            places = await navigation.model.history(row.id).count
+        }
         if let book = loaded ?? (isOpen ? state.book : nil) {
             let listening = (isOpen ? state.listening : nil) ?? book.listening
-            fact(tr("narrator"), book.narrator ?? tr("no_data"))
-            fact(tr("length"), row.lengthMs.map(clock) ?? tr("unknown"))
-            fact(tr("chapters"), "\(book.chapters.count)")
-            fact(tr("format"), formats(book))
-            fact(tr("progress"), progress(book, listening))
+            FactRow(name: tr("narrator"), value: book.narrator ?? tr("no_data"))
+            FactRow(name: tr("length"), value: row.lengthMs.map(clock) ?? tr("unknown"))
+            FactRow(name: tr("chapters"), value: "\(book.chapters.count)")
+            FactRow(name: tr("format"), value: formats(book))
+            FactRow(name: tr("progress"), value: progress(book, listening))
             LivePlace(model: navigation.model) { place in
-                fact(tr("position"), placeText(book, book.durationsMs, isOpen && book.tracks.indices.contains(place.track) ? place : listening.place))
+                FactRow(name: tr("position"), value: placeText(book, book.durationsMs, isOpen && book.tracks.indices.contains(place.track) ? place : listening.place))
             }
             if let problem = row.problem { Paragraph(problem.text, isWarning: true) }
+            if row.isOnlyOnPhone { Paragraph(tr("on_phone_only_text")) }
             switch row.problem {
             case .gone: AnswerButton(name: tr("restore_access")) { navigation.restoreAccess(row.id) }
             case .changed: AnswerButton(name: tr("check_change")) { navigation.dialog = .changed(row) }
-            default: AnswerButton(name: tr("open_player")) { navigation.openBook(row.id) }
+            default: if !row.isOnlyOnPhone { AnswerButton(name: tr("open_player")) { navigation.openBook(row.id) } }
             }
-            ValueRow(name: tr("files"), value: filesText(row.files)) { navigation.dialog = .files(row.id) }.padding(.vertical, 4)
+            if row.hasCopy { ValueRow(name: tr("files"), value: filesText(row.files)) { navigation.dialog = .files(row.id) }.padding(.vertical, 4) }
+            if places > 0 { ValueRow(name: tr("history"), value: "\(places)") { navigation.dialog = .history(row.id) }.padding(.vertical, 4) }
             let isFinished = listening.finishedAtMs != nil
             let isStarted = row.isStarted || isFinished
             AnswerButton(name: tr(isFinished ? "unmark_finished" : "mark_finished"), kind: .secondary) { navigation.setFinished(row.id, !isFinished) }
-            if isStarted, row.problem != .gone { AnswerButton(name: tr("start_over"), kind: .secondary) { navigation.dialog = .startOver(row) } }
+            if isStarted, row.hasCopy, row.problem != .gone { AnswerButton(name: tr("start_over"), kind: .secondary) { navigation.dialog = .startOver(row) } }
             if isStarted, !isFinished {
                 AnswerButton(name: tr(row.isShelved ? "unshelve" : "shelve"), kind: .secondary) { navigation.setShelved(row.id, !row.isShelved) }
             }
+            if !row.hasCopy, !row.isOnPartner || !navigation.model.phone.isPaired { AnswerButton(name: tr("remove_book"), kind: .danger) { navigation.dialog = .removeBook(row) } }
         }
     }
 
@@ -320,15 +356,6 @@ private struct DetailsView: View {
             return tr("progress_unknown")
         }
         return "\(100 * furthest / length)%"
-    }
-
-    private func fact(_ name: String, _ value: String) -> some View {
-        HStack {
-            Text(name).foregroundStyle(Color.sub)
-            Spacer()
-            Text(value).foregroundStyle(Color.ink).monospacedDigit().multilineTextAlignment(.trailing)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

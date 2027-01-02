@@ -1,0 +1,7 @@
+[
+  {"name": "usunięcie obejmuje rewizję odbiorcy", "hasCopy": false, "revision": {"mac": 1}, "removal": {"mac": 1, "phone": 1}, "removes": true},
+  {"name": "ta sama rewizja", "hasCopy": false, "revision": {"mac": 1}, "removal": {"mac": 1}, "removes": true},
+  {"name": "odbiorca słuchał niezależnie", "hasCopy": false, "revision": {"mac": 2}, "removal": {"mac": 1, "phone": 1}, "removes": false},
+  {"name": "odbiorca ma kopię, także niedostępną", "hasCopy": true, "revision": {"mac": 1}, "removal": {"mac": 1, "phone": 1}, "removes": false},
+  {"name": "odbiorca nie słuchał", "hasCopy": false, "revision": {}, "removal": {"phone": 1}, "removes": true}
+]

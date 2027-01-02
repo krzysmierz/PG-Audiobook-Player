@@ -348,6 +348,7 @@ public final class Importer: Sendable {
             try session.run(
                 "INSERT INTO listening (edition_id, place_track, place_ms, paused_at, rate_percent) VALUES (?, ?, 0, ?, ?)", edition, tracks[0],
                 now(), try library.readSettings(session).defaultRatePercent)
+            try library.claimRates(session)
             try saveChapters(session, edition, Self.byTrack(tracks, infos))
         }
     }
@@ -573,8 +574,8 @@ public final class Importer: Sendable {
     private func identify(_ session: Session, _ edition: Int64) throws -> Merged? {
         let hashes = try hashes(session, edition)
         guard let fingerprint = copyFingerprint(hashes) else { return nil }
-        if try session.has("SELECT 1 FROM edition WHERE id = ? AND uid IS NULL", edition) {
-            let uid = editionUid(hashes)
+        let isNew = try session.has("SELECT 1 FROM edition WHERE id = ? AND uid IS NULL", edition)
+        if isNew, var uid = editionUid(hashes) {
             let similar = try session.all("SELECT id FROM edition WHERE id <> ? AND (uid = ? OR fingerprint = ?)", edition, uid, fingerprint) {
                 $0[0] as Int64
             }
@@ -582,7 +583,22 @@ public final class Importer: Sendable {
             if let same = try similar.first(where: { editionUid(try self.hashes(session, $0)) == uid }) {
                 return try merge(session, edition, into: same)
             }
-            try session.run("UPDATE OR IGNORE edition SET uid = ? WHERE id = ?", uid, edition)
+            // Another book can hold this name since its files were replaced.
+            while try session.has("SELECT 1 FROM edition WHERE uid = ?", uid), let next = editionUid([uid]) { uid = next }
+            try session.run("UPDATE edition SET uid = ? WHERE id = ?", uid, edition)
+            try library.outlastRemoval(session, edition, uid)
+        } else {
+            // The other device has had these files all along, and here they were not complete.
+            let same = try session.one(
+                "SELECT id FROM edition WHERE id <> ? AND fingerprint = ? AND NOT EXISTS (SELECT 1 FROM copy WHERE edition_id = edition.id)", edition,
+                fingerprint
+            ) { $0[0] as Int64 }
+            if let same { return try merge(session, edition, into: same) }
+        }
+        // Until now both devices have left out what concerns these files.
+        if try isNew || session.has("SELECT 1 FROM edition WHERE id = ? AND fingerprint IS NOT ?", edition, fingerprint) {
+            try library.receiveAgain(session)
+            try library.renumber(session, edition)
         }
         try session.run("UPDATE edition SET fingerprint = ?, seq = ? WHERE id = ?", fingerprint, try session.nextSeq(), edition)
         return nil
@@ -606,6 +622,7 @@ public final class Importer: Sendable {
             WHERE cf.edition_id = ? ORDER BY cf.file_id
             """, from
         ) { (copy: $0[0] as Int64, file: $0[1] as Int64, track: $0[2] as Int64, path: $0[3] as String) }
+        try library.leaveName(session, from)
         try session.run("DELETE FROM edition WHERE id = ?", from)
         for (id, source, path) in copies {
             let inside = files.filter { $0.copy == id }

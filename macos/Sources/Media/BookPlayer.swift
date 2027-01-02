@@ -31,9 +31,11 @@ public struct PlayerState: Equatable, Sendable {
 }
 
 /// Applies the shared rules of a book for every caller: the window and the media keys.
-@MainActor @Observable public final class BookPlayer {
+@MainActor @Observable public final class BookPlayer: SyncedPlayer {
     public private(set) var state = PlayerState()
     @ObservationIgnored public var settings = PlaybackSettings()
+    /// After every change that the other device should know.
+    @ObservationIgnored public var onChange: (PlayerChange) -> Void = { _ in }
 
     private struct Queued {
         let track: Int
@@ -170,6 +172,7 @@ public struct PlayerState: Equatable, Sendable {
         state.needsConfirmation = progress.needsConfirmation
         showChapter()
         move(to: position)
+        onChange(.opened)
     }
 
     // MARK: Playing
@@ -194,6 +197,7 @@ public struct PlayerState: Equatable, Sendable {
             }
         }
         capture()
+        onChange(.started)
     }
 
     public func pause() {
@@ -210,6 +214,7 @@ public struct PlayerState: Equatable, Sendable {
         setPlaying(false)
         capture()
         showChapter()
+        onChange(.paused)
     }
 
     private func setPlaying(_ isPlaying: Bool) {
@@ -368,6 +373,7 @@ public struct PlayerState: Equatable, Sendable {
         let isWorthKeeping = isSignificantMove(from: from, to: target, durations)
         capture(isWorthKeeping ? [HistoryEntry(cycle: listening.cycle, place: from, furthest: progress.furthest, atMs: now())] : [])
         showChapter()
+        onChange(.moved)
         if isOver { reachEnd() }
     }
 
@@ -390,23 +396,27 @@ public struct PlayerState: Equatable, Sendable {
         capture()
         change { $0.setRate(percent, by: store.installation) }
         if state.isPlaying, pendingSeek == nil { player.rate = Float(percent) / 100 }
+        onChange(.rate)
     }
 
     public func acceptProgress() {
         progress.accept(place)
         state.asksToFinish = false
         capture()
+        onChange(.moved)
     }
 
     public func finish() {
         capture()
         state.asksToFinish = false
         change { $0.finish(by: store.installation, nowMs: now()) }
+        onChange(.moved)
     }
 
     public func unfinish() {
         capture()
         change { $0.unfinish(by: store.installation) }
+        onChange(.moved)
     }
 
     /// Opens a new cycle at the beginning. The previous one stays in the history.
@@ -424,6 +434,7 @@ public struct PlayerState: Equatable, Sendable {
         move(to: .start)
         showChapter()
         store.save(book, next, [old.history(nowMs: now())], isPlaying: false)
+        onChange(.moved)
     }
 
     public func skipBrokenTrack() {
@@ -458,6 +469,54 @@ public struct PlayerState: Equatable, Sendable {
         if next == old, history.isEmpty { return }
         state.listening = next
         store.save(book, next, history, isPlaying: state.isPlaying)
+        if state.isPlaying { onChange(.progress) }
+    }
+
+    // MARK: The other device
+
+    public var openBook: Book? { state.book }
+    public var openListening: Listening? { state.listening }
+    public var isPlaying: Bool { state.isPlaying }
+
+    @discardableResult public func take(_ listening: Listening) -> () -> Void {
+        guard let book = state.book, let old = state.listening else { return {} }
+        let oldProgress = progress
+        state.listening = listening
+        if listening.place == old.place, listening.cycle == old.cycle {
+            progress.reach(listening.furthest)
+            if !state.isPlaying { pausedAtMs = listening.pausedAtMs }
+        } else {
+            setPlaying(false)
+            progress = Domain.Progress.restored(furthest: listening.furthest, place: listening.place, durationsMs: book.durationsMs)
+            pausedAtMs = listening.pausedAtMs
+            hasReachedEnd = false
+            state.asksToFinish = false
+            state.brokenTrack = nil
+            saved = listening.place
+            move(to: listening.place)
+            showChapter()
+        }
+        if state.needsConfirmation != progress.needsConfirmation { state.needsConfirmation = progress.needsConfirmation }
+        if state.isPlaying, pendingSeek == nil, listening.ratePercent != old.ratePercent { player.rate = Float(listening.ratePercent) / 100 }
+        return { [self] in
+            take(old)
+            progress = oldProgress
+            state.needsConfirmation = progress.needsConfirmation
+        }
+    }
+
+    /// **Cofnij** to a place from the history. The current one takes its position there.
+    public func undo(_ entry: HistoryEntry, finishedAtMs: Int64?, cycleFurthest: TrackPosition?) {
+        let wasPlaying = state.isPlaying
+        pause()
+        capture()
+        guard let book = state.book, let old = state.listening else { return }
+        var next = old
+        next.undo(entry, finishedAtMs: finishedAtMs, cycleFurthest: cycleFurthest, by: store.installation, nowMs: now())
+        take(next)
+        store.save(book, next, old.isUntouched ? [] : [old.history(nowMs: now())], isPlaying: false)
+        onChange(.moved)
+        if wasPlaying { play() }
     }
 
     private func showChapter() {

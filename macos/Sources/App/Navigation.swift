@@ -1,6 +1,7 @@
 import AppKit
 import Domain
 import Library
+import Link
 import Media
 import Observation
 
@@ -21,6 +22,10 @@ private let askBeforeMs: Int64 = 5 * 60_000
         case source(Int64), removeSource(Source)
         case split(Undecided)
         case restore(Backup)
+        case history(Int64), removeBook(LibraryBook)
+        case devices, pair, unpair
+        // Questions about the phone, which come up by themselves too.
+        case conflict(MacSync.Question), syncActive
         // Questions of the player, which come up by themselves.
         case lostBook(Int64), changedBook(LibraryBook), brokenFile(Int64, Int), finished(TrackPosition)
     }
@@ -30,6 +35,8 @@ private let askBeforeMs: Int64 = 5 * 60_000
     }
     private var chosen: Dialog?
     private var dismissed: Dialog?
+    /// Conflicts that the user wants to decide later.
+    private var postponed: Set<String> = []
     let model: AppModel
     var player: BookPlayer { model.player }
 
@@ -38,11 +45,25 @@ private let askBeforeMs: Int64 = 5 * 60_000
         page = model.local.lastBook == nil ? .library(model.local.view ?? .all) : .player
     }
 
-    /// The one that the user has opened goes before the questions of the player.
+    /// The one that the user has opened goes before the questions of the player. A question about the phone goes before its
+    /// own dialog, where it was asked.
     var dialog: Dialog? {
-        get { chosen ?? question.flatMap { $0 == dismissed ? nil : $0 } }
+        get {
+            let sync = model.phone.sync
+            if sync.needsConfirmation { return .syncActive }
+            if chosen == .devices, let conflict { return conflict }
+            return chosen ?? question
+        }
         set {
-            if newValue == nil, chosen == nil { dismissed = question }
+            if newValue == .devices { postponed = [] }
+            if newValue == nil {
+                switch dialog {
+                case .syncActive: return model.phone.sync.cancel()
+                case .conflict(let question): postponed.insert(question.id)
+                case let shown where chosen == nil: dismissed = shown
+                default: break
+                }
+            }
             chosen = newValue
         }
     }
@@ -54,6 +75,13 @@ private let askBeforeMs: Int64 = 5 * 60_000
     }
 
     private var question: Dialog? {
+        if let asked = playerQuestion, asked != dismissed { return asked }
+        return conflict
+    }
+
+    private var conflict: Dialog? { model.phone.sync.questions.first { !postponed.contains($0.id) }.map(Dialog.conflict) }
+
+    private var playerQuestion: Dialog? {
         let state = player.state
         guard let book = state.book else { return nil }
         if let broken = state.brokenTrack {
@@ -139,6 +167,17 @@ private let askBeforeMs: Int64 = 5 * 60_000
             if isShelved, player.state.book?.id == book { player.pause() }
             model.setShelved(book, isShelved)
             dialog = nil
+        }
+    }
+
+    func undo(_ book: Int64, _ past: PastPlace) {
+        writing {
+            dialog = nil
+            Task {
+                guard await model.open(book) else { return }
+                model.undo(past)
+                page = .player
+            }
         }
     }
 

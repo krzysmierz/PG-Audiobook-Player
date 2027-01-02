@@ -186,7 +186,7 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
 }
 
 @Test func bookOperations() throws {
-    enum Operation: String, Decodable { case move, rate, startCycle, finish, unfinish }
+    enum Operation: String, Decodable { case move, rate, startCycle, finish, unfinish, adopt, set, keep, undo, propose }
     struct Record: Decodable {
         let pausedAtMs: Int64
         let place, furthest, interruption: TrackPosition?
@@ -209,6 +209,12 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
             return listening
         }
     }
+    struct PastCase: Decodable {
+        let furthest: TrackPosition
+        let finishedAtMs: Int64?
+
+        var cycle: PastCycle { PastCycle(furthest: furthest, finishedAtMs: finishedAtMs) }
+    }
     struct Case: Decodable {
         let name, by: String
         let operation: Operation
@@ -217,10 +223,39 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
         let place, furthest: TrackPosition?
         let ratePercent: Int?
         let cycle: String?
+        let state: StateCase?
+        let joint: Bool?
+        let entry: EntryCase?
+        let finishedAtMs: Int64?
+        let cycleFurthest: TrackPosition?
+        /// What is known here about the cycle of `state`.
+        let past: PastCase?
+        let winner: Side?
+        let proposed: StateCase?
+        let remembered: [EntryCase]?
     }
     for c: Case in try cases("book-operations") {
         var listening = c.record.listening
+        let state = c.state?.state ?? BookState()
+        let remembered: [HistoryEntry] =
+            switch c.operation {
+            case .adopt: c.joint == true ? listening.losing(to: state, nowMs: c.nowMs) : []
+            case .set: listening.losing(to: state, nowMs: c.nowMs)
+            case .undo: [listening.history(nowMs: c.nowMs)]
+            default: []
+            }
+        #expect(remembered == (c.remembered ?? []).map(\.entry), "\(c.name)")
         switch c.operation {
+        case .adopt: listening.adopt(state, past: c.past?.cycle, by: c.by, nowMs: c.nowMs)
+        case .set: listening.set(state, past: c.past?.cycle, by: c.by, nowMs: c.nowMs)
+        case .keep: listening.keepPlace(after: state, by: c.by)
+        case .undo: listening.undo(try #require(c.entry).entry, finishedAtMs: c.finishedAtMs, cycleFurthest: c.cycleFurthest, by: c.by, nowMs: c.nowMs)
+        case .propose:
+            let book = SyncedBook(uid: "", copy: nil, hashes: [], durationsMs: [], hasCopy: true, listening: listening)
+            let found = listening.propose(try #require(c.winner), phone: state, mac: book.state(nowMs: c.nowMs), by: c.by).state
+            let expected = try #require(c.proposed).state
+            #expect(found.cycle == expected.cycle && found.revision == expected.revision && found.place == expected.place, "\(c.name)")
+            #expect(found.furthest == expected.furthest && found.finishedAtMs == expected.finishedAtMs, "\(c.name)")
         case .move: listening.move(to: try #require(c.place), furthest: try #require(c.furthest), interruption: nil, pausedAtMs: c.nowMs, by: c.by)
         case .rate: listening.setRate(try #require(c.ratePercent), by: c.by)
         case .startCycle: listening.startCycle(try #require(c.cycle), by: c.by, nowMs: c.nowMs)
@@ -229,6 +264,92 @@ private func cases<T: Decodable>(_ file: String) throws -> [T] {
         }
         #expect(listening == c.expected.listening, "\(c.name)")
     }
+}
+
+private struct EntryCase: Decodable {
+    let cycle: String
+    let place, furthest: TrackPosition
+    let atMs: Int64
+
+    var entry: HistoryEntry { HistoryEntry(cycle: cycle, place: place, furthest: furthest, atMs: atMs) }
+}
+
+/// The cases leave out what has no meaning for them.
+private struct StateCase: Decodable {
+    let cycle: String?
+    let revision, rateRevision: Revision?
+    let place, furthest, interruption: TrackPosition?
+    let pausedMs, finishedAtMs: Int64?
+    let ratePercent: Int?
+    let playing: Bool?
+
+    var state: BookState {
+        var state = BookState()
+        state.cycle = cycle ?? firstCycle
+        (state.revision, state.rateRevision) = (revision ?? Revision(), rateRevision ?? Revision())
+        (state.place, state.furthest, state.interruption) = (place ?? .start, furthest ?? .start, interruption)
+        (state.pausedMs, state.finishedAtMs) = (pausedMs ?? 0, finishedAtMs)
+        (state.ratePercent, state.playing) = (ratePercent ?? 100, playing ?? false)
+        return state
+    }
+}
+
+@Test func conflicts() throws {
+    struct Case: Decodable {
+        let name, expected: String
+        let mac, phone: StateCase
+    }
+    for c: Case in try cases("conflicts") { #expect(judge(mac: c.mac.state, phone: c.phone.state).rawValue == c.expected, "\(c.name)") }
+}
+
+@Test func syncRefusals() throws {
+    struct Case: Decodable {
+        let name, copy, grant: String
+        let question, playing, basisIsCurrent: Bool
+        let refusal: SyncRefusal?
+    }
+    for c: Case in try cases("sync-set") {
+        let copy: CopyMatch = c.copy == "same" ? .same : c.copy == "NO_COPY" ? .noCopy : c.copy == "CHECKING" ? .checking : .copyDiffers
+        let found = syncRefusal(
+            copy: copy, question: c.question, playing: c.playing, grant: try #require(GrantCheck(rawValue: c.grant)), basisIsCurrent: c.basisIsCurrent)
+        #expect(found == c.refusal, "\(c.name)")
+    }
+}
+
+@Test func sharedRecords() throws {
+    struct Case: Decodable {
+        let name, by, expected: String
+        let mine: Revision?
+        let theirs, revision: Revision
+        let mineDeleted, theirsDeleted: Bool?
+    }
+    for c: Case in try cases("records") {
+        let found = settleRecord(
+            c.mine, c.theirs, side: try #require(Side(rawValue: c.by)), me: c.by, mineDeleted: c.mineDeleted ?? false,
+            theirsDeleted: c.theirsDeleted ?? false)
+        #expect(found.change.rawValue == c.expected && found.revision == c.revision, "\(c.name)")
+    }
+}
+
+@Test func orderOfFiles() throws {
+    struct Case: Decodable {
+        let name, mine, theirs, by, expected: String
+        let mineRevision, theirsRevision, revision: Revision
+    }
+    for c: Case in try cases("track-order") {
+        let found = settleOrder(
+            c.mine.map(String.init), c.mineRevision, c.theirs.map(String.init), c.theirsRevision, side: try #require(Side(rawValue: c.by)), me: c.by)
+        #expect((found?.change == .take ? c.theirs : c.mine) == c.expected && (found?.revision ?? c.mineRevision) == c.revision, "\(c.name)")
+    }
+}
+
+@Test func removals() throws {
+    struct Case: Decodable {
+        let name: String
+        let hasCopy, removes: Bool
+        let revision, removal: Revision
+    }
+    for c: Case in try cases("removals") { #expect(Domain.removes(c.removal, listening: c.revision, hasCopy: c.hasCopy) == c.removes, "\(c.name)") }
 }
 
 @Test func naturalOrder() throws {

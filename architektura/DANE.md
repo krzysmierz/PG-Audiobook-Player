@@ -33,8 +33,9 @@ source ─< file ── copy_file >── copy >── edition ─< track
 
 Dwa urządzenia, które bez połączenia zaimportują te same pliki, nadadzą więc to samo `uid`, nawet gdy ustalą inną kolejność. Pozycję nadal przenosi wyłącznie zgodny odcisk (D-03).
 
-- Ten sam odcisk przy różnych `uid` oznacza to samo wydanie, na przykład gdy jedno urządzenie najpierw miało niepełny folder. Mac przyjmuje `uid` telefonu. Gdy Mac ma już inne wydanie z tym `uid`, oba pozostają osobno w **Wymaga uwagi**.
+- Ten sam odcisk przy różnych `uid` oznacza to samo wydanie, na przykład gdy jedno urządzenie najpierw miało niepełny folder. Mac przyjmuje `uid` telefonu. Gdy urządzenie zna już to wydanie z katalogu drugiego, łączy z nim swój wpis, gdy tylko ma komplet plików. Porzucone `uid` staje się usunięciem, żeby nie zostało na drugim urządzeniu jako książka bez plików.
 - `uid` przeżywa podmianę pliku, więc o scaleniu dwóch wpisów na jednym urządzeniu decydują tylko bieżące skróty. Scalenie przenosi cykle, ukończenia i historię obu wpisów.
+- Gdy obliczone `uid` ma już książka z podmienionymi plikami, nowa dostaje jego skrót. Gdy pod tym `uid` telefon ma pliki tej nowej, Mac zamienia nazwy obu książek.
 - Ręczne powiązanie różnych nagrań to pole `linked`. Pozwala pokazać miejsce z drugiego urządzenia, ale go nie przenosi (D-03).
 - Wydanie bez kompletu skrótów nie ma `uid`. Działa lokalnie, a eksport i synchronizacja je pomijają i to pokazują.
 
@@ -49,21 +50,23 @@ PoC wymaga 30 s po każdym skoku poza postęp. W produkcie regułę określa [`p
 
 ## Uzgadnianie wspólnych danych
 
-Bieżące miejsce, cykl i prędkość nadal uzgadnia `STATE` według [kontraktu](../poc/KONTRAKT.md#stan-i-rewizje). Ten rozdział obejmuje resztę: katalog, okładki, korekty, rozdziały, zakończone cykle, historię, ustawienia i usunięcia.
+Bieżące miejsce, cykl i prędkość nadal uzgadnia `STATE` według [kontraktu](../poc/KONTRAKT.md#stan-i-rewizje). Domyślna prędkość inna niż 1,0× liczy się przy imporcie jako własna zmiana, bo różnych prędkości bez rewizji nie dałoby się uzgodnić. Ten rozdział obejmuje resztę: katalog, okładki, korekty, rozdziały, zakończone cykle, historię, ustawienia i usunięcia.
 
 ### Przebieg
 
 Każda zmiana wspólnego rekordu dostaje następny lokalny numer `seq`. **Odbiorca** pamięta ostatni przyjęty numer każdej instalacji i zapisuje go w tej samej transakcji co dane. Nadawca nie musi więc wiedzieć, co dotarło, a odtworzona starsza kopia sama poprosi o brakujące zmiany.
 
-1. `HELLO` podaje identyfikator instalacji i ostatni numer przyjęty od drugiej strony. Dla nieznanej instalacji to zero.
+1. `HELLO` podaje identyfikator instalacji i ostatnie numery przyjęte od każdej instalacji drugiej strony, bo telefon wysyła go, zanim pozna instalację Maca. Dla nieznanej instalacji numerem jest zero.
 2. Każda strona wysyła w `SHARED` rekordy z wyższym numerem, porcjami do 512 kB, najpierw wydania. Następną porcję wysyła po `SHARED_ACK`, czyli po trwałym zapisie.
-3. Tylko ostatnia porcja podaje nowy numer. Po zerwaniu seria zaczyna się od początku, a powtórzone rekordy mają równe rewizje i niczego nie zmieniają.
-4. Brakujące okładki odbiorca pobiera pojedynczo przez `COVER_GET` i `COVER`.
-5. Dopiero potem urządzenia wymieniają `STATE`, bo odcisk musi już uwzględniać wspólną kolejność.
+3. Tylko ostatnia porcja podaje nowy numer oraz ten, od którego zaczęła się seria. Po zerwaniu seria zaczyna się od początku, a powtórzone rekordy mają równe rewizje i niczego nie zmieniają.
+4. Brakujące okładki odbiorca pobiera pojedynczo przez `COVER_GET` i `COVER`, zanim zapisze i potwierdzi porcję. Pobrane zostają po zerwaniu połączenia.
+5. Dopiero potem urządzenia wymieniają `STATE`, bo odcisk musi już uwzględniać wspólną kolejność. Stan wysyła strona, która ma potwierdzoną ostatnią własną porcję i zapisaną ostatnią cudzą.
+
+Pierwsza seria w połączeniu podaje też, które książki nadawca może teraz odtworzyć. Później idą tylko zmiany dostępności. Dostępność nie ma numeru, bo odbiorca poznaje ją w każdym połączeniu od nowa.
 
 W trakcie połączenia zmiany idą od razu tym samym komunikatem. Rozmiar wiadomości, sprawdzanie zakresów i brak ścieżek dostępu obowiązują jak w kontrakcie. Lista plików zawiera skrót, długość i rozmiar, bez nazw. Rekord wydania podaje też rewizję słuchania, potrzebną do oceny [usunięcia](#usunięcie-książki). Okładka ma najwyżej 500 kB.
 
-Rozdział, cykl lub wpis historii wskazujący plik, którego odbiorca nie ma na liście, zostaje pominięty. Gdy lista plików wydania się zmieni, urządzenie zeruje przyjęty numer i przy następnym połączeniu dostaje wszystko od nowa.
+Rozdział, cykl lub wpis historii wskazujący plik, którego odbiorca nie ma na liście, zostaje pominięty. Gdy lista plików wydania się zmieni albo drugie urządzenie rozpocznie nowy cykl, urządzenie zeruje przyjęty numer i przy następnym połączeniu dostaje wszystko od nowa. Bez tego data ukończenia poprzedniego cyklu, pominięta, dopóki był bieżący, nie dotarłaby nigdy. Seria, która zaczęła się przed wyzerowaniem, nie ustawia już numeru. Odwrotnie działa to samo: gdy książka odzyska komplet skrótów albo zostanie mimo usunięcia, wszystkie jej rekordy dostają nowe numery.
 
 ### Reguły
 
@@ -74,12 +77,12 @@ Rekordy z rewizją porównuje się jak pozycje. Zmiana jednostronna przechodzi z
 | Pole metadanych, okładka, **Odłożona**, ustawienie | Osobne pola łączą się bez konfliktu. W tym samym polu obowiązuje wartość z telefonu, tak jak prędkość w K-4. |
 | Rozdział | Osobne rozdziały łączą się. W tym samym obowiązuje telefon, ale edycja wygrywa z usunięciem. |
 | Kolejność ścieżek | Uzgadnia się tylko przy tym samym zestawie skrótów. Obowiązuje telefon, także gdy automatyczny import ustalił różną kolejność i obie rewizje są puste. Miejsca zostają przy swoich plikach. Przy innym zestawie każde urządzenie z kopią zachowuje własną listę, a pozycji pilnuje D-03. |
-| Zakończone cykle | Suma. Zakończony cykl się nie zmienia. |
-| Historia | Suma wpisów. **Cofnij** oznacza wpis jako użyty, a oznaczenia nie da się zdjąć. Wpisy starsze niż 90 dni każda strona usuwa sama. |
+| Zakończone cykle | Suma. Zakończony cykl się nie zmienia. Gdy drugie urządzenie wróci przez **Cofnij** do cyklu, o którym tutaj wiadomo więcej, zostaje większy postęp i data ukończenia, a wynik wraca jako nowa zmiana. |
+| Historia | Suma wpisów. Wpis zostaje przy swojej książce, dopóki ona tu istnieje, także gdy drugie urządzenie scaliło ją z inną. **Cofnij** oznacza wpis jako użyty, a oznaczenia nie da się zdjąć. Wpisy starsze niż 90 dni każda strona usuwa sama. |
 | Dane odczytane z plików | Nie ma konfliktu: urządzenie z kopią używa własnych, urządzenie bez kopii otrzymanych. Gdy własne pliki nie mają rozdziałów, na przykład z braku CUE, używa otrzymanych. |
 | Dostępność | Każde urządzenie podaje tylko własną. |
 
-**Zmiana wobec wersji 1 kontraktu.** Skoro historia jest wspólna, zastąpione miejsce zapisuje urządzenie, które je zmieniło, a odbiorca zmiany jednostronnej już go nie dopisuje. Autor zawsze zna to miejsce, bo inaczej zmiana nie byłaby jednostronna. Miejsce przegrane w konflikcie nadal zapisuje strona, która je traci.
+**Zmiana wobec wersji 1 kontraktu.** Skoro historia jest wspólna, zastąpione miejsce zapisuje urządzenie, które je zmieniło, a odbiorca zmiany jednostronnej już go nie dopisuje. Autor zawsze zna to miejsce, bo inaczej zmiana nie byłaby jednostronna. Miejsce przegrane w konflikcie nadal zapisuje strona, która je traci. Gdy telefon zacznie grać, zanim dostanie wynik z miejscem Maca, zostaje przy swoim i sam zapisuje miejsce Maca, bo tylko on o tym wie.
 
 ### Usunięcie książki
 
@@ -99,10 +102,13 @@ Produkt zaczyna od wersji 2 protokołu. Nie łączy się z aplikacjami PoC.
 
 | Komunikat | Zmiana |
 | --- | --- |
-| `HELLO` | Identyfikator instalacji i numer przyjęty od drugiej strony |
+| `HELLO` | Identyfikator instalacji i numery przyjęte od drugiej strony |
 | `STATE` | `uid` wydania obok odcisku kopii, data ukończenia bieżącego cyklu |
-| `SHARED`, `SHARED_ACK`, `COVER_GET`, `COVER` | Nowe |
+| `SHARED`, `SHARED_ACK`, `COVER_GET`, `COVER` | Nowe. Okładka idzie w Base64. |
+| `REFUSED` | `CHECKING` oznacza, że odbiorca czyta jeszcze pliki tej książki |
 | `PREPARE` | Odbiorca sam otwiera wskazane wydanie. Znika ograniczenie do książki już otwartej. Miejsce poprzedniej zapisuje. |
+
+Po odłączeniu urządzenia książki znane tylko z niego zostają w swoim widoku i można je usunąć bez jego zgody.
 
 ## Kopie lokalne
 
@@ -154,4 +160,4 @@ Import nigdy nie rozstrzyga niezależnych zmian za użytkownika, bo w przeciwie�
 - **Błędy znalezione przez sprawdzian.** Na 3.39.4 zwykłe pytanie o konflikt nie dawało się zapisać, bo starszy SQLite inaczej traktuje `json_valid(NULL)`. Poprawiono.
 - **Eksport.** W pliku nie ma lokalnych ścieżek, a po celowym dopisaniu tabeli źródeł sprawdzian to wykrywa.
 
-**Nie sprawdzono** reguł uzgadniania katalogu, usuwania między urządzeniami ani importu. To opis przed implementacją. W etapach 6 i 8 zaczynają się od wspólnych przypadków JSON. Schematu nie uruchomiono też na Pixelu 9 ani na Macu Pro.
+**Uzgadnianie** katalogu, usuwanie i historię sprawdzają od 2 stycznia 2027 próby między kodem obu aplikacji oraz wspólne przypadki `records.json`, `removals.json` i `track-order.json`. **Nie sprawdzono** importu eksportu, który należy do etapu 8, ani niczego z tego na Macu Pro.

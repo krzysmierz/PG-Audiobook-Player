@@ -1,5 +1,7 @@
 package pg.audiobook.library
 
+import android.util.Log
+import androidx.sqlite.SQLiteException
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +18,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import pg.audiobook.domain.Book
 import pg.audiobook.domain.ChapterStart
+import pg.audiobook.domain.Copies
 import pg.audiobook.domain.HistoryEntry
 import pg.audiobook.domain.Listening
 import pg.audiobook.domain.PlaybackSettings
@@ -37,7 +40,15 @@ data class LibraryBook(
     val id: Long, val title: String, val author: String?, val coverHash: String?, val lengthMs: Long?, val placeMs: Long?,
     val furthestMs: Long?, val isStarted: Boolean, val isFinished: Boolean, val isShelved: Boolean, val ratePercent: Int,
     val addedAtMs: Long, val listenedAtMs: Long?, val files: Int, val problem: BookProblem?,
-)
+    /** The name of the book for the other device. Null until all files have been read. */
+    val uid: String?,
+    /** Files of the book on this device, also those that cannot be reached now. Without them the book is only known from the other one. */
+    val hasCopy: Boolean, val partnerCopy: Copies?,
+    /** The [uid] of another recording that the user counts as the same book. */
+    val linked: String?,
+) {
+    val isOnPartner get() = partnerCopy == Copies.PARTIAL || partnerCopy == Copies.COMPLETE
+}
 
 enum class FileState { READY, NEW, CHANGED, DAMAGED, MISSING }
 
@@ -45,6 +56,9 @@ enum class FileState { READY, NEW, CHANGED, DAMAGED, MISSING }
 data class TrackFile(val name: String, val durationMs: Long?, val state: FileState)
 
 data class BookFile(val trackId: Long, val sourceId: Long, val location: String, val path: String, val size: Long)
+
+/** An entry of **Historia pozycji**. [finishedAtMs] is the end of its cycle and [cycleFurthest] the progress in it. */
+data class PastPlace(val id: String, val entry: HistoryEntry, val finishedAtMs: Long?, val cycleFurthest: TrackPosition?, val isUndone: Boolean)
 
 /** Another copy of the same book has taken its place. */
 class BookGone : IllegalStateException("The book is no longer in the library")
@@ -62,6 +76,11 @@ class Library(private val database: Database, private val now: () -> Long = Syst
 
     /** Grows with every saved place, so every few seconds while a book plays. */
     val saves: StateFlow<Int> = listened
+
+    private val numbered = MutableStateFlow(0)
+
+    /** Grows after every change that the other device gets as a record, such as a new place in the history. */
+    val sharedChanges: StateFlow<Int> = numbered
 
     /** Counts the own changes in revisions. A restored copy gets another one. */
     @Volatile
@@ -81,6 +100,12 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         open()
         joined.clear()
         installation = database.session.one("SELECT installation FROM meta") { it.getText(0) }!!
+        try {
+            // For books imported before their speeds had revisions, and before the player opens one of them.
+            database.session.run { transaction { claimRates() } }
+        } catch (e: SQLiteException) {
+            Log.w("Library", "The disk refused, so the next start tries again", e)
+        }
         changed()
     }
 
@@ -100,7 +125,23 @@ class Library(private val database: Database, private val now: () -> Long = Syst
     internal suspend fun <T> write(block: Session.() -> T): T =
         withContext(queue) { database.session.run { transaction { block() } } }.also { changed() }
 
-    private fun changed() = version.update { it + 1 }
+    /** Like [write], for what only the listening and the other device see. */
+    internal suspend fun <T> saving(block: Session.() -> T): T = savingLater(block).await()
+
+    /** Queued at once, in the order of the calls. Fails when the disk refuses. */
+    internal fun <T> savingLater(block: Session.() -> T): Deferred<T> = scope.async {
+        database.session.run {
+            val before = long("SELECT seq FROM meta")
+            val result = transaction { block() }
+            if (long("SELECT seq FROM meta") != before) numbered.update { it + 1 }
+            result
+        }.also { listened.update { it + 1 } }
+    }
+
+    private fun changed() {
+        version.update { it + 1 }
+        numbered.update { it + 1 }
+    }
 
     // Lists
 
@@ -115,7 +156,9 @@ class Library(private val database: Database, private val now: () -> Long = Syst
                 min(l.place_ms, coalesce(p.duration_ms, l.place_ms)) + ${knownSum("AND position < p.position")},
                 min(c.furthest_ms, coalesce(u.duration_ms, c.furthest_ms)) + ${knownSum("AND position < u.position")}, p.position > 0 OR l.place_ms > 0 OR u.position > 0 OR c.furthest_ms > 0,
                 c.finished_at, l.rate_percent, e.added_at, l.listened_at, (SELECT count(*) FROM track WHERE edition_id = e.id),
-                ${filesIn("'new', 'ready'")}, ${filesIn("'changed'")}, ${filesIn("'damaged'")}, coalesce(o.value, '0')
+                ${filesIn("'new', 'ready'")}, ${filesIn("'changed'")}, ${filesIn("'damaged'")}, coalesce(o.value, '0'),
+                e.uid, EXISTS (SELECT 1 FROM copy WHERE edition_id = e.id), e.partner_copy,
+                (SELECT value FROM override WHERE edition_id = e.id AND field = 'linked')
             FROM edition e JOIN listening l ON l.edition_id = e.id JOIN cycle c ON c.edition_id = e.id AND c.id = l.cycle
                 JOIN track p ON p.id = l.place_track JOIN track u ON u.id = c.furthest_track
                 LEFT JOIN override o ON o.edition_id = e.id AND o.field = 'shelved'
@@ -123,17 +166,22 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         ) {
             val files = it.getLong(12)
             val ready = it.getLong(13)
+            val partnerCopy = Copies.entries.firstOrNull { copies -> copies.name.lowercase() == it.getText(19) }
+            val hasCopy = it.getBoolean(18)
             LibraryBook(
                 it.getLong(0), it.getText(1), it.textOrNull(2), it.textOrNull(3), it.longOrNull(4), it.longOrNull(5), it.longOrNull(6),
                 it.getLong(7) != 0L, !it.isNull(8), it.getText(16) == "1", it.getLong(9).toInt(), it.getLong(10), it.longOrNull(11),
                 files.toInt(),
                 when {
                     ready == files -> null
+                    // Only on the other device, which is not a problem here.
+                    !hasCopy && partnerCopy != null && partnerCopy != Copies.NONE -> null
                     it.getLong(14) > 0 -> BookProblem.CHANGED
                     ready == 0L && it.getLong(15) == 0L -> BookProblem.GONE
                     it.getLong(15) > 0 -> BookProblem.DAMAGED
                     else -> BookProblem.INCOMPLETE
                 },
+                it.textOrNull(17), hasCopy, partnerCopy, it.textOrNull(20),
             )
         }
     }
@@ -209,10 +257,15 @@ class Library(private val database: Database, private val now: () -> Long = Syst
 
     /** Queued at once, so a pause is saved even when the caller ends right after it. Fails when the disk refuses. */
     fun save(book: Book, listening: Listening, history: List<HistoryEntry> = emptyList(), isPlaying: Boolean = false): Deferred<Unit> =
-        scope.async {
-            database.session.run { transaction { writeListening(book, listening, history, isPlaying) } }
-            listened.update { it + 1 }
-        }
+        savingLater { writeListening(book, listening, history, isPlaying) }
+
+    /** For a book that is not in the player. */
+    suspend fun change(id: Long, edit: (Listening) -> Listening) = saving {
+        readBook(id)?.let { writeListening(it, edit(it.listening), emptyList(), isPlaying = false) }
+    }
+
+    /** `true` until the next start, when the book has become a copy of another one. */
+    suspend fun isJoined(id: Long): Boolean = withContext(queue) { id in joined }
 
     /** What became of a merged book, for the saves that began before the player has learned about it. */
     private class Joined(val into: Long, val tracks: Map<Long, Long>, val cycles: MutableMap<String, String>) {
@@ -333,16 +386,73 @@ class Library(private val database: Database, private val now: () -> Long = Syst
         run("UPDATE listening SET listened_at = coalesce(?, listened_at) WHERE edition_id = ?", listenedAt(from), into)
     }
 
+    /** Newest first. */
+    suspend fun history(book: Long): List<PastPlace> = read {
+        val tracks = all("SELECT id FROM track WHERE edition_id = ? ORDER BY position", book) { it.getLong(0) }
+        all(
+            """
+            SELECT h.id, h.cycle, h.place_track, h.place_ms, h.furthest_track, h.furthest_ms, h.at, h.undone, c.finished_at, c.furthest_track, c.furthest_ms
+            FROM history h LEFT JOIN cycle c ON c.edition_id = h.edition_id AND c.id = h.cycle WHERE h.edition_id = ? AND h.at >= ? ORDER BY h.at DESC, h.seq DESC
+            """, book, now() - HISTORY_MS,
+        ) {
+            fun place(column: Int) = TrackPosition(tracks.indexOf(it.getLong(column)), it.getLong(column + 1))
+            PastPlace(
+                it.getText(0), HistoryEntry(it.getText(1), place(2), place(4), it.getLong(6)), it.longOrNull(8), if (it.isNull(9)) null else place(9),
+                it.getBoolean(7),
+            )
+        }
+    }
+
+    /** The place has been used by **Cofnij**. */
+    suspend fun markUndone(entry: String) = write { run("UPDATE history SET undone = 1, seq = ? WHERE id = ? AND undone = 0", nextSeq(), entry) }
+
+    /**
+     * A book starts with the default speed. When it is not 1.0×, it counts as a choice made here, because two devices could
+     * never settle different speeds without revisions.
+     */
+    internal fun Session.claimRates() =
+        run("UPDATE listening SET rate_revision = ? WHERE rate_percent <> 100 AND rate_revision = '{}'", Json.encodeToString(Revision(mapOf(installation to 1L))))
+
+    /**
+     * At the next connection everything comes again. Every call goes below all numbers used before, so the end of a series
+     * that is already on its way cannot cancel it.
+     */
+    internal fun Session.receiveAgain() = run("UPDATE received SET seq = min(seq, 0) - 1")
+
+    /** Everything about the book goes to the other device again, for example under a new name. */
+    internal fun Session.renumber(edition: Long) = listOf("edition" to "id", "override" to "edition_id", "chapter_edit" to "edition_id", "cycle" to "edition_id", "history" to "edition_id")
+        .forEach { (table, column) -> run("UPDATE $table SET seq = ? WHERE $column = ?", nextSeq(), edition) }
+
+    /** A book added again after its removal is newer than the removal. */
+    internal fun Session.outlastRemoval(edition: Long, uid: String) {
+        val removal = one("SELECT revision FROM removal WHERE uid = ?", uid) { Json.decodeFromString<Revision>(it.getText(0)) } ?: return
+        val book = readBook(edition) ?: return
+        writeListening(book, book.listening.outlasting(removal, installation), emptyList(), isPlaying = false)
+        run("DELETE FROM removal WHERE uid = ?", uid)
+    }
+
+    /** The other device may know a merged book by its own name, and there it has to disappear too. */
+    internal fun Session.leaveName(edition: Long) {
+        val (uid, title, revision) = one("SELECT e.uid, e.title, l.revision FROM edition e JOIN listening l ON l.edition_id = e.id WHERE e.id = ?", edition) {
+            Triple(it.textOrNull(0) ?: return@one null, it.getText(1), it.getText(2))
+        } ?: return
+        run("INSERT OR REPLACE INTO removal (uid, title, revision, removed_at, seq) VALUES (?, ?, ?, ?, ?)", uid, title, revision, now(), nextSeq())
+    }
+
     /** **Odłóż książkę** and back. */
-    suspend fun setShelved(book: Long, isShelved: Boolean) = write {
-        val value = if (isShelved) "1" else "0"
-        val old = one("SELECT value, revision FROM override WHERE edition_id = ? AND field = 'shelved'", book) {
+    suspend fun setShelved(book: Long, isShelved: Boolean) = override(book, "shelved", if (isShelved) "1" else null) { it == "1" }
+
+    /** **Powiąż wydania** with another recording, or null to take it back. Places still never move between them (D-03). */
+    suspend fun setLinked(book: Long, uid: String?) = override(book, "linked", uid) { it }
+
+    private suspend fun override(book: Long, field: String, value: String?, meaning: (String?) -> Any?) = write {
+        val old = one("SELECT value, revision FROM override WHERE edition_id = ? AND field = ?", book, field) {
             it.textOrNull(0) to Json.decodeFromString<Revision>(it.getText(1))
         }
-        if ((old?.first ?: "0") == value) return@write
+        if (meaning(old?.first) == meaning(value)) return@write
         run(
-            "INSERT OR REPLACE INTO override (edition_id, field, value, revision, seq) VALUES (?, 'shelved', ?, ?, ?)",
-            book, value, Json.encodeToString((old?.second ?: Revision()).raised()), nextSeq(),
+            "INSERT OR REPLACE INTO override (edition_id, field, value, revision, seq) VALUES (?, ?, ?, ?, ?)",
+            book, field, value, Json.encodeToString((old?.second ?: Revision()).raised()), nextSeq(),
         )
     }
 

@@ -36,7 +36,8 @@ let mainWindow = "main"
         // The packaging script puts both there. Without them the app is not whole.
         let info = Bundle.main.object(forInfoDictionaryKey: "PgDataFolder") as! String
         let migrations = try! Migrations(folder: Bundle.main.resourceURL!.appending(path: "migracje"))
-        model = AppModel(folder: .applicationSupportDirectory.appending(path: info).appending(path: "biblioteka"), migrations: migrations)
+        let port = Bundle.main.object(forInfoDictionaryKey: "PgLinkPort") as! Int
+        model = AppModel(folder: .applicationSupportDirectory.appending(path: info), port: UInt16(port), migrations: migrations)
         super.init()
     }
 

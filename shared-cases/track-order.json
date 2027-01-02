@@ -1,0 +1,13 @@
+[
+  {"name": "ta sama kolejność", "mine": "ab", "mineRevision": {}, "theirs": "ab", "theirsRevision": {}, "by": "mac", "expected": "ab", "revision": {}},
+  {"name": "różny import bez korekty, na Macu obowiązuje telefon", "mine": "ab", "mineRevision": {}, "theirs": "ba", "theirsRevision": {}, "by": "mac", "expected": "ba", "revision": {"mac": 1}},
+  {"name": "różny import bez korekty, telefon zachowuje swoją", "mine": "ba", "mineRevision": {}, "theirs": "ab", "theirsRevision": {}, "by": "phone", "expected": "ba", "revision": {}},
+  {"name": "nowsza korekta z Maca", "mine": "ab", "mineRevision": {}, "theirs": "ba", "theirsRevision": {"mac": 1}, "by": "phone", "expected": "ba", "revision": {"mac": 1}},
+  {"name": "starsza kolejność nie wraca", "mine": "ba", "mineRevision": {"mac": 1}, "theirs": "ab", "theirsRevision": {}, "by": "mac", "expected": "ba", "revision": {"mac": 1}},
+  {"name": "niezależne korekty, na Macu obowiązuje telefon", "mine": "abc", "mineRevision": {"mac": 1}, "theirs": "cba", "theirsRevision": {"phone": 1}, "by": "mac", "expected": "cba", "revision": {"mac": 2, "phone": 1}},
+  {"name": "niezależne korekty, telefon czeka", "mine": "cba", "mineRevision": {"phone": 1}, "theirs": "abc", "theirsRevision": {"mac": 1}, "by": "phone", "expected": "cba", "revision": {"phone": 1}},
+  {"name": "ta sama kolejność po niezależnych korektach łączy rewizje", "mine": "ba", "mineRevision": {"mac": 1}, "theirs": "ba", "theirsRevision": {"phone": 1}, "by": "mac", "expected": "ba", "revision": {"mac": 2, "phone": 1}},
+  {"name": "inny zestaw plików", "mine": "ab", "mineRevision": {}, "theirs": "abc", "theirsRevision": {"phone": 1}, "by": "mac", "expected": "ab", "revision": {}},
+  {"name": "ten sam plik dwa razy", "mine": "aab", "mineRevision": {}, "theirs": "aba", "theirsRevision": {"phone": 1}, "by": "mac", "expected": "aba", "revision": {"phone": 1}},
+  {"name": "inna liczba powtórzeń to inny zestaw", "mine": "aab", "mineRevision": {}, "theirs": "abb", "theirsRevision": {"phone": 1}, "by": "mac", "expected": "aab", "revision": {}}
+]

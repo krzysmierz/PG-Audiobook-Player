@@ -318,6 +318,7 @@ class Importer(
                 "INSERT INTO listening (edition_id, place_track, place_ms, paused_at, rate_percent) VALUES (?, ?, 0, ?, ?)", edition, tracks.first(),
                 now(), library.run { readSettings() }.defaultRatePercent,
             )
+            library.run { claimRates() }
             saveChapters(edition, infos(tracks, files, read))
         }
     }
@@ -513,7 +514,21 @@ class Importer(
             val similar = all("SELECT id FROM edition WHERE id <> ? AND (uid = ? OR fingerprint = ?)", edition, computed, fingerprint) { it.getLong(0) }
             // The uid outlives a replaced file, so only the present files tell whether the recording is the same.
             similar.firstOrNull { editionUid(hashes(it)) == computed }?.let { return merge(edition, it) }
-            run("UPDATE OR IGNORE edition SET uid = ? WHERE id = ?", computed, edition)
+            // Another book can hold this name since its files were replaced.
+            val free = generateSequence(computed!!) { editionUid(listOf(it)) }
+                .first { name -> one("SELECT 1 FROM edition WHERE uid = ?", name) { it.getLong(0) } == null }
+            run("UPDATE edition SET uid = ? WHERE id = ?", free, edition)
+            library.run { outlastRemoval(edition, free) }
+        } else {
+            // The other device has had these files all along, and here they were not complete.
+            one(
+                "SELECT id FROM edition WHERE id <> ? AND fingerprint = ? AND NOT EXISTS (SELECT 1 FROM copy WHERE edition_id = edition.id)", edition, fingerprint,
+            ) { it.getLong(0) }?.let { return merge(edition, it) }
+        }
+        // Until now both devices have left out what concerns these files.
+        if (uid == null || one("SELECT fingerprint FROM edition WHERE id = ?", edition) { it.textOrNull(0) } != fingerprint) library.run {
+            receiveAgain()
+            renumber(edition)
         }
         run("UPDATE edition SET fingerprint = ?, seq = ? WHERE id = ?", fingerprint, nextSeq(), edition)
         return null
@@ -529,6 +544,7 @@ class Importer(
         val files = all(
             "SELECT cf.copy_id, cf.file_id, cf.track_id, f.path FROM copy_file cf JOIN file f ON f.id = cf.file_id WHERE cf.edition_id = ? ORDER BY cf.file_id", from,
         ) { CopiedFile(it.getLong(0), it.getLong(1), pairs.getValue(it.getLong(2)), it.getText(3)) }
+        library.run { leaveName(from) }
         run("DELETE FROM edition WHERE id = ?", from)
         copies.forEach { (id, source, path) ->
             val inside = files.filter { it.copy == id }

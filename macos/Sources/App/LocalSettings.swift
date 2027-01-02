@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-enum LibraryView: String, CaseIterable { case inProgress, all, recent, finished, attention }
+enum LibraryView: String, CaseIterable { case inProgress, all, recent, finished, onPhone, attention }
 
 /// Only for this Mac, never shared.
 @MainActor @Observable final class LocalSettings {

@@ -49,6 +49,7 @@ import pg.audiobook.library.Backup
 import pg.audiobook.library.BookProblem
 import pg.audiobook.library.FileState
 import pg.audiobook.library.LibraryBook
+import pg.audiobook.library.PastPlace
 import pg.audiobook.library.SourceKind
 import pg.audiobook.library.SourceState
 import pg.audiobook.library.TrackFile
@@ -133,6 +134,17 @@ fun Sheets(navigation: Navigation, state: PlayerState, shelf: Shelf) {
             }
             SecondaryButton(stringResource(R.string.cancel)) { navigation.dialog = Dialog.Backups }
         }
+        is Dialog.History -> row(dialog.book)?.let { HistorySheet(navigation, it) }
+        is Dialog.RemoveBook -> Sheet(stringResource(R.string.remove_title), close, { navigation.dialog = Dialog.Details(dialog.book.id) }) {
+            Paragraph(stringResource(R.string.remove_text, dialog.book.title))
+            SecondaryButton(stringResource(R.string.remove_book), isDanger = true) { navigation.removeBook(dialog.book.id) }
+            SecondaryButton(stringResource(R.string.keep)) { navigation.dialog = Dialog.Details(dialog.book.id) }
+        }
+        Dialog.Devices -> DevicesSheet(navigation, state, shelf)
+        Dialog.Pair -> PairSheet(navigation)
+        is Dialog.ConfirmPair -> ConfirmPairSheet(navigation, dialog.scanned)
+        is Dialog.Address -> AddressSheet(navigation, dialog.code)
+        Dialog.Unpair -> UnpairSheet(navigation)
         Dialog.Storage -> Sheet(stringResource(R.string.storage_title), close) {
             Paragraph(stringResource(R.string.storage_text))
             PrimaryButton(stringResource(R.string.storage_retry)) {
@@ -217,21 +229,56 @@ private fun DetailsSheet(navigation: Navigation, state: PlayerState, row: Librar
         Fact(stringResource(R.string.progress), percent)
         Fact(stringResource(R.string.position), placeText(book, book.durationsMs, if (isOpen) navigation.player.place else listening.place))
         row.problem?.let { Paragraph(stringResource(problemText(it)), isWarning = true) }
+        if (row.isOnlyOnMac) Paragraph(stringResource(R.string.on_mac_only_text))
         when (row.problem) {
             BookProblem.GONE -> PrimaryButton(stringResource(R.string.restore_access)) { navigation.restoreAccess(row.id) }
             BookProblem.CHANGED -> PrimaryButton(stringResource(R.string.check_change)) { navigation.dialog = Dialog.Changed(row) }
-            else -> PrimaryButton(stringResource(R.string.open_player)) { navigation.openBook(row.id) }
+            else -> if (!row.isOnlyOnMac) PrimaryButton(stringResource(R.string.open_player)) { navigation.openBook(row.id) }
         }
-        SettingRow(stringResource(R.string.files), filesText(row.files)) { navigation.dialog = Dialog.Files(row.id) }
+        if (row.hasCopy) SettingRow(stringResource(R.string.files), filesText(row.files)) { navigation.dialog = Dialog.Files(row.id) }
+        val history by produceState(emptyList<PastPlace>(), row) { value = navigation.model.history(row.id) }
+        if (history.isNotEmpty()) SettingRow(stringResource(R.string.history), "${history.size}") { navigation.dialog = Dialog.History(row.id) }
         val isFinished = listening.finishedAtMs != null
         SecondaryButton(stringResource(if (isFinished) R.string.unmark_finished else R.string.mark_finished)) { navigation.setFinished(row.id, !isFinished) }
         val isStarted = row.isStarted || isFinished
-        if (isStarted && row.problem != BookProblem.GONE) {
+        if (isStarted && row.hasCopy && row.problem != BookProblem.GONE) {
             SecondaryButton(stringResource(R.string.start_over)) { navigation.dialog = Dialog.StartOver(row) }
         }
         if (isStarted && !isFinished) {
             SecondaryButton(stringResource(if (row.isShelved) R.string.unshelve else R.string.shelve)) { navigation.setShelved(row.id, !row.isShelved) }
         }
+        val mac by navigation.model.mac.state.collectAsStateWithLifecycle()
+        if (!row.hasCopy && (!row.isOnPartner || mac.mac == null)) {
+            SecondaryButton(stringResource(R.string.remove_book), isDanger = true) { navigation.dialog = Dialog.RemoveBook(row) }
+        }
+    }
+}
+
+@Composable
+private fun HistorySheet(navigation: Navigation, row: LibraryBook) {
+    val book by produceState<Book?>(null, row) { value = navigation.model.describe(row.id) }
+    val history by produceState<List<PastPlace>?>(null, row) { value = navigation.model.history(row.id) }
+    Sheet(stringResource(R.string.history), { navigation.dialog = null }, { navigation.dialog = Dialog.Details(row.id) }) {
+        val shown = book ?: return@Sheet
+        history?.forEach { past ->
+            val place = placeText(shown, shown.durationsMs, past.entry.place)
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(place, color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(date(past.entry.atMs), color = palette.sub, fontSize = 13.sp)
+                }
+                when {
+                    past.isUndone -> Text(stringResource(R.string.undone), color = palette.sub, fontSize = 14.sp)
+                    row.hasCopy -> {
+                        val label = stringResource(R.string.undo_to, place)
+                        LinkButton(stringResource(R.string.undo), Modifier.semantics { contentDescription = label }) { navigation.undo(row.id, past) }
+                    }
+                }
+            }
+            HorizontalDivider(color = palette.line)
+        }
+        if (history?.isEmpty() == true) Paragraph(stringResource(R.string.history_empty))
+        Note(stringResource(R.string.history_note))
     }
 }
 

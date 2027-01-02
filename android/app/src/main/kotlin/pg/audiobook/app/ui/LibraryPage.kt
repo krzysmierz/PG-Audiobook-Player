@@ -45,12 +45,18 @@ import pg.audiobook.media.PlayerState
 
 private val viewNames = listOf(
     LibraryView.CONTINUE to R.string.view_continue, LibraryView.ALL to R.string.view_all, LibraryView.RECENT to R.string.view_recent,
-    LibraryView.FINISHED to R.string.view_finished, LibraryView.ATTENTION to R.string.view_attention,
+    LibraryView.FINISHED to R.string.view_finished, LibraryView.ON_MAC to R.string.view_on_mac,
+    LibraryView.ATTENTION to R.string.view_attention,
 )
 
-internal fun List<LibraryBook>.inView(view: LibraryView): List<LibraryBook> = when (view) {
+/** Only known from the Mac. The other views show what can be played here. */
+val LibraryBook.isOnlyOnMac get() = !hasCopy && isOnPartner
+
+internal fun List<LibraryBook>.inView(view: LibraryView): List<LibraryBook> = filter { it.isOnlyOnMac == (view == LibraryView.ON_MAC) }.sorted(view)
+
+private fun List<LibraryBook>.sorted(view: LibraryView): List<LibraryBook> = when (view) {
     LibraryView.CONTINUE -> filter { it.isStarted && !it.isFinished && !it.isShelved }.sortedByDescending { it.listenedAtMs ?: 0 }
-    LibraryView.ALL -> sortedWith(compareBy(naturalOrder) { it.title })
+    LibraryView.ALL, LibraryView.ON_MAC -> sortedWith(compareBy(naturalOrder) { it.title })
     LibraryView.RECENT -> sortedByDescending { it.addedAtMs }
     LibraryView.FINISHED -> filter { it.isFinished }.sortedWith(compareBy(naturalOrder) { it.title })
     LibraryView.ATTENTION -> filter { it.problem != null }.sortedWith(compareBy(naturalOrder) { it.title })
@@ -69,7 +75,7 @@ fun LibraryPage(navigation: Navigation, state: PlayerState, shelf: Shelf) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         importing?.let { ImportBar(navigation, it) }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            ViewPicker(view) {
+            ViewPicker(view, hasMacBooks = shelf.books.any { it.isOnlyOnMac }) {
                 view = it
                 model.local.view = it
             }
@@ -100,9 +106,9 @@ fun LibraryPage(navigation: Navigation, state: PlayerState, shelf: Shelf) {
 }
 
 @Composable
-private fun ViewPicker(view: LibraryView, onChange: (LibraryView) -> Unit) = Box {
+private fun ViewPicker(view: LibraryView, hasMacBooks: Boolean, onChange: (LibraryView) -> Unit) = Box {
     var isOpen by remember { mutableStateOf(false) }
-    val names = viewNames.map { (value, name) -> value to stringResource(name) }
+    val names = viewNames.filter { (value) -> value != LibraryView.ON_MAC || hasMacBooks || view == value }.map { (value, name) -> value to stringResource(name) }
     Row(
         Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.DropdownList, onClickLabel = stringResource(R.string.library_view)) { isOpen = true }.padding(end = 8.dp),
@@ -132,7 +138,7 @@ private fun ImportBar(navigation: Navigation, progress: ImportProgress) = Column
 @Composable
 private fun BookRow(navigation: Navigation, book: LibraryBook, showsCover: Boolean, isPlaying: Boolean) = Column {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        val isGone = book.problem == BookProblem.GONE
+        val isGone = book.problem == BookProblem.GONE || book.isOnlyOnMac
         Row(
             Modifier.weight(1f).clickable { if (isGone) navigation.dialog = Dialog.Details(book.id) else navigation.openBook(book.id) }
                 .padding(vertical = 14.dp),
@@ -147,6 +153,7 @@ private fun BookRow(navigation: Navigation, book: LibraryBook, showsCover: Boole
                 if (percent != null) ProgressLine(percent / 100f)
                 val info = when {
                     book.problem != null -> stringResource(problemName(book.problem!!))
+                    book.isOnlyOnMac -> stringResource(R.string.on_mac_only)
                     book.isFinished -> stringResource(R.string.finished)
                     book.isShelved -> stringResource(R.string.shelved)
                     length == null -> stringResource(R.string.length_unknown)

@@ -25,6 +25,7 @@ import pg.audiobook.domain.FileChapter
 import pg.audiobook.domain.FileInfo
 import pg.audiobook.domain.Listening
 import pg.audiobook.domain.PlaybackSettings
+import pg.audiobook.domain.Revision
 import pg.audiobook.domain.SplitRule
 import pg.audiobook.domain.TagReader
 import pg.audiobook.domain.Tags
@@ -514,6 +515,16 @@ class ImporterTest {
         mp3("Lalka/01.mp3", 'a')
         refresh(source())
         assertEquals(150, book("Lalka").listening.ratePercent)
+        val own = Revision(mapOf(library.installation to 1))
+        assertEquals(own, book("Lalka").listening.rateRevision)
+
+        // From an app that did not count the default speed as a change yet.
+        runBlocking {
+            library.write { run("UPDATE listening SET rate_revision = '{}'") }
+            library.close()
+            library.open()
+        }
+        assertEquals(own, book("Lalka").listening.rateRevision)
     }
 
     private fun finish(title: String) = book(title).let {

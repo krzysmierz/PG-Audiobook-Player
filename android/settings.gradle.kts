@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "pg-audiobook-player"
-include(":domain", ":library", ":media", ":app")
+include(":domain", ":library", ":media", ":link", ":app")

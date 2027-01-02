@@ -89,6 +89,55 @@ private func place(_ track: Int, _ offsetMs: Int64) -> TrackPosition { TrackPosi
         #expect(!player.state.isPlaying)
     }
 
+    @Test func placeFromTheOtherDeviceIsShownWithoutAChangeOfItsOwn() async throws {
+        player.open(try book(seconds: [1, 5], at: place(0, 500)))
+        var theirs = try #require(player.openListening)
+        (theirs.place, theirs.furthest, theirs.ratePercent, theirs.revision) = (place(1, 1_000), place(1, 2_000), 125, Revision(["phone": 1]))
+        player.take(theirs)
+        player.saveNow()
+        #expect(player.place == place(1, 1_000) && player.state.listening == theirs && !player.state.isPlaying)
+        #expect(store.saves.isEmpty && store.history.isEmpty)
+        player.play()
+        try await until("dalsze słuchanie") { player.place.offsetMs > 2_500 }
+        player.pause()
+        #expect(store.saves.last?.listening.revision["phone"] == 1)
+        #expect(store.saves.last.map { $0.listening.furthest > place(1, 2_400) } == true)
+    }
+
+    @Test func jointResultDoesNotInterruptAPlayingBook() async throws {
+        player.open(try book(seconds: [5, 1]))
+        player.play()
+        try await until("odtwarzanie") { player.place.offsetMs > 500 }
+        player.saveNow()
+        var joint = try #require(player.openListening)
+        (joint.furthest, joint.spent, joint.revision) = (place(1, 500), 9, Revision(["phone": 1, "mac": 9]))
+        player.take(joint)
+        #expect(player.state.isPlaying)
+        try await until("dalsze odtwarzanie") { player.place.offsetMs > 1_500 }
+        player.pause()
+        #expect(store.saves.last?.listening.furthest == place(1, 500))
+        #expect(store.saves.last?.listening.revision["mac"] == 10)
+    }
+
+    @Test func jointResultTakenBackLeavesNothingBehind() throws {
+        player.open(try book(seconds: [5, 1], at: place(0, 500)))
+        let before = try #require(player.openListening)
+        var joint = before
+        (joint.furthest, joint.revision) = (place(1, 500), Revision(["phone": 1]))
+        player.take(joint)()
+        player.saveNow()
+        #expect(player.openListening == before)
+    }
+
+    @Test func undoReturnsToAPlaceAndLeavesTheCurrentOneInTheHistory() throws {
+        player.open(try book(seconds: [1, 1], declaredMs: [600_000, 600_000], at: place(1, 300_000)))
+        player.jump(to: place(0, 1_000))
+        player.undo(try #require(store.history.first), finishedAtMs: nil, cycleFurthest: nil)
+        #expect(player.place == place(1, 300_000))
+        #expect(store.history.map(\.place) == [place(1, 300_000), place(0, 1_000)])
+        #expect(store.saves.last?.listening.furthest == place(1, 300_000))
+    }
+
     @Test func pauseKeepsThePlaceAndTheNextStartGoesOnFromIt() async throws {
         player.open(try book(seconds: [1, 5]))
         player.jump(to: place(1, 2_000))

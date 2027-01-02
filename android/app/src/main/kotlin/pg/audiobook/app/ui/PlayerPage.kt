@@ -184,12 +184,16 @@ fun PlayerPage(navigation: Navigation, state: PlayerState) {
             val coverSize = (maxHeight - 120.dp).coerceIn(80.dp, 244.dp)
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(2f).padding(start = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) { head(coverSize) }
-                Column(column.weight(3f), Arrangement.Center, Alignment.CenterHorizontally) { controls() }
+                Column(column.weight(3f), Arrangement.Center, Alignment.CenterHorizontally) {
+                    controls()
+                    MacRow(navigation)
+                }
             }
         } else {
             Column(column, horizontalAlignment = Alignment.CenterHorizontally) {
                 head(244.dp)
                 controls()
+                MacRow(navigation)
                 Spacer(Modifier.height(24.dp))
             }
         }

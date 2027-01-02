@@ -36,6 +36,7 @@ import pg.audiobook.domain.Book
 import pg.audiobook.domain.ChapterStart
 import pg.audiobook.domain.HistoryEntry
 import pg.audiobook.domain.Listening
+import pg.audiobook.domain.Revision
 import pg.audiobook.domain.Track
 import pg.audiobook.domain.TrackPosition
 
@@ -141,6 +142,57 @@ class BookPlayerTest {
         player.jump(at(2, 1_000))
         assertFalse(player.nextChapter())
         assertPlace(at(2, 1_000), player)
+    }
+
+    // The other device
+
+    @Test
+    fun `a place from the other device is shown without a change of its own`() {
+        val player = open(book(at(1, 5 * MINUTE)))
+        val theirs = player.state.value.listening!!.copy(place = at(2, 1_000), furthest = at(2, 2_000), ratePercent = 125, revision = Revision(mapOf("mac" to 1)))
+        player.take(theirs)
+        runUntil { player.playbackState != Player.STATE_BUFFERING }
+        player.saveNow()
+        assertPlace(at(2, 1_000), player)
+        assertEquals(theirs, player.state.value.listening)
+        assertFalse(player.isPlaying)
+        assertEquals(emptyList(), history)
+        player.listenFor(3_000)
+        assertNear(at(2, 4_000), player.place)
+        assertEquals(1, saved.last().revision["mac"])
+    }
+
+    @Test
+    fun `a joint result does not interrupt a playing book`() {
+        val player = open(book(at(1, 5 * MINUTE)))
+        player.play()
+        runUntil { player.place.offsetMs > 5 * MINUTE + 2_000 }
+        player.saveNow()
+        player.take(player.state.value.listening!!.copy(furthest = at(2, MINUTE), revision = Revision(mapOf("mac" to 1, "phone" to 9)), spent = 9))
+        assertTrue(player.isPlaying)
+        runUntil { player.place.offsetMs > 5 * MINUTE + 4_000 }
+        player.pause()
+        assertEquals(at(2, MINUTE), saved.last().furthest)
+        assertTrue(saved.last().revision["phone"] > 9)
+    }
+
+    @Test
+    fun `a joint result taken back leaves nothing behind`() {
+        val player = open(book(at(1, 5 * MINUTE)))
+        val before = player.openListening!!
+        player.take(before.copy(furthest = at(2, MINUTE), revision = Revision(mapOf("mac" to 1))))()
+        player.saveNow()
+        assertEquals(before, player.openListening)
+    }
+
+    @Test
+    fun `undo returns to a place and leaves the current one in the history`() {
+        val player = open(book(at(1, 5 * MINUTE)))
+        player.jump(at(0, MINUTE))
+        player.undo(history.single(), finishedAtMs = null, cycleFurthest = null)
+        assertPlace(at(1, 5 * MINUTE), player)
+        assertEquals(listOf(at(1, 5 * MINUTE), at(0, MINUTE)), history.map { it.place })
+        assertEquals(at(1, 5 * MINUTE), saved.last().furthest)
     }
 
     @Test

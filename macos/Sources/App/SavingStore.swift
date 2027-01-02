@@ -63,6 +63,9 @@ typealias SaveListening = (Book, Listening, [HistoryEntry], Bool) -> Task<Void, 
         return book
     }
 
+    /// Also while the save is still on its way.
+    func isUnsaved(_ book: Int64) -> Bool { unsaved[book] != nil }
+
     func retryNow() {
         retry?.cancel()
         retry = nil

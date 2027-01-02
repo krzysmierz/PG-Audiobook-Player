@@ -9,10 +9,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import pg.audiobook.app.AppModel
+import pg.audiobook.domain.PairingCode
 import pg.audiobook.domain.TrackPosition
 import pg.audiobook.domain.distanceMs
 import pg.audiobook.library.Backup
 import pg.audiobook.library.LibraryBook
+import pg.audiobook.library.PastPlace
 import pg.audiobook.library.SourceKind
 import pg.audiobook.library.Source
 import pg.audiobook.library.Undecided
@@ -40,6 +42,17 @@ sealed interface Dialog {
     data object Backups : Dialog
     data class Restore(val backup: Backup) : Dialog
     data object Storage : Dialog
+    data class History(val book: Long) : Dialog
+    data class RemoveBook(val book: LibraryBook) : Dialog
+    data object Devices : Dialog
+    data object Pair : Dialog
+
+    /** [scanned] is the text of a QR code. */
+    data class ConfirmPair(val scanned: String) : Dialog
+
+    /** For pairing with [code], or for the paired Mac without one. */
+    data class Address(val code: PairingCode?) : Dialog
+    data object Unpair : Dialog
 }
 
 /** What a folder picked in the system screen is for: a new source, or a new place of [movedSource]. */
@@ -140,6 +153,20 @@ class Navigation(val model: AppModel, val player: BookPlayer, private val scope:
         model.setShelved(book, isShelved)
         dialog = null
         page = Page.LIBRARY
+    }
+
+    fun undo(book: Long, past: PastPlace) = writing {
+        dialog = null
+        scope.launch {
+            if (!model.open(book)) return@launch
+            model.undo(past)
+            page = Page.PLAYER
+        }
+    }
+
+    fun removeBook(book: Long) = writing {
+        dialog = null
+        model.removeBook(book)
     }
 
     /** The files are gone. The same folder can be pointed to again, also in a new place. */

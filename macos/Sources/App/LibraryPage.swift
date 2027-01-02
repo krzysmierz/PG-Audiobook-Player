@@ -9,6 +9,7 @@ extension LibraryView {
         case .all: tr("view_all")
         case .recent: tr("view_recent")
         case .finished: tr("view_finished")
+        case .onPhone: tr("view_on_phone")
         case .attention: tr("view_attention")
         }
     }
@@ -19,15 +20,18 @@ extension LibraryView {
         case .all: "books.vertical"
         case .recent: "clock"
         case .finished: "checkmark"
+        case .onPhone: "iphone"
         case .attention: "exclamationmark.circle"
         }
     }
 
+    /// Books known only from the phone have a view of their own. The others show what can be played here.
     func books(_ books: [LibraryBook]) -> [LibraryBook] {
-        switch self {
+        let books = books.filter { $0.isOnlyOnPhone == (self == .onPhone) }
+        return switch self {
         case .inProgress:
             books.filter { $0.isStarted && !$0.isFinished && !$0.isShelved }.sorted { ($0.listenedAtMs ?? 0, $0.id) > ($1.listenedAtMs ?? 0, $1.id) }
-        case .all: books.sortedNaturally(by: \.title)
+        case .all, .onPhone: books.sortedNaturally(by: \.title)
         case .recent: books.sorted { ($0.addedAtMs, $0.id) > ($1.addedAtMs, $1.id) }
         case .finished: books.filter(\.isFinished).sortedNaturally(by: \.title)
         case .attention: books.filter { $0.problem != nil }.sortedNaturally(by: \.title)
@@ -61,6 +65,8 @@ extension Undecided {
 }
 
 extension LibraryBook {
+    var isOnlyOnPhone: Bool { !hasCopy && isOnPartner }
+
     /// Nil while the length of the book is unknown.
     var percent: Int? {
         if isFinished { return 100 }
@@ -70,6 +76,7 @@ extension LibraryBook {
 
     fileprivate var info: String {
         if let problem { return problem.name }
+        if isOnlyOnPhone { return tr("view_on_phone") }
         if isFinished { return tr("finished") }
         if isShelved { return tr("shelved") }
         guard let lengthMs else { return tr("length_unknown") }
@@ -141,7 +148,7 @@ private struct BookRow: View {
     let book: LibraryBook
 
     var body: some View {
-        let isGone = book.problem == .gone
+        let isGone = book.problem == .gone || book.isOnlyOnPhone
         let state = navigation.player.state
         let isPlaying = state.isPlaying && state.book?.id == book.id
         VStack(spacing: 0) {

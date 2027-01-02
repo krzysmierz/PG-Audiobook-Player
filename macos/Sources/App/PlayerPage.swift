@@ -25,6 +25,7 @@ struct PlayerPage: View {
                     }
                     .buttonStyle(.plain).help(tr("book_details")).padding(.top, 12).padding(.bottom, 8)
                     LivePlace(model: model) { controls(book, preview ?? $0) }
+                    PhoneRow(navigation: navigation).padding(.top, 16)
                 }
                 .frame(maxWidth: 432).padding(24).frame(maxWidth: .infinity)
             }

@@ -23,6 +23,9 @@ data class Progress(
         return copy(furthest = maxOf(furthest, position), base = base.takeIf { !isEnough }, needsConfirmation = false)
     }
 
+    /** The other device has listened up to here. */
+    fun reaching(place: TrackPosition) = copy(furthest = maxOf(furthest, place))
+
     /** A pause, also with an automatic rewind, starts the 30 s again. */
     fun resume(position: TrackPosition) = copy(anchor = position)
 
